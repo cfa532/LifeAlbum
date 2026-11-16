@@ -80,16 +80,17 @@ func (r *managedShare) view() map[string]any {
 // Called with s.mu held. The drive gate protects publication against file
 // mutations and concurrent share operations; Leither calls release s.mu.
 func (s *service) shareEntry(u *user, d *device, request request) (map[string]any, error) {
-	lockWait := sharePhase(request.Op, "lock_wait")
-	unlock := s.lockDrive(u.DriveMID)
-	lockWait()
-	defer unlock()
-	defer sharePhase(request.Op, "total_after_lock")()
+	// Listing reads only the share journal under mu. Waiting for the drive
+	// gate here also stalls public requests queued behind this MApp call.
+	if request.Op != "share_list" {
+		lockWait := sharePhase(request.Op, "lock_wait")
+		unlock := s.lockDrive(u.DriveMID)
+		lockWait()
+		defer unlock()
+		defer sharePhase(request.Op, "total_after_lock")()
+	}
 	if s.fatal || u.State != "active" || !active(d) {
 		return nil, errors.New("device access revoked or not enrolled")
-	}
-	if s.state.Shares == nil {
-		s.state.Shares = map[string]*managedShare{}
 	}
 	if request.Op == "share_list" {
 		records := []*managedShare{}
@@ -108,6 +109,9 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 			views = append(views, view)
 		}
 		return map[string]any{"shares": views}, nil
+	}
+	if s.state.Shares == nil {
+		s.state.Shares = map[string]*managedShare{}
 	}
 	token := request.Values["token"]
 	if !shareToken(token) {

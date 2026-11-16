@@ -349,6 +349,8 @@
   "Download": "Download",
   "Download ZIP": "Download ZIP",
   "No public download address is available.": "No public download address is available.",
+  "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.",
+  "Open the sender’s upload page": "Open the sender’s upload page",
   "Download cancelled.": "Download cancelled.",
   "Download file": "Download file",
   "Download limit": "Download limit",

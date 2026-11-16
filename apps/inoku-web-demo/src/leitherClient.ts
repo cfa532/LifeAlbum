@@ -3,7 +3,7 @@ import { nodeCallPriority, withNodeCall } from "./nodeCallQueue";
 import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeDownloadUrl, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
+import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeDownloadUrl, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
@@ -569,6 +569,7 @@ export async function uploadOverLink(
   onProgress?: (progress: number, sentBytes: number) => void, signal?: AbortSignal,
   lifecycle: UploadLifecycle = {}, dir = "",
 ): Promise<LinkUploadResult> {
+  if (isPublicShareGateway()) throw new Error("lifedrive.share.direct_upload_required");
   // Stable across a reload/reselection. Include content samples as well as
   // metadata so replacing a file does not accidentally reuse its receipt.
   const hash = sha256.create();

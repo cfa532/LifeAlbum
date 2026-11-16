@@ -5,7 +5,42 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestShareListWhileDriveIsLocked(t *testing.T) {
+	owner := &user{ID: "owner", State: "active", DriveMID: "drive"}
+	share := &managedShare{
+		Token: randomID(), UserID: owner.ID, Kind: "upload",
+		ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+	}
+	s := &service{state: &state{Shares: map[string]*managedShare{share.Token: share}}}
+	s.mu.Lock()
+	unlock := s.lockDrive(owner.DriveMID)
+	s.mu.Unlock()
+	defer unlock()
+
+	done := make(chan int, 1)
+	go func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		listed, err := s.shareEntry(owner, &device{State: "active"}, request{Op: "share_list"})
+		if err != nil {
+			done <- 0
+			return
+		}
+		views, _ := listed["shares"].([]map[string]any)
+		done <- len(views)
+	}()
+	select {
+	case count := <-done:
+		if count != 1 {
+			t.Fatalf("listed %d shares, want 1", count)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("listing shares waited for the drive lock")
+	}
+}
 
 func TestShareStagingAuthorityBoundary(t *testing.T) {
 	dir := t.TempDir()

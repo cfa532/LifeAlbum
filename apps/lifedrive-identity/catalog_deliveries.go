@@ -6,16 +6,112 @@ import (
 	"strings"
 )
 
+// A resumed staging entry already gives us its exact receipt ID. Read that
+// committed row directly when the rest of the catalog is still cold.
+func (rt *runtime) linkUploadHoldReceipt(u *user, id string) (map[string]any, error) {
+	op := "hold:" + id
+	uc := rt.userCatalog(u)
+	uc.indexMu.RLock()
+	if ix := uc.index; ix != nil {
+		result, err := ix.receipt(op, "")
+		uc.indexMu.RUnlock()
+		return result, err
+	}
+	uc.indexMu.RUnlock()
+	_, h, err := uc.openHandle(rt)
+	if err != nil {
+		return nil, err
+	}
+	defer rt.rpc.MMClose(h)
+	receipt, err := rt.catalogReceiptRow(h, op)
+	if err != nil || receipt.Expires < now() {
+		return nil, err
+	}
+	if receipt.Fingerprint != "" {
+		return nil, errors.New("operation ID reused with different input")
+	}
+	return receipt.result()
+}
+
+func (rt *runtime) catalogReceiptRow(h, id string) (catalogReceipt, error) {
+	// Hget cannot safely decode a missing field in the Leither RPC binding.
+	rows, err := rt.rpc.Hscan(h, "ops", id, "", 1, true)
+	if err != nil || len(rows) == 0 || rows[0].Field != id {
+		return catalogReceipt{}, err
+	}
+	return catalogDecodeReceipt(catalogString(rows[0].Value))
+}
+
+// Upload setup only needs this link's delivery history. Cold reads scan the
+// relevant rows without loading the drive's object tree or reconciling refs.
+func (rt *runtime) readLinkUploadHistory(u *user, token string, fn func(*catalogIndex) error) error {
+	uc := rt.userCatalog(u)
+	uc.indexMu.RLock()
+	if ix := uc.index; ix != nil {
+		err := fn(ix)
+		uc.indexMu.RUnlock()
+		return err
+	}
+	uc.indexMu.RUnlock()
+	_, h, err := uc.openHandle(rt)
+	if err != nil {
+		return err
+	}
+	defer rt.rpc.MMClose(h)
+	ix := &catalogIndex{receipts: map[string]catalogReceipt{}, deliveries: map[string]catalogDelivery{}}
+	prefix := pendingRoot + "/" + token + "/"
+	var legacyPaths []string
+	err = catalogScanPrefix(rt, h, "ops", "hold:", func(id, raw string) error {
+		receipt, err := catalogDecodeReceipt(raw)
+		if err != nil || receipt.Expires < now() || receipt.Fingerprint != "" {
+			return err
+		}
+		held, err := receipt.result()
+		path := str(held, "pending_path")
+		if err != nil || !strings.HasPrefix(path, prefix) {
+			return err
+		}
+		ix.receipts[id] = receipt
+		if str(held, "file_key") == "" {
+			legacyPaths = append(legacyPaths, path)
+		}
+		return nil
+	})
+	if err != nil || len(ix.receipts) == 0 {
+		return err
+	}
+	err = catalogScanPrefix(rt, h, "deliveries", prefix, func(path, raw string) error {
+		d, err := decodeCatalogDelivery(path, raw)
+		if err == nil {
+			ix.deliveries[path] = d
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, path := range legacyPaths {
+		if _, held := ix.deliveries[path]; held {
+			continue
+		}
+		id := "delivery:" + digest(path)
+		receipt, err := rt.catalogReceiptRow(h, id)
+		if err != nil {
+			return err
+		}
+		if receipt.Expires >= now() {
+			ix.receipts[id] = receipt
+		}
+	}
+	return fn(ix)
+}
+
 // Upload-link deliveries are held as catalog records referencing their bytes
 // until the owner accepts or discards them.
 func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upload linkUpload) (string, error) {
 	op := "hold:" + id
-	var held map[string]any
-	if err := rt.readCatalog(u, func(ix *catalogIndex) error {
-		var e error
-		held, e = ix.receipt(op, "")
-		return e
-	}); err != nil {
+	held, err := rt.linkUploadHoldReceipt(u, id)
+	if err != nil {
 		return "", err
 	}
 	if held != nil {
@@ -25,27 +121,10 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	if err != nil {
 		return "", err
 	}
-	// The writer must be closed before backup and released after every success.
-	// Closing only the verification handle leaked one writer for every file.
-	_ = rt.rpc.MMClose(upload.Handle)
-	h, err := rt.rpc.MMOpen(sid, upload.Scratch, "cur")
+	cid, err := rt.linkUploadCID(sid, id, upload)
 	if err != nil {
 		return "", err
 	}
-	size, err := rt.rpc.MFGetSize(h)
-	_ = rt.rpc.MMClose(h)
-	if err != nil || size != upload.Size {
-		return "", errors.New("incomplete delivery")
-	}
-	// Commit only this isolated uploaded file, never the user's directory tree.
-	if _, err = rt.rpc.MMBackup(sid, upload.Scratch, "received file"); err != nil {
-		return "", err
-	}
-	stat, err := rt.rpc.FilesStat(sid, mimeiURL(upload.Scratch, "last", "/"))
-	if err != nil {
-		return "", err
-	}
-	cid := statHash(stat)
 	if !validSharedCID(cid) {
 		return "", errors.New("invalid received content")
 	}
@@ -59,16 +138,43 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	}
 	path := pendingRoot + "/" + share.Token + "/" + name
 	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
-		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
+		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: upload.Size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
 		return map[string]any{"pending_path": path, "file_key": upload.FileKey,
 			"viewer_hash": upload.Viewer, "original": upload.Name, "dir": upload.Dir, "size": upload.Size}, nil
 	})
 	if err != nil {
 		return "", err
 	}
-	// The catalog now references the bytes; the scratch copy can go.
-	_, _ = rt.rpc.MMDelVers(sid, upload.Scratch)
+	if upload.SpoolDir == "" {
+		// The catalog now references the bytes; the scratch copy can go.
+		_, _ = rt.rpc.MMDelVers(sid, upload.Scratch)
+	}
 	return str(result, "pending_path"), nil
+}
+
+func (rt *runtime) linkUploadCID(sid, id string, upload linkUpload) (string, error) {
+	if upload.SpoolDir != "" {
+		return rt.importStagedFile(sid, upload.stagedPath(id), upload.Size)
+	}
+	// The writer must be closed before backing up the isolated scratch file.
+	_ = rt.rpc.MMClose(upload.Handle)
+	h, err := rt.rpc.MMOpen(sid, upload.Scratch, "cur")
+	if err != nil {
+		return "", err
+	}
+	size, err := rt.rpc.MFGetSize(h)
+	_ = rt.rpc.MMClose(h)
+	if err != nil || size != upload.Size {
+		return "", errors.New("incomplete delivery")
+	}
+	if _, err = rt.rpc.MMBackup(sid, upload.Scratch, "received file"); err != nil {
+		return "", err
+	}
+	stat, err := rt.rpc.FilesStat(sid, mimeiURL(upload.Scratch, "last", "/"))
+	if err != nil {
+		return "", err
+	}
+	return statHash(stat), nil
 }
 
 func (rt *runtime) catalogDeliveryList(u *user, destinations map[string]string) ([]map[string]any, error) {
@@ -215,7 +321,7 @@ func (rt *runtime) catalogAcceptDelivery(u *user, path, destination, name string
 // acceptance receipt, allowing pre-resume batches to be selected again.
 func (rt *runtime) completedLinkFile(u *user, share *managedShare, viewer, key, dir, name string, size int64) (map[string]any, error) {
 	var done map[string]any
-	err := rt.readCatalog(u, func(ix *catalogIndex) error {
+	err := rt.readLinkUploadHistory(u, share.Token, func(ix *catalogIndex) error {
 		prefix := pendingRoot + "/" + share.Token + "/"
 		destination := share.Path
 		if dir != "" {

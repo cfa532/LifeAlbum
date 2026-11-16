@@ -425,16 +425,16 @@ function httpsDownloadOrigin(value: unknown): string {
   return "";
 }
 
-// Ask the verified sender through HTTPS for its public ZIP download origin.
-// A node with a TLS listener advertises it separately from Leither's HTTP addresses.
-export async function shareDownloadOrigin(signal: AbortSignal): Promise<string> {
-  if (!isPublicShareGateway() || !isNodeId(resolvedNodeId)) return "";
-  const response = await ask(resolvedNodeUrl, "node_ips", `&node_id=${encodeURIComponent(resolvedNodeId)}`, 6000, signal);
-  if (response?.node_id !== resolvedNodeId) return "";
-  const tls = response.download_https as { remote?: unknown } | undefined;
-  if (tls) return httpsDownloadOrigin(tls.remote);
-  const advertised = Array.isArray(response.addresses)
-    ? response.addresses.filter((address): address is string => typeof address === "string")
+async function shareNodeAddresses(signal?: AbortSignal) {
+  const nodeId = resolvedNodeId;
+  if (!isPublicShareGateway() || !isNodeId(nodeId)) return null;
+  const response = await ask(resolvedNodeUrl, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`, 6000, signal);
+  return response?.node_id === nodeId && resolvedNodeId === nodeId ? response : null;
+}
+
+function publicShareHTTPOrigin(value: unknown): string {
+  const advertised = Array.isArray(value)
+    ? value.filter((address): address is string => typeof address === "string")
     : [];
   const addresses = [...new Set(routable(advertised)
     .filter(address => /^http:\/\/(?:\d+(?:\.\d+){3}|\[[0-9a-f:]+\]):\d+$/i.test(address))
@@ -451,6 +451,29 @@ export async function shareDownloadOrigin(signal: AbortSignal): Promise<string> 
   const publicIPv6 = addresses.find(address => /^http:\/\/\[[23][0-9a-f]{3}:/i.test(address) &&
     !/^http:\/\/\[2001:(?:0?:|db8:)/i.test(address));
   return publicIPv4 || publicIPv6 || "";
+}
+
+// A configured HTTPS listener carries download tickets. Other nodes use their
+// existing public HTTP download relay.
+export async function shareDownloadOrigin(signal: AbortSignal): Promise<string> {
+  const response = await shareNodeAddresses(signal);
+  if (!response) return "";
+  const tls = response.download_https as { remote?: unknown } | undefined;
+  return tls ? httpsDownloadOrigin(tls.remote) : publicShareHTTPOrigin(response.addresses);
+}
+
+// Visit an HTTP node as a top-level page so the file picker and upload requests
+// use the node's own origin. The share token stays in the fragment.
+export async function shareUploadPage(token: string): Promise<string> {
+  const response = await shareNodeAddresses();
+  const origin = publicShareHTTPOrigin(response?.addresses);
+  if (!origin || !response) return "";
+  const page = new URL("/entry", origin);
+  page.search = new URLSearchParams({
+    aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, n: String(response.node_id),
+  }).toString();
+  page.hash = `share=${token}`;
+  return page.href;
 }
 
 // Who answers at the node's resolved address: this node, some other machine

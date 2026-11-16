@@ -372,6 +372,27 @@ func (rt *runtime) userCatalog(u *user) *userCatalog {
 // Caller holds writeMu. Returns a session and an open "cur" handle, loading
 // the index first if needed. The caller closes the handle.
 func (uc *userCatalog) open(rt *runtime) (string, string, error) {
+	sid, h, err := uc.openHandle(rt)
+	if err != nil {
+		return "", "", err
+	}
+	if uc.current() == nil {
+		ix, err := rt.loadCatalogIndex(uc, sid, h)
+		if err != nil {
+			_ = rt.rpc.MMClose(h)
+			return "", "", err
+		}
+		uc.indexMu.Lock()
+		uc.index = ix
+		uc.indexMu.Unlock()
+		if ix.revision > ix.published {
+			uc.markDirty()
+		}
+	}
+	return sid, h, nil
+}
+
+func (uc *userCatalog) openHandle(rt *runtime) (string, string, error) {
 	var sid, h string
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -394,19 +415,6 @@ func (uc *userCatalog) open(rt *runtime) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if uc.current() == nil {
-		ix, err := rt.loadCatalogIndex(uc, sid, h)
-		if err != nil {
-			_ = rt.rpc.MMClose(h)
-			return "", "", err
-		}
-		uc.indexMu.Lock()
-		uc.index = ix
-		uc.indexMu.Unlock()
-		if ix.revision > ix.published {
-			uc.markDirty()
-		}
-	}
 	return sid, h, nil
 }
 
@@ -425,20 +433,27 @@ func (uc *userCatalog) invalidate() {
 }
 
 func catalogScan(rt *runtime, h, key string, fn func(field, value string) error) error {
-	after := ""
+	return catalogScanPrefix(rt, h, key, "", fn)
+}
+
+func catalogScanPrefix(rt *runtime, h, key, prefix string, fn func(field, value string) error) error {
+	after, inclusive := prefix, prefix != ""
 	for {
-		page, err := rt.rpc.Hscan(h, key, after, "", catalogScanPage, false)
+		page, err := rt.rpc.Hscan(h, key, after, "", catalogScanPage, inclusive)
 		if err != nil {
 			return err
 		}
 		for _, row := range page {
-			if row.Field <= after && after != "" {
+			if !strings.HasPrefix(row.Field, prefix) {
+				return nil
+			}
+			if after != "" && (row.Field < after || row.Field == after && !inclusive) {
 				return errors.New("catalog scan did not advance")
 			}
 			if err := fn(row.Field, catalogString(row.Value)); err != nil {
 				return err
 			}
-			after = row.Field
+			after, inclusive = row.Field, false
 		}
 		if len(page) < catalogScanPage {
 			return nil
@@ -486,9 +501,9 @@ func (rt *runtime) loadCatalogIndex(uc *userCatalog, sid, h string) (*catalogInd
 		return nil, err
 	}
 	err = catalogScan(rt, h, "deliveries", func(path, raw string) error {
-		var d catalogDelivery
-		if json.Unmarshal([]byte(raw), &d) != nil || d.Path != path || !validSharedCID(d.CID) {
-			return errors.New("invalid catalog delivery")
+		d, err := decodeCatalogDelivery(path, raw)
+		if err != nil {
+			return err
 		}
 		ix.deliveries[path] = d
 		ix.counts[d.CID]++
@@ -545,6 +560,14 @@ func (rt *runtime) loadCatalogIndex(uc *userCatalog, sid, h string) (*catalogInd
 	}
 	ix.loadedRevision = ix.revision
 	return ix, nil
+}
+
+func decodeCatalogDelivery(path, raw string) (catalogDelivery, error) {
+	var d catalogDelivery
+	if json.Unmarshal([]byte(raw), &d) != nil || d.Path != path || !validSharedCID(d.CID) {
+		return d, errors.New("invalid catalog delivery")
+	}
+	return d, nil
 }
 
 func (ix *catalogIndex) add(o *catalogObject) {

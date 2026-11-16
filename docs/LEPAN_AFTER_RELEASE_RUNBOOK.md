@@ -93,6 +93,52 @@ an existing copy; `publish` announces a committed application version under its
 publishing identity. gen8's original publication on October 18 was a historical
 bootstrap step, not a reason to republish new code independently on every node.
 
+### 1.1a Public upload staging on gen8
+
+New public uploads into catalog-backed drives stage on the ext4 volume mounted
+at `/mnt/2T3` (observed as `/dev/sdd1`). The identity service syncs each chunk
+there and Leither imports the completed file into its existing storage. The
+identity journal stays in its configured state directory. An existing transfer
+keeps the staging location recorded when it started, including any older
+scratch MiMei it is still using.
+
+To recreate the staging directory, confirm the intended ext4 volume is mounted
+and has space for the node's concurrent uploads. Both services run as `pi` on
+gen8. On a fresh setup, run the following as root.
+
+```bash
+test "$(findmnt -n -o FSTYPE --mountpoint /mnt/2T3)" = ext4 || exit 1
+install -d -o root -g root -m 0755 /mnt/2T3/.lifedrive-ingress
+install -d -o pi -g pi -m 0700 /mnt/2T3/.lifedrive-ingress/link
+chattr +i /mnt/2T3/.lifedrive-ingress
+```
+
+The immutable parent protects the staging directory from replacement under the
+writable mount root. The `link` directory remains writable by `pi`.
+
+Add this setting to the existing `/etc/lifedrive/identity.json` and retain
+`root:pi` ownership and mode `0640`.
+
+```json
+"link_upload_spool": "/mnt/2T3/.lifedrive-ingress/link"
+```
+
+Create `/etc/systemd/system/lifedrive-identity.service.d/30-link-upload-spool.conf`
+with the following contents so the volume is mounted before identity starts.
+
+```ini
+[Unit]
+RequiresMountsFor=/mnt/2T3
+```
+
+When applying the setup during a maintenance window, reload systemd and restart
+`lifedrive-identity.service`. Verify the node ID in the response from
+`http://127.0.0.1:4811/health`, the spool mount with `findmnt -T`, and the
+mount dependency with `systemctl show lifedrive-identity.service -p RequiresMountsFor`.
+For a transfer check, use a disposable upload and confirm that the stage grows
+on ext4. The [direct HTTPS download listener](LEPAN_GEN8_DOWNLOAD_HTTPS.md) uses
+its existing TLS and relay configuration.
+
 ### 1.2 Publish the shared application on minipc
 
 Use the **verified tagged release bundle**, not the current development checkout.

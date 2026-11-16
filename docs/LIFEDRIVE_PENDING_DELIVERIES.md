@@ -120,8 +120,10 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
   `_abort` stay the public MApp entries; in household mode each forwards the
   token, the visitor's receipt, the password digest and the transfer fields to
   the service over the loopback `HouseholdLinkUpload` call. The service checks
-  the link on every call and writes with the link owner's own authority through
-  the native upload path.
+  the link on every call. For a catalog-backed drive it writes and syncs each
+  chunk to a private local staging file and imports that file with the link
+  owner's authority at completion. Existing scratch MiMei transfers finish in
+  their original storage.
 - The file lands at `/.lifedrive-pending/<token>/<name>` in the owner's Files,
   under the name it was sent with, counts against the link when it lands, and
   the sender is told it is held for the owner. The receipt suffix the MApp added
@@ -136,9 +138,19 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
   Leither's listings carry no file times, so the service records each arrival in
   its state; `pending_list` reports `discard_at` and both clients show the date.
 - A transfer idle for 24 hours releases its staging object. Transfers in
-  progress are saved in the service state, and a restart keeps them: the write
-  handle belonged to the previous process, so the next `link_upload_begin` for the
-  same file key reopens the staged bytes and answers `next_offset`. The clean-up
+  progress are saved in the service state, and a restart keeps them. The next
+  `link_upload_begin` for the same file key checks the staged size and answers
+  `next_offset`. The clean-up
   runs every minute, not only when another visitor call arrives. At most 16
   transfers are held at once, so a transfer that is abandoned holds a slot until
   its 24 hours end.
+
+The identity configuration can set `link_upload_spool` to an existing absolute
+directory on a separate local volume. Provision a private directory accessible
+to the identity and Leither service accounts, with room for the largest
+allowed uploads. The default is `state_dir/incoming`. A transfer keeps the
+directory it started in, so keep that volume mounted until its uploads finish
+or expire.
+
+See the [gen8 staging runbook](LEPAN_AFTER_RELEASE_RUNBOOK.md#11a-public-upload-staging-on-gen8)
+for the ext4 mount, ownership and systemd dependency used on that node.

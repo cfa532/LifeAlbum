@@ -34,6 +34,7 @@ type config struct {
 	TLSCert            string `json:"tls_cert"`
 	TLSKey             string `json:"tls_key"`
 	StateDir           string `json:"state_dir"`
+	LinkUploadSpool    string `json:"link_upload_spool,omitempty"`
 	LeitherRoot        string `json:"leither_root"`
 	LeitherBinary      string `json:"leither_binary"`
 	Upstream           string `json:"upstream"`
@@ -72,7 +73,10 @@ type service struct {
 	// Nonces of upload_write requests. Kept in memory only: see handle.
 	chunkNonces      map[string]int64
 	uploadAdmissions int
-	lastIngress      time.Time
+	// Scratch creation runs outside mu. Count those admissions until they
+	// become journaled link uploads.
+	linkUploadAdmissions int
+	lastIngress          time.Time
 	// commitWake wakes the catalog worker when there is work for it.
 	commitWake            chan struct{}
 	migrating             map[string]bool
@@ -265,6 +269,12 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	}
 	if cfg.StateDir == "" || cfg.LeitherRoot == "" || cfg.LeitherBinary == "" || cfg.NodeID == "" || cfg.AppID == "" || cfg.Listen == "" {
 		return errors.New("incomplete identity configuration")
+	}
+	if cfg.LinkUploadSpool != "" {
+		info, err := os.Stat(cfg.LinkUploadSpool)
+		if !filepath.IsAbs(cfg.LinkUploadSpool) || err != nil || !info.IsDir() {
+			return errors.New("link_upload_spool must be an existing absolute directory")
+		}
 	}
 	// Use the Leither actually running for this node, not the paths saved
 	// when the node was configured. The state directory stays as configured:

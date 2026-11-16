@@ -108,7 +108,7 @@ func (s *service) commitCatalogUpload(u *user, id string, a upload) (map[string]
 		if err != nil {
 			return nil, err
 		}
-		if cid, err = s.importStagedFile(sid, id, a); err != nil {
+		if cid, err = s.runtime.importStagedFile(sid, s.runtime.stagedPath(id), a.Size); err != nil {
 			return nil, err
 		}
 	}

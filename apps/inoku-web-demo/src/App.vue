@@ -12,7 +12,7 @@ import {
 import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload, useShareNode } from "./leitherRuntime";
+import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeUrl, shareUploadPage, startNodeDownload, useShareNode } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
 import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
@@ -171,6 +171,7 @@ const linkUploadPassword=ref("");
 // rows from files.
 type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPaused=ref(false);
+const directUploadPage=ref("");
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
@@ -1389,6 +1390,7 @@ async function openSharedItem(){
     // limit, then returns the locator to read over /mm/.
     modalItemId.value=null;shareAccessBlocked.value=false;
     sharedVisitor.value=null;shareAccessError.value="";
+    directUploadPage.value="";
     sharePasswordPrompt.value=false;sharePasswordEntry.value="";
     activeShareToken.value=shareMatch[1];
     await resolveShare("");
@@ -1408,6 +1410,10 @@ async function resolveShare(password:string){
     if(sender!==null)await useShareNode(sender);
     hideOpenTrace();
     const resolved=await resolveShareToken(activeShareToken.value,password);
+    if(resolved.share.kind==="upload"&&isPublicShareGateway()){
+      directUploadPage.value=await shareUploadPage(activeShareToken.value);
+      if(!directUploadPage.value)throw new Error("lifedrive.share.node_unreachable");
+    }
     sharedVisitor.value={
       name:resolved.name,kind:resolved.share.kind,source:resolved.share.source,
       url:resolved.share.source==="network"?"":shareContentUrl(resolved.share_mid,resolved.name),
@@ -1988,6 +1994,12 @@ provide("lifedrive-app", {
           <p v-if="shareAccessError" class="owner-auth-error" role="alert">{{shareAccessError}}</p>
           <div class="modal-footer">
             <button class="primary-button" :disabled="!sharePasswordEntry||sharePasswordBusy" @click="submitSharePassword">{{sharePasswordBusy?t("Checking…"):t("Unlock")}}</button>
+          </div>
+        </template>
+        <template v-else-if="sharedVisitor?.kind==='upload'&&directUploadPage">
+          <p class="field-help">{{ t("Uploads go directly to the sender’s node over HTTP. Enter the share password again there.") }}</p>
+          <div class="modal-footer">
+            <a class="primary-button" :href="directUploadPage" referrerpolicy="no-referrer">{{ t("Open the sender’s upload page") }}</a>
           </div>
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">

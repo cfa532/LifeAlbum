@@ -18,6 +18,46 @@ func (rt *runtime) stagedPath(id string) string {
 	return filepath.Join(rt.cfg.StateDir, "incoming", digest(id))
 }
 
+func createStagedFile(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		// The directory entry must be durable before the journal names it.
+		err = syncDirectory(filepath.Dir(path))
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
+}
+
+func writeStagedChunk(path string, chunk []byte, offset int64) (int, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0600)
+	if err != nil {
+		return 0, err
+	}
+	n, err := f.WriteAt(chunk, offset)
+	if err == nil && n != len(chunk) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return n, err
+}
+
 // The upload journal is rewritten only when it differs from what is on disk.
 // Reads and other unrelated requests then cost no fsync here.
 //
@@ -142,31 +182,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 			return nil, errors.New("upload queue is full")
 		}
 		id = randomID()
-		path := s.runtime.stagedPath(id)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return nil, err
-		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return nil, err
-		}
-		err = f.Sync()
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			_ = os.Remove(path)
-			return nil, err
-		}
-		// Sync the directory before persisting a receipt that names this file.
-		dir, err := os.Open(filepath.Dir(path))
-		if err != nil {
-			return nil, err
-		}
-		err = dir.Sync()
-		_ = dir.Close()
-		if err != nil {
+		if err := createStagedFile(s.runtime.stagedPath(id)); err != nil {
 			return nil, err
 		}
 		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
@@ -199,21 +215,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if a.Accepted || offset != a.Offset || len(r.Chunk) == 0 || len(r.Chunk) > binaryChunkMaxSize || int64(len(r.Chunk)) > a.Size-a.Offset {
 			return nil, errors.New("invalid upload offset or size")
 		}
-		f, err := os.OpenFile(s.runtime.stagedPath(id), os.O_WRONLY, 0600)
-		if err != nil {
-			return nil, err
-		}
-		n, err := f.WriteAt(r.Chunk, offset)
-		if err == nil && n != len(r.Chunk) {
-			err = io.ErrShortWrite
-		}
-		if err == nil {
-			err = f.Sync()
-		}
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
+		n, err := writeStagedChunk(s.runtime.stagedPath(id), r.Chunk, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -396,13 +398,12 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 // IpfsAdd reads the received file directly and no bytes cross the RPC; it
 // returns once the add is done. The catalog then references the CID, which
 // is what keeps the imported blocks.
-func (s *service) importStagedFile(sid, id string, a upload) (string, error) {
-	path := s.runtime.stagedPath(id)
+func (rt *runtime) importStagedFile(sid, path string, size int64) (string, error) {
 	stat, err := os.Stat(path)
-	if err != nil || stat.Size() != a.Size {
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() != size {
 		return "", errors.New("incomplete upload")
 	}
-	cid, err := s.runtime.rpc.IpfsAdd(sid, path)
+	cid, err := rt.rpc.IpfsAdd(sid, path)
 	if err != nil {
 		return "", err
 	}

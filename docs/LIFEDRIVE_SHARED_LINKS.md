@@ -33,6 +33,12 @@ the node's HTTP entry page in the URL fragment and starts the archive on
 the node's relay at port 8010 or 3000.
 Individual file downloads in the HTTPS viewer still use the gateway's
 `/n/<sender-node-id>/tus/<port>/lifedrive/download/<ticket>` route.
+
+An upload request opened through the HTTPS gateway first checks the link
+password. **Open the sender’s upload page** then opens the verified sender's
+HTTP entry page before any files are selected. The recipient enters the
+password again there. File chunks go directly to the sender's node.
+
 The HTTPS entry page loads its JavaScript modules under a build-specific URL
 so a cached `:last` asset cannot keep an older viewer active after publication.
 

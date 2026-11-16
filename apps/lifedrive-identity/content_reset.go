@@ -250,6 +250,13 @@ func resetDriveContent(configPath, expectedNode, mode string, recordOnly bool) e
 			return err
 		}
 	}
+	for id, up := range st.LinkUploads {
+		if up.SpoolDir != "" {
+			if err := os.Remove(up.stagedPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
 	if err := atomicJSON(filepath.Join(cfg.StateDir, "uploads.json"), map[string]upload{}); err != nil {
 		return err
 	}

@@ -349,6 +349,8 @@
   "Download": "ダウンロード",
   "Download ZIP": "ZIP をダウンロード",
   "No public download address is available.": "公開ダウンロード用のアドレスがありません。",
+  "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "ファイルは HTTP で送信者のノードへ直接アップロードされます。移動先で共有パスワードをもう一度入力してください。",
+  "Open the sender’s upload page": "送信者のアップロードページを開く",
   "Download cancelled.": "ダウンロードをキャンセルしました。",
   "Download file": "ファイルをダウンロード",
   "Download limit": "ダウンロード回数の上限",

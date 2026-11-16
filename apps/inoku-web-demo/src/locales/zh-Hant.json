@@ -349,6 +349,8 @@
   "Download": "下載",
   "Download ZIP": "下載 ZIP",
   "No public download address is available.": "沒有可用的公網下載位址。",
+  "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "檔案將透過 HTTP 直接上傳到分享者的節點。請在該頁面重新輸入分享密碼。",
+  "Open the sender’s upload page": "開啟分享者的上傳頁面",
   "Download cancelled.": "下載已取消。",
   "Download file": "下載檔案",
   "Download limit": "下載次數上限",

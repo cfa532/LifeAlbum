@@ -186,6 +186,11 @@ func loadState(path, node string) (*state, error) {
 			return nil, errors.New("invalid user state")
 		}
 	}
+	for id, up := range s.LinkUploads {
+		if up.SpoolDir != "" && (!shareToken(id) || !filepath.IsAbs(up.SpoolDir) || up.Scratch != "") {
+			return nil, errors.New("invalid link upload staging state")
+		}
+	}
 	for token, share := range s.Shares {
 		if share == nil || token != share.Token || !shareToken(token) || s.Users[share.UserID] == nil {
 			return nil, errors.New("invalid share state")

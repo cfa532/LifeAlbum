@@ -28,6 +28,17 @@ func (s *service) householdRPC() http.Handler {
 		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1, "browser_idle_seconds": browserSessionIdleSeconds})
 		return string(value), err
 	}, "HouseholdInfo")
+	// The DNS-01 values of a certificate issuance in progress (node_domain.go). The
+	// registrar reads them through node_dns_challenge; they are public, since they
+	// are published in DNS.
+	rpc.AddFunction(func() (string, error) {
+		values := s.nodeDomainChallenge()
+		if values == nil {
+			values = []string{}
+		}
+		data, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "name": nodeDomainName(s.cfg.NodeID), "values": values})
+		return string(data), err
+	}, "HouseholdNodeDomain")
 	rpc.AddFunction(func(token, viewer, passwordHash string) (string, error) {
 		select {
 		case slots <- struct{}{}:

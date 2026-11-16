@@ -1,0 +1,10 @@
+{
+  "listen": "127.0.0.1:8095",
+  "zone_id": "<Cloudflare zone ID of lepan.org>",
+  "token_file": "/etc/lepan-node-dns/cloudflare.token",
+  "zone": "drive.lepan.org",
+  "leither": "http://127.0.0.1:4801",
+  "app_id": "FKI2uZtAp6ZjUeecxQ4PvBq4bvK",
+  "max_nodes": 180,
+  "state_file": "/var/lib/lepan-node-dns/nodes.json"
+}

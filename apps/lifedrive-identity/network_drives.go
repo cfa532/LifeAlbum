@@ -139,7 +139,7 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 			}
 			return fmt.Sprint(rows[i]["name"]) < fmt.Sprint(rows[j]["name"])
 		})
-		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager, "max_read": maxNetworkRead, "import_to_files": true, "live_shares": s.tusPort.Load() != 0}, nil
+		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager, "max_read": maxNetworkRead, "import_to_files": true, "live_shares": true}, nil
 	}
 	if r.Op == "network.add" || r.Op == "network.remove" || r.Op == "network.rename" {
 		if !mobile(d) || !d.Manager {

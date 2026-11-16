@@ -18,8 +18,8 @@ import (
 //
 // The archive is planned from the user's catalog as it was when the ticket was issued. Every file in
 // it is an immutable CID, so the bytes cannot change under a download that resumes the next day. The
-// stream leaves the node the way a network-drive share's does: the tus-server relays
-// /v1/network-download/<ticket> (tus_download.go), so it needs no new port or route there.
+// stream leaves the node the way a network-drive share's does, through the LAN-only download relay
+// (download_relay.go).
 
 type driveDownload struct {
 	userID, deviceID string
@@ -34,7 +34,7 @@ type driveDownload struct {
 
 // s.mu is held, and released while the catalog is read.
 func (s *service) issueDriveDownload(u *user, d *device, area string, v map[string]string) (map[string]any, error) {
-	port := s.tusPort.Load()
+	port := s.relayPort.Load()
 	if port == 0 {
 		return nil, errors.New("lifedrive.download.unavailable")
 	}

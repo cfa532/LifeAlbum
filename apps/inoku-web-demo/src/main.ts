@@ -4,10 +4,12 @@ import App from "./App.vue";
 import { startOpenTrace } from "./openTrace";
 import "./styles.css";
 import brandIcon from "./assets/ledrive-icon.png?inline";
+import { sharedDownloadFromHash, sharedDownloadHref } from "./sharedDownload";
 
 async function mount() {
- const sharedDownload=location.protocol==="http:"&&location.hash.match(/^#(zip|file)=(8010|3000)\.([A-Za-z0-9_-]{43})$/);
- if(sharedDownload)history.replaceState(null,"",location.pathname+location.search);
+ const sharedDownload=sharedDownloadFromHash(location.hash);
+ const sharedHref=sharedDownload?sharedDownloadHref(new URL(location.href),sharedDownload):"";
+ if(sharedHref)history.replaceState(null,"",location.pathname+location.search);
  await loadCatalog();
  applyDocumentLanguage();
  const target=document.querySelector("#inoku-app, #app");if(!target)return;
@@ -16,21 +18,20 @@ async function mount() {
  const favicon=document.querySelector<HTMLLinkElement>('link[rel="icon"]')??document.createElement("link");
  favicon.rel="icon";favicon.type="image/png";favicon.href=brandIcon;
  document.head.appendChild(favicon);
- if(sharedDownload){
-  // A download started by an HTTPS page can be blocked as insecure.
-  // Start it from the node's HTTP page, using only the short-lived ticket.
-  const download=new URL(`/lifedrive/download/${sharedDownload[3]}`,location.origin);
-  download.port=sharedDownload[2];
+ if(sharedDownload&&sharedHref){
+  // A share viewer on another origin sent the visitor here, to the sender
+  // node's own page, so the browser saves the shared file under its name
+  // straight from the node (sharedDownload.ts).
   const backdrop=document.createElement("main");
   backdrop.className="modal-backdrop";
   const card=document.createElement("section");
   card.className="modal-card small-modal";
   const link=document.createElement("a");
   link.className="primary-button";
-  link.href=download.href;
-  link.download="";
+  link.href=sharedHref;
+  link.download=sharedDownload.name;
   link.referrerPolicy="no-referrer";
-  link.textContent=t(sharedDownload[1]==="zip"?"Download ZIP":"Download");
+  link.textContent=t("Download");
   card.append(link);
   backdrop.append(card);
   target.replaceChildren(backdrop);

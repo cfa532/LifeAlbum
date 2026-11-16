@@ -767,17 +767,44 @@ every request and chunk rechecks the share. At most 16 tickets are kept: issuing
 evicts the idle ticket used longest ago, and a download is refused as busy only when all 16
 are streaming. Tickets live in memory, so restarting the
 service (a node upgrade) ends them. Tickets carry no SMB
-credentials or share password in their URL. The stream is served on this
-service's loopback listener at `/v1/network-download/<ticket>` and relayed to the
-receiver by the node's companion tus-server at `/lifedrive/download/<ticket>`
-(`TweetWeb/tus-server/lifedriveRoutes.js`), on the tus-server's existing public
-port: no certificate, no new public listener, and no data through Leither or
-JavaScript. The service finds that port by itself (`<Leither root>/tus-server/port`,
-then 8010, then 3000) and accepts a port only when `/lifedrive/ready` answers, so
-an older tus-server never enables sharing. It re-probes every 20 seconds; while no
-tus-server qualifies, `network.list` reports `live_shares: false` (the web client
-disables **Share**), new network shares are refused, and download tickets are not
-issued. Downloads are plain HTTP, so the body is not encrypted in transit.
+credentials or share password in their URL.
+
+The stream leaves the node through this service's own **HTTPS download relay**
+(`download_relay.go`), a second listener that serves only `GET`/`HEAD
+/lifedrive/download/<ticket>` over TLS on TCP 8443. It never exposes the identity/RPC
+routes. It opens TCP 8443 at start (`download_https_listen` overrides), even
+before a certificate exists, so LePan's registrar can test that the port is
+reachable from the internet. The certificate is chosen on every handshake from
+the first source present: `download_https_cert`/`download_https_key` from the
+config, then the node's own lepan.org certificate (`node_domain.go`,
+[LePan node domains](../../docs/LEPAN_NODE_DOMAINS.md)), then the legacy
+`/etc/lifedrive-download-https/tls` pair. A pair is reloaded when its files
+change, so renewal needs no restart and running downloads continue. Download
+tickets are issued, and `health` reports `drive_downloads`, only while the port
+is open and a certificate loads (rechecked every 20 seconds); otherwise clients
+use bounded reads over the Leither port. Network-drive shares do not depend on
+the relay.
+
+The certificate's name is a DNS-only record that resolves to the node itself; for a
+lepan.org name it is `<label>.drive.lepan.org` (gen8: `ensojervtabjyxlx.drive.lepan.org`).
+The node advertises it as `{"remote": "https://<name>:8443", "lan": []}` in
+`lifeDrive.download-https.json` in its Leither directory, which the MApp's `node_ips`
+returns as `download_https`; `node_domain.go` writes it while 8443 is reachable and
+empties `remote` otherwise. A node with its own domain writes the file itself and may
+list a LAN name in `lan`, which the web client uses while it reaches the node at a LAN
+address.
+
+Until 2026-11-16 the stream went through the companion tus-server's
+`/lifedrive/download/<ticket>` route (`TweetWeb/tus-server/lifedriveRoutes.js`, TCP 8010,
+dTweet's port), which forwarded to a loopback route of this service, with a separate
+`lifedrive-download-https` listener on 8443 in front of it from 2026-11-15. Both are
+retired; that tus-server route now answers every ticket with an error.
+
+
+The web client sends the owner's Files and Synced devices downloads and network-share
+downloads through the relay whenever the node advertises an HTTPS origin. Otherwise
+they read over the Leither port, with folder ZIPs built in the browser (up to 4 GiB).
+
 Files stream in 512 KiB chunks over one
 SMB session, with version checks and authorization checks on each chunk. Attachment,
 no-sniff, no-store and no-referrer headers protect downloads. Progress and cancellation

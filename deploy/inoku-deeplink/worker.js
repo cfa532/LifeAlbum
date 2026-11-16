@@ -163,9 +163,12 @@ export default {
     const name = (url.searchParams.get("name") || "").slice(0, 255);
     if (name) query.set("name", name);
     const app = `lifedrive://${route[1]}/${route[2]}?${query}`;
-    const browser = `https://gw.lepan.org/n/${node}/entry?aid=FKI2uZtAp6ZjUeecxQ4PvBq4bvK&ver=last&n=${node}#share=${route[2]}`;
-    // Keep the desktop browser path on HTTPS. iOS retains its app-open choice
-    // and the same HTTPS browser fallback.
+    // The browser client on plain HTTP, so it talks to the sender's node
+    // directly: every upload, download and preview goes between the visitor
+    // and that node on its Leither port, and none through Cloudflare or a
+    // gateway. An HTTPS page could reach the node only through a proxy. iOS
+    // keeps its app-open choice beside the same browser fallback.
+    const browser = `http://drive.lepan.org/?n=${encodeURIComponent(node)}#share=${route[2]}`;
     if (route[1] === "share" && !/iPhone|iPad|iPod/.test(request.headers.get("User-Agent") || "")) {
       return new Response(null, {
         status: 302,

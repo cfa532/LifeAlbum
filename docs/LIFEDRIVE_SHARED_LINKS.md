@@ -20,10 +20,27 @@ https://lepan.org/share/<token>?n=<sender-node-id>
 ```
 
 Web, iOS and Android generate this same public URL for managed shares and
-request links. Its browser destination is the LePan HTTPS gateway's
-`/n/<sender-node-id>/entry` route. The sender node serves the client and
-resolves the token. Legacy browser URLs on `http://drive.lepan.org/` still
-resolve the sender from `n` when the browser allows HTTP.
+request links. Its browser destination is the plain-HTTP client
+`http://drive.lepan.org/?n=<sender-node-id>#share=<token>`, the same page the
+native apps open. AV1 serves only that page. Because it is HTTP, the page
+finds the sender's node and talks to it directly on its Leither port:
+resolving the token, browsing, previews, uploads and downloads all go
+between the visitor and the node, with no gateway or Cloudflare in between.
+Since 2026-11-16 this is again the destination; from 2026-11-14 it was the
+HTTPS gateway's `/n/<sender-node-id>/entry` route, which still works for
+links opened there but proxies every byte through Cloudflare and AV1.
+
+Chrome 157's default "always use secure connections" setting treats this
+plain-HTTP page as insecure. Checked on 2026-11-16 with headless Chrome
+157.0.8103.52 and a fresh profile: the navigation was blocked
+(`ERR_BLOCKED_BY_CLIENT`); a normal Chrome window shows a warning the
+visitor must accept before the page loads. With that setting off, the page
+loaded the share and talked only to the sender's node, after loading the
+app's scripts from a Leither provider. Chrome also blocked the node's LAN
+addresses from this public page and used a routable one. Port 443 on
+`drive.lepan.org` presents a certificate that is not valid for the name.
+A valid one would let Chrome upgrade the page to HTTPS, where it could no
+longer reach a plain-HTTP node.
 
 ## Public transfer design
 
@@ -46,9 +63,45 @@ password again there. File chunks go directly to the sender's node.
 The HTTPS entry page loads its JavaScript modules under a build-specific URL
 so a cached `:last` asset cannot keep an older viewer active after publication.
 
-On gen8, the old TCP 8443 listener has been withdrawn from public share
-discovery. See the [gen8 relay history](LEPAN_GEN8_DOWNLOAD_HTTPS.md) for
-the firewall rollback and current discovery setting.
+A file in a published share is downloaded from Leither's own
+`/mm/<share-mid>:last/...` on the sender's Leither port. The viewer sends
+the visitor to the node's `/entry` page with the path and the
+file name in the fragment, and that page saves the file from the node's
+origin (`apps/inoku-web-demo/src/sharedDownload.ts`). On the HTTP client,
+previews load from the node directly; a viewer opened on the HTTPS gateway
+still loads previews through the gateway.
+
+A network-drive share downloads straight from the sender's node in one of
+two ways. When the node has an HTTPS download port (TCP 8443 with its own
+certificate, advertised in `lifeDrive.download-https.json`), the viewer gets
+a ticket and the browser streams the file, or the folder as a ZIP64, from
+`https://<node-name>:8443/lifedrive/download/<ticket>`: no size limit, and an
+interrupted download resumes (`apps/lifedrive-identity/README.md`). Without
+one, the download is assembled in the visitor's browser from the same bounded
+reads its previews and video use: each read is one `network_share` call of at
+most 4 MiB on the sender's Leither port, and a folder becomes a stored ZIP of
+up to 4 GiB or 65,535 entries (`downloadNetworkEntry` in
+`apps/inoku-web-demo/src/networkDrives.ts`, shared with the owner's Network
+Drives view). A folder is listed in full before any file is read, and one that
+will not fit is refused at once; its files can still be downloaded one by
+one. That ZIP is held in browser memory until it is saved. HTTPS downloads for
+nodes without their own certificate are planned as a paid feature.
+
+Leither runs an application's calls one at a time, so a single streaming
+entry on the Leither port was tried and withdrawn on 2026-11-16: on gen8 a
+`health` call waited 28.6 s behind a 29.6 s, 688 MB download. With bounded
+reads, checked the same day on gen8, a 283 MB video saved in 37 s at about
+7.7 MB/s (byte-identical to the original), while `health` calls in between
+answered in a median 91 ms, at most 222 ms. On the HTTPS gateway the bounded
+reads would pass through Cloudflare, so there a node without an HTTPS port
+reports that no direct download address is available.
+
+A single shared picture, video, recording or PDF on a network drive opens in
+its preview as soon as the share loads; closing it leaves **Open file** and
+**Download**.
+
+Gen8 has an HTTPS download port; see [gen8 HTTPS downloads](LEPAN_GEN8_DOWNLOAD_HTTPS.md)
+for its certificate, firewall rule and discovery setting.
 
 The sender node ID is required to resolve a token. The app resolves the public
 share with no recipient credentials, checks the sender's password/expiry gate,
@@ -99,9 +152,9 @@ SVGs. These page changes do not require a LifeDrive installer release.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
 `applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
-For token shares the Worker redirects desktop browsers to the HTTPS viewer
+For token shares the Worker redirects desktop browsers to the HTTP client
 with the sender node ID and the token in the URL fragment. On iOS the landing
-page offers both `lifedrive://share/...` and the HTTPS viewer. The IPFS landing
+page offers both `lifedrive://share/...` and the HTTP client. The IPFS landing
 page offers `lifedrive://ipfs/...`. Share landing responses are not cached.
 
 The domain routes and association file were deployed and verified on 2026-09-11.

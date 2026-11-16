@@ -48,7 +48,7 @@ type networkDownload struct {
 
 // s.mu is held. Metadata came from an authorized, rechecked network stat.
 func (s *service) issueNetworkDownload(v map[string]string, info map[string]any) (map[string]any, error) {
-	port := s.tusPort.Load()
+	port := s.relayPort.Load()
 	if port == 0 {
 		return nil, errors.New("lifedrive.share.unavailable")
 	}
@@ -96,7 +96,7 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 	ticket := randomID()
 	s.networkDownloads[digest(ticket)] = d
 	// The browser builds the address from the host it already reached this node
-	// at, plus the tus-server port that carries the stream.
+	// at, plus the download relay port that carries the stream.
 	return map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port}, nil
 }
 
@@ -266,21 +266,20 @@ func parseDownloadRange(header string, total int64) (start, stop int64, partial,
 	}
 }
 
-// Served on this service's loopback listener and relayed to the receiver by the node's tus-server.
+// Served by the LAN-only download relay (download_relay.go).
 // A file is read from the drive at the offset asked for, and a folder's ZIP is regenerated
 // identically (see network_zip.go); serveDownload writes the response.
-func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ticket string) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
 		return
 	}
-	ticket := strings.TrimPrefix(r.URL.Path, "/v1/network-download/")
 	if len(ticket) != 43 {
 		http.Error(w, "Download unavailable", 403)
 		return
 	}
 	s.mu.Lock()
-	// Files and Backups downloads share this route, so the tus-server's relay carries them too.
+	// Files and Backups downloads share this route.
 	if x := s.driveDownloads[digest(ticket)]; x != nil {
 		s.mu.Unlock()
 		s.driveDownloadHTTP(w, r, x)

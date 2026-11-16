@@ -14,6 +14,7 @@ type householdStub struct {
 	HouseholdNetworkShare func(string) (string, error)                 `timeout:"60000"`
 	HouseholdShareOpen    func(string, string, string) (string, error) `timeout:"60000"`
 	HouseholdInfo         func() (string, error)                       `timeout:"5000"`
+	HouseholdNodeDomain   func() (string, error)                       `timeout:"5000"`
 	HouseholdClose        func() error                                 `timeout:"1000"`
 	HouseholdRequest      func(string) (string, error)                 `timeout:"60000"`
 	HouseholdChunk        func(string, []byte) (string, error)         `timeout:"60000"`

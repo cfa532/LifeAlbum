@@ -59,6 +59,15 @@ function safeName(path: string, directory: boolean) {
   return segments.join("/") + (directory ? "/" : "");
 }
 
+// Whether these files and folders fit in one archive, so a caller that knows
+// the sizes from a listing can refuse before reading any bytes.
+export function zipFits(items: { path: string; size: number; directory: boolean }[]) {
+  if (items.length > MAX_ENTRIES) return false;
+  let total = 22;
+  for (const item of items) total += 76 + 2 * new TextEncoder().encode(safeName(item.path, item.directory)).length + (item.directory ? 0 : item.size);
+  return total <= MAX_BYTES;
+}
+
 export class ZipBuilder {
   private parts: BlobPart[] = [];
   private central: Uint8Array<ArrayBuffer>[] = [];

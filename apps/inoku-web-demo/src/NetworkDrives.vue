@@ -7,8 +7,8 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
-import { ZipBuilder, ZipTooLarge } from "./zipArchive";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { ZipTooLarge } from "./zipArchive";
 import FileGridCard from "./FileGridCard.vue";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
@@ -53,30 +53,11 @@ function copyNetworkSelection(chosen:NetworkEntry[]=selectedEntries.value){
   if(!drive.value||!chosen.length)return;
   emit("copy",{...drive.value},chosen.map(entry=>({...entry})));menuPath.value=null;
 }
-function saveDownload(blob:Blob,name:string){
-  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=name;link.style.display="none";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
 async function downloadEntry(current:NetworkDrive,entry:NetworkEntry){
   busy.value=t("Downloading {0} · {1}%",entry.name,0);
   const task=new AbortController(),signal=task.signal;
   downloadTask.value=task;
-  try{await downloadEntryTask(current,entry,signal)}finally{if(downloadTask.value===task)downloadTask.value=null}
-}
-async function downloadEntryTask(current:NetworkDrive,entry:NetworkEntry,signal:AbortSignal){
-  if(entry.folder){
-    const zip=new ZipBuilder(),visited=new Set<string>();
-    async function add(folder:NetworkEntry,name:string):Promise<void>{
-      if(visited.has(folder.path))throw new Error(t("Cannot list this folder."));
-      visited.add(folder.path);zip.addDirectory(name,modifiedAt(folder)||Date.now());
-      for(const child of await browseNetwork(current,folder.path,true)){
-        signal.throwIfAborted();
-        if(!child.path.startsWith(folder.path.replace(/\/$/,"")+"/"))throw new Error(t("Cannot list this folder."));
-        if(child.folder)await add(child,`${name}/${child.name}`);
-        else{busy.value=t("Preparing {0}…",child.name);await zip.addFile(`${name}/${child.name}`,await readNetworkFile(current,child,()=>{},signal),modifiedAt(child)||Date.now())}
-      }
-    }
-    await add(entry,entry.name);saveDownload(zip.finish(),`${entry.name}.zip`);
-  }else saveDownload(await readNetworkFile(current,entry,(done,total)=>{busy.value=t("Downloading {0} · {1}%",entry.name,Math.round(done/Math.max(1,total)*100))},signal),entry.name);
+  try{await downloadNetworkEntry(driveSource(current),entry,message=>{busy.value=message},signal)}finally{if(downloadTask.value===task)downloadTask.value=null}
 }
 // A cancelled download is not a failure to explain; the error names no cause worth showing.
 const wasCancelled=(failure:unknown)=>failure instanceof DOMException&&failure.name==="AbortError";
@@ -233,7 +214,7 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   if (streaming || held || preview.value.failure || !["image","video","audio","pdf"].includes(kind)) return;
   try {
     preview.value.progress = 0;
-    const original = await readNetworkFile(drive.value!, entry, (received,total)=>{
+    const original = await readNetworkFile(driveSource(drive.value!), entry, (received,total)=>{
       const shown=current();if(shown)shown.progress=total>0?Math.min(1,received/total):null;
     }, abort.signal);
     if(current())current()!.progress=1;

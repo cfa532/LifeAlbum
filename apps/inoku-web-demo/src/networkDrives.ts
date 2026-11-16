@@ -5,6 +5,7 @@ import { originalDate as listedOriginalDate, type FileDates } from "./fileDates"
 import { t } from "./i18n";
 import { householdCall, householdScope, householdGeneration } from "./householdClient";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
+import { ZipBuilder, ZipTooLarge, zipFits } from "./zipArchive";
 
 export type NetworkDrive = { id: string; name: string; host: string; share: string; added_at: number };
 export const networkMediaSource = () => window.MediaSource ?? (window as Window & { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource;
@@ -86,22 +87,72 @@ export async function readNetworkRange(drive: NetworkDrive, entry: NetworkEntry,
   return part;
 }
 
-// The whole file, in as few reads as the node allows (a 7 MB photo is one). Each range names the file's version,
+// Where a network file's bytes come from. The owner's drive view reads through the
+// signed household API (driveSource); a public share reads through its token
+// (liveNetworkShares.ts). Either way each range is its own short node call, so a
+// download never holds the node's LifeDrive application for longer than one read.
+export type NetworkSource = {
+  browse(path: string, signal?: AbortSignal): Promise<NetworkEntry[]>;
+  read(entry: NetworkEntry, offset: number, count: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
+  chunk(): number;
+};
+export function driveSource(drive: NetworkDrive): NetworkSource {
+  return { browse: path => browseNetwork(drive, path, true), read: (entry, offset, count, signal) => readNetworkRange(drive, entry, offset, count, signal), chunk: () => maxRead };
+}
+
+// The whole file, in as few reads as the source allows (a 7 MB photo is one). Each range names the file's version,
 // so a file that changes meanwhile fails rather than mixing two versions.
-export async function readNetworkFile(drive: NetworkDrive, entry: NetworkEntry, progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
-  const total = entry.size, CHUNK = Math.max(1, Math.min(maxRead, total)), count = Math.ceil(total / CHUNK), parts: Uint8Array[] = new Array(count);
+export async function readNetworkFile(source: NetworkSource, entry: NetworkEntry, progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
+  const total = entry.size, CHUNK = Math.max(1, Math.min(source.chunk(), total)), count = Math.ceil(total / CHUNK), parts: Uint8Array[] = new Array(count);
   let next = 0, done = 0;
   async function worker() {
     while (next < count) {
       signal?.throwIfAborted();
       const index = next++, offset = index * CHUNK, length = Math.min(CHUNK, total - offset);
-      const part = await readNetworkRange(drive, entry, offset, length, signal);
+      const part = await source.read(entry, offset, length, signal);
       parts[index] = part; done += part.length; progress(done, total);
     }
   }
   progress(0, total);
   await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, count) }, worker));
   return new Blob(parts as BlobPart[]);
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = name; link.style.display = "none"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// Saves a file, or a folder as a stored ZIP (zipArchive.ts), assembled in the browser from
+// bounded reads. Used by the owner's drive view and by public network shares alike.
+export async function downloadNetworkEntry(source: NetworkSource, entry: NetworkEntry, status: (message: string) => void, signal: AbortSignal): Promise<void> {
+  if (!entry.folder) {
+    saveBlob(await readNetworkFile(source, entry, (done, total) => status(t("Downloading {0} · {1}%", entry.name, Math.round(done / Math.max(1, total) * 100))), signal), entry.name);
+    return;
+  }
+  // List the whole tree first: a folder too large for one ZIP is refused
+  // before any file is read, not after gigabytes have been.
+  const items: { entry: NetworkEntry; path: string; size: number; directory: boolean }[] = [], visited = new Set<string>();
+  async function list(folder: NetworkEntry, name: string): Promise<void> {
+    if (visited.has(folder.path)) throw new Error(t("Cannot list this folder."));
+    visited.add(folder.path); items.push({ entry: folder, path: name, size: 0, directory: true });
+    for (const child of await source.browse(folder.path, signal)) {
+      signal.throwIfAborted();
+      if (!child.path.startsWith(folder.path.replace(/\/$/, "") + "/")) throw new Error(t("Cannot list this folder."));
+      if (child.folder) await list(child, `${name}/${child.name}`);
+      else items.push({ entry: child, path: `${name}/${child.name}`, size: child.size, directory: false });
+    }
+  }
+  status(t("Preparing file…"));
+  await list(entry, entry.name);
+  if (!zipFits(items)) throw new ZipTooLarge();
+  const zip = new ZipBuilder();
+  for (const item of items) {
+    signal.throwIfAborted();
+    if (item.directory) { zip.addDirectory(item.path, modifiedAt(item.entry) || Date.now()); continue; }
+    status(t("Preparing {0}…", item.entry.name));
+    await zip.addFile(item.path, await readNetworkFile(source, item.entry, () => {}, signal), modifiedAt(item.entry) || Date.now());
+  }
+  saveBlob(zip.finish(), `${entry.name}.zip`);
 }
 
 const MIME: Record<string, string> = { "arw": "image/x-sony-arw", "sr2": "image/x-sony-sr2", "srf": "image/x-sony-srf", "dng": "image/x-adobe-dng", "cr2": "image/x-canon-cr2", "cr3": "image/x-canon-cr3", "crw": "image/x-canon-crw", "nef": "image/x-nikon-nef", "nrw": "image/x-nikon-nrw", "raf": "image/x-fuji-raf", "orf": "image/x-olympus-orf", "rw2": "image/x-panasonic-rw2", "pef": "image/x-pentax-pef", "srw": "image/x-samsung-srw", "raw": "image/x-panasonic-raw", "rwl": "image/x-leica-rwl", "3fr": "image/x-hasselblad-3fr", "fff": "image/x-hasselblad-fff", "iiq": "image/x-phaseone-iiq", "x3f": "image/x-sigma-x3f", "mos": "image/x-leaf-mos", "kdc": "image/x-kodak-kdc", "dcr": "image/x-kodak-dcr",  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",

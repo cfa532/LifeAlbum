@@ -3,7 +3,7 @@ import { nodeCallPriority, withNodeCall } from "./nodeCallQueue";
 import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
-import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeDownloadUrl, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
+import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, relayDownloadUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
@@ -353,9 +353,9 @@ export async function getLeitherHealth() {
 
 // A folder, or items chosen in one folder, as one ZIP the node streams (drive_downloads.go in the
 // household service). Only a node whose health reports drive_downloads offers it.
-export async function driveDownloadUrl(paths: string[], area: StorageArea = "files") {
-  const result = await run<{ ticket: string; name: string; port: number }>("drive_download", { paths: JSON.stringify(paths), storage_area: area });
-  return { url: nodeDownloadUrl(result.ticket, result.port), name: result.name };
+export async function driveDownloadUrl(origin: string, paths: string[], area: StorageArea = "files") {
+  const result = await run<{ ticket: string; name: string }>("drive_download", { paths: JSON.stringify(paths), storage_area: area });
+  return { url: relayDownloadUrl(origin, result.ticket), name: result.name };
 }
 
 export async function getStorageSettings() {

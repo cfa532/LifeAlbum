@@ -1,17 +1,29 @@
-# Gen8 HTTPS download relay history
+# Gen8 HTTPS downloads
 
-Gen8's policy limits public LePan exposure to the existing Leither port.
-TCP 8443 was removed from gen8's ingress
-rules and withdrawn from public share discovery on November 16, 2026.
+Gen8 serves LifeDrive's streamed downloads over HTTPS on TCP 8443, the one
+public port besides Leither's that the transfer rules allow, for a node with
+its own certificate (`AGENTS.md`). Since 2026-11-16 the listener is part of
+the LifeDrive identity service (`apps/lifedrive-identity/download_relay.go`);
+it serves only `/lifedrive/download/<ticket>` and streams files and folder
+ZIP64s of any size, resumable. Since 2026-11-16 its name is
+`ensojervtabjyxlx.drive.lepan.org` with a certificate the identity service
+obtains itself ([LePan node domains](LEPAN_NODE_DOMAINS.md)); the
+`gen8.lepan.org` setup below is retired.
 
-This runbook records the earlier TLS deployment. The viewer obtained a
-short-lived ticket and sent the ZIP request to TCP 8443 on gen8. The TLS
-listener forwarded ticketed downloads to `127.0.0.1:8010`. Application revision
-506 was the first deployment with direct HTTPS endpoint discovery.
+History: on 2026-11-15 a separate `lifedrive-download-https` listener on 8443
+forwarded tickets to dTweet's tus-server on `127.0.0.1:8010`. On 2026-11-16
+it was withdrawn under a one-public-port rule, then the rule gained the 8443
+exception and the identity service took the port over; the separate listener
+is stopped and disabled. On 2026-11-16 the `gen8.lepan.org` setup was retired
+too: its DNS records (including the two `_acme-challenge` aliases) were
+deleted and `lifedrive-download-certificate.timer` was stopped and disabled.
+The certificate files under `/etc/lifedrive-download-https/tls` remain until
+they expire on 2027-02-13; the relay prefers the node-domain certificate. The
+sections below record how that setup was built.
 
-## DNS
+## DNS (retired 2026-11-16)
 
-Create these records in the `lepan.org` zone with proxy status **DNS only**.
+These records were in the `lepan.org` zone, DNS only. All four are deleted.
 
 | Type | Name | Target |
 | --- | --- | --- |
@@ -31,7 +43,7 @@ The two challenge aliases delegate certificate validation to the
 issuance and renewal. The aliases stay in place and carry DNS queries only.
 Clients see a certificate for the two `lepan.org` names.
 
-## Historical listener installation
+## Certificate and historical listener installation
 
 Follow the [node discovery procedure](LEPAN_AFTER_RELEASE_RUNBOOK.md#11-node-roles-and-access)
 to identify gen8's running Leither directory and verify its node ID before
@@ -104,37 +116,42 @@ the new pair for subsequent connections while existing streams continue.
 
 ## Firewall
 
-Gen8 receives WAN traffic on `ppp0` and LAN traffic on `eno1`. TCP 8443 is
-excluded from the persistent ingress rule in
-`/etc/nftables.d/70-gen8-wan-guard.nft` and from the live
-`inet gen8_wan_guard input` chain.
+Gen8 receives WAN traffic on `ppp0` and LAN traffic on `eno1`; the home
+network on `eno2` is not filtered. The persistent ingress rule in
+`/etc/nftables.d/70-gen8-wan-guard.nft` and the live
+`inet gen8_wan_guard input` chain must accept TCP 8443:
 
 ```nft
-iifname { "eno1", "ppp0" } tcp dport { 220, 8002, 8010 } accept
+iifname { "eno1", "ppp0" } tcp dport { 220, 8002, 8010, 8443 } accept
 ```
 
-Verify from a separate network such as AV1. The connection to TCP 8443
-should fail before TLS negotiation.
+TCP 8010 in that rule is dTweet's tus-server; LifeDrive no longer uses it.
+Changing the rule needs root. Verify from a separate network such as AV1 or
+minipc: a made-up ticket should be refused with HTTP 403 after a valid TLS
+handshake.
 
 ```bash
 dummy=$(printf '%043d' 0)
-curl -q --noproxy '*' --connect-timeout 5 --max-time 8 \
+curl -q --noproxy '*' --connect-timeout 5 --max-time 8 -o /dev/null -w '%{http_code}\n' \
   "https://gen8.lepan.org:8443/lifedrive/download/$dummy"
 ```
 
 ## Public share discovery
 
-The root-owned `lifeDrive.download-https.json` in the verified running
-Leither directory explicitly withdraws the old direct download addresses.
+`lifeDrive.download-https.json` in the verified running Leither directory
+advertises the HTTPS origins:
 
 ```json
-{"remote":"","lan":[]}
+{"remote":"https://gen8.lepan.org:8443","lan":["https://gen8-lan.lepan.org:8443"]}
 ```
 
-Gen8's `node_ips` response exposes this as `download_https`. The empty endpoint
-leaves public live network-drive downloads unavailable until they can use
-gen8's existing Leither port. The shared-link design permits direct HTTP on
-that same port when direct HTTPS is unavailable.
+Gen8's `node_ips` response exposes this as `download_https`. Owner downloads
+and network-share downloads then stream from 8443; files in published shares
+still download from Leither's `/mm/` on port 8002. With the file emptied
+(`{"remote":"","lan":[]}`), clients fall back to bounded reads on port 8002
+(see [shared links](LIFEDRIVE_SHARED_LINKS.md#public-transfer-design)). An
+HTTPS name must be DNS-only and resolve to the node itself, never a
+Cloudflare-proxied one such as `gw.lepan.org`.
 
 The existing certificate state can be inspected locally.
 

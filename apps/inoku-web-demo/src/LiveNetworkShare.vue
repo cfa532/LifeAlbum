@@ -2,13 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { ArrowLeft, ArrowRight, Download, Folder, RefreshCw, X } from "lucide-vue-next";
 import { liveShareClient, liveShareError } from "./liveNetworkShares";
-import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, nodeDownloadUrl, shareDownloadOrigin, startNodeDownload } from "./leitherRuntime";
+import { isPublicShareGateway, nodeHTTPSDownloadOrigin, relayDownloadUrl, startNodeDownload } from "./leitherRuntime";
+import { ZipTooLarge } from "./zipArchive";
 import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
 import { sharedImagePreview } from "./sharedImagePreview";
 import { fileKind, formatSize } from "./fileVisuals";
-import { canStreamNetworkMedia, networkFileMime, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canStreamNetworkMedia, downloadNetworkEntry, networkFileMime, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { streamNetworkMedia } from "./networkMedia";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import ZoomableImage from "./ZoomableImage.vue";
@@ -88,36 +89,30 @@ async function open(entry:NetworkEntry){
  }finally{if(run===previewRun){previewLoading.value=false;directProgress.value=undefined}}
 }
 function downloadPreview(){const entry=previewFiles.value[previewIndex.value]??rootFile.value;if(entry)void download(entry)}
+// A node with an HTTPS download port (a certificate of its own) streams the file,
+// or the folder as a ZIP64, straight to the browser: no size limit, and it resumes.
+// Without one, the download is assembled in this browser from the share's bounded
+// reads -- the same reads previews and video use -- each one short LifeDrive call on
+// the sender's Leither port, so other requests on that node keep running between
+// them; a folder ZIP then stops at 4 GiB. (A single streaming entry on the Leither
+// port held the node's LifeDrive application for the whole download.) On the HTTPS
+// gateway those reads would pass through Cloudflare, so there a node without an
+// HTTPS port reports that no direct route is available.
 async function download(entry:NetworkEntry){
  if(transfer)return;
  const controller=new AbortController();transfer=controller;error.value="";busy.value=t("Preparing file…");
  try{
-  let origin="";
-  if(publicShare){
-   origin=await shareDownloadOrigin(controller.signal);
-   controller.signal.throwIfAborted();
-   if(!origin){
-    error.value=t("No public download address is available.");
-    return;
-   }
-  }
-  const ticket=await client.download(entry,controller.signal);
-  controller.signal.throwIfAborted();
+  const origin=await nodeHTTPSDownloadOrigin(controller.signal);
   if(origin){
-   if(!/^[A-Za-z0-9_-]{43}$/.test(ticket.ticket))throw new Error("Invalid download ticket");
-   if(origin.startsWith("https://")){
-    startNodeDownload(new URL(`/lifedrive/download/${ticket.ticket}`,origin).href,ticket.name);
-    return;
-   }
-   if(![8010,3000].includes(ticket.port))throw new Error("Invalid download port");
-   const page=new URL("/entry",origin);
-   page.search=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:LIFEDRIVE_APP_VERSION}).toString();
-   page.hash=`${entry.folder?"zip":"file"}=${ticket.port}.${ticket.ticket}`;
-   location.assign(page.href);
+   const ticket=await client.download(entry,controller.signal);
+   controller.signal.throwIfAborted();
+   startNodeDownload(relayDownloadUrl(origin,ticket.ticket),ticket.name);
    return;
   }
-  startNodeDownload(nodeDownloadUrl(ticket.ticket,ticket.port),ticket.name);
- }catch(e){if(!controller.signal.aborted)error.value=liveShareError(e)}
+  if(publicShare){error.value=t("No public download address is available.");return}
+  await downloadNetworkEntry(client,entry,message=>{busy.value=message},controller.signal);
+ }
+ catch(e){if(!controller.signal.aborted)error.value=e instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):liveShareError(e)}
  finally{transfer=undefined;busy.value=""}
 }
 // Where the browser supports it, preserve the directory tree and save one
@@ -169,6 +164,9 @@ onMounted(async()=>{
  loading.value=true;
  try{const info=await client.stat("/",lifetime.signal);rootFile.value={name:props.name,path:"/",folder:false,size:info.size,version:info.version};if(info.folder)throw new Error("lifedrive.share.changed")}
  catch(e){error.value=liveShareError(e)}finally{loading.value=false}
+ // A shared picture, video, recording or PDF opens in its preview at once, as a
+ // published one plays on its page; closing it leaves Open file and Download.
+ if(rootFile.value&&["image","video","audio","pdf"].includes(fileKind(rootFile.value.name)))void open(rootFile.value);
 });
 onBeforeUnmount(()=>{window.removeEventListener("keydown",previewKeydown);lifetime.abort();transfer?.abort();releasePreview()});
 </script>

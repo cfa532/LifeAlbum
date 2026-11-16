@@ -52,6 +52,8 @@ func entryTable() map[string]entryFunc {
 		"household_info":           entryHouseholdInfo,
 		"household_file":           entryHouseholdFile,
 		"node_ips":                 entryNodeIPs,
+		"node_dns_challenge":       entryNodeDNSChallenge,
+		"node_dns_fetch":           entryNodeDNSFetch,
 		"server_capabilities":      entryServerCapabilities,
 		"android_update_info":      entryAndroidUpdateInfo,
 		"android_update_publish":   entryAndroidUpdatePublish,

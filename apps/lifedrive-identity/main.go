@@ -48,24 +48,34 @@ type config struct {
 	PhotoUploadACMETOS bool   `json:"photo_upload_acme_terms_accepted,omitempty"`
 	PhotoUploadTLSCert string `json:"photo_upload_tls_cert,omitempty"`
 	PhotoUploadTLSKey  string `json:"photo_upload_tls_key,omitempty"`
+	// The HTTPS download relay (download_relay.go); empty means the defaults there.
+	DownloadHTTPSListen string `json:"download_https_listen,omitempty"`
+	DownloadHTTPSCert   string `json:"download_https_cert,omitempty"`
+	DownloadHTTPSKey    string `json:"download_https_key,omitempty"`
+	// A lepan.org name and certificate for a node reachable from the internet
+	// (node_domain.go); nil means on.
+	NodeDomain          *bool  `json:"node_domain,omitempty"`
+	NodeDomainRegistrar string `json:"node_domain_registrar,omitempty"`
 	// Household mode is not enabled without an operator-established network
 	// boundary blocking clients from every raw Leither/content endpoint.
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
-	photoReady  bool         // guarded by mu once the listener starts
-	tusPort     atomic.Int32 // port of the companion tus-server that carries network-drive downloads; 0 when none
-	tunnelKey   *ecdh.PrivateKey
-	mu          sync.Mutex
-	cfg         config
-	state       *state
-	runtime     *runtime
-	fingerprint string
-	uploads     map[string]upload
-	tickets     map[string]ticket
-	fatal       bool
-	driveLocks  map[string]*sync.Mutex
-	uploadBusy  map[string]bool
+	photoReady      bool         // guarded by mu once the listener starts
+	domainMu        sync.Mutex   // guards domainChallenge
+	domainChallenge []string     // DNS-01 values of an issuance in progress (node_domain.go)
+	relayPort       atomic.Int32 // port of the HTTPS download relay (download_relay.go); 0 while it is off
+	tunnelKey       *ecdh.PrivateKey
+	mu              sync.Mutex
+	cfg             config
+	state           *state
+	runtime         *runtime
+	fingerprint     string
+	uploads         map[string]upload
+	tickets         map[string]ticket
+	fatal           bool
+	driveLocks      map[string]*sync.Mutex
+	uploadBusy      map[string]bool
 	// The upload journal as last written, so an unchanged one is not rewritten.
 	uploadsOnDisk []byte
 	// state.json as last written, so an unchanged state is not rewritten.
@@ -372,7 +382,8 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	stopWeChat := manageWeChatReceiver(cfg)
 	defer stopWeChat()
 	go s.catalogWorker()
-	go s.tusWatcher()
+	go s.downloadRelay()
+	go s.nodeDomainWorker()
 	go s.expireShares()
 	go s.sweepLinkUploads()
 	go s.smbSweep()
@@ -383,7 +394,6 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	mux.HandleFunc("/v1/request", s.handle)
 	mux.HandleFunc("/v1/sealed", s.sealed)
 	mux.HandleFunc("/v1/file", s.file)
-	mux.HandleFunc("/v1/network-download/", s.networkDownloadHTTP)
 	mux.HandleFunc("/", s.web)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"service": "lifedrive-identity", "version": 1, "node_id": cfg.NodeID})
@@ -1260,10 +1270,10 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		s.mu.Lock()
 		if result != nil {
 			result["storage_area"] = area
-			// Downloads leave through the tus-server's relay (drive_downloads.go): folder and selection
+			// Downloads leave through the HTTPS download relay (download_relay.go): folder and selection
 			// ZIPs, and one file on its own streamed as itself. Separate flags: clients test the first
 			// for exactly 1.
-			if r.Op == "health" && s.tusPort.Load() != 0 {
+			if r.Op == "health" && s.relayPort.Load() != 0 {
 				result["drive_downloads"] = 1
 				result["drive_file_downloads"] = 1
 			}

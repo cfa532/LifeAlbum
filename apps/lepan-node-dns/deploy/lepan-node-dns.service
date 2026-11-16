@@ -1,0 +1,19 @@
+[Unit]
+Description=LePan node DNS registrar (docs/LEPAN_NODE_DOMAINS_ADMIN.md)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lepan-node-dns
+Group=lepan-node-dns
+ExecStart=/usr/local/libexec/lepan-node-dns -config=/etc/lepan-node-dns/config.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lepan-node-dns
+
+[Install]
+WantedBy=multi-user.target

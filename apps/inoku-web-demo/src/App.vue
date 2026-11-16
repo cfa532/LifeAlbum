@@ -12,7 +12,7 @@ import {
 import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeUrl, shareUploadPage, startNodeDownload, useShareNode } from "./leitherRuntime";
+import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeHTTPSDownloadOrigin, nodeUrl, shareDownloadOrigin, shareUploadPage, startNodeDownload, useShareNode } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
 import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
@@ -716,7 +716,7 @@ async function loadTrashListing(){
   }catch{notify(t("Could not refresh Trash. Showing any saved items."))}
 }
 async function loadNodeHealth(){
-  try{const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";nodeId.value=health.node_id??"";nodeZipDownloads.value=health.drive_downloads===1;nodeFileDownloads.value=health.drive_file_downloads===1}catch{/* Folder listing reports connection failures. */}
+  try{const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";nodeId.value=health.node_id??"";nodeZipDownloads.value=health.drive_downloads===1;nodeFileDownloads.value=health.drive_file_downloads===1;relayOrigin.value=nodeZipDownloads.value?await nodeHTTPSDownloadOrigin():""}catch{/* Folder listing reports connection failures. */}
   try{nodeName.value=await getNodeName()}catch{/* The technical details show the node ID until the name is known. */}
 }
 
@@ -1046,11 +1046,17 @@ function saveBlob(blob:Blob,name:string){
 // in one ZIP. The listing is paged to completion or fails, so an archive is never silently partial.
 // A node with drive_file_downloads streams one file as itself through the same relay, so the
 // browser downloads it like a shared file: no time limit, nothing held in the page, and it resumes.
-const batchDownloadRunning=ref(false),nodeZipDownloads=ref(false),nodeFileDownloads=ref(false);
+const batchDownloadRunning=ref(false),nodeZipDownloads=ref(false),nodeFileDownloads=ref(false),relayOrigin=ref("");
+// The relay is the identity service's HTTPS download port (8443), which only a node with its own
+// certificate has. Without one, these downloads take the path an older node uses, over the Leither
+// port (a folder ZIP of up to 4 GiB built here).
+const relayZip=()=>nodeZipDownloads.value&&!!relayOrigin.value,relayFile=()=>nodeFileDownloads.value&&!!relayOrigin.value;
 async function downloadOnNode(chosen:Item[]){
   try{
     notify(t("Preparing {0}…",chosen.length===1?chosen[0]!.name:currentFolder.value?.name??t("Files")),60000);
-    const archive=await driveDownloadUrl(chosen.map(itemPath));
+    // Asked again here: the page may have moved to the node's LAN address since health.
+    const origin=await nodeHTTPSDownloadOrigin();if(!origin)throw new Error("lifedrive.download.unavailable");
+    const archive=await driveDownloadUrl(origin,chosen.map(itemPath));
     startNodeDownload(archive.url,archive.name);
     notify(t("{0} is downloading. Your browser shows its progress.",archive.name),6500);
     return true;
@@ -1067,7 +1073,7 @@ function startFolderTask(){const controller=new AbortController();folderTask.val
 function endFolderTask(controller:AbortController){if(folderTask.value===controller)folderTask.value=null}
 function cancelFolderTask(){folderTask.value?.abort()}
 async function downloadFolder(item:Item){
-  if(item.remoteId&&nodeZipDownloads.value)return downloadOnNode([item]);
+  if(item.remoteId&&relayZip())return downloadOnNode([item]);
   if(folderZipRunning){notify(t("A folder download is already in progress."));return false}
   folderZipRunning=true;
   const task=startFolderTask(),signal=task.signal;
@@ -1122,7 +1128,7 @@ async function download(item:Item){
   const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
   if(share&&share.expiresAt<=Date.now()){notify(t("This share link has expired."));return false}
   if(share&&share.downloads>=share.maxDownloads){notify(t("This share link has reached its download limit."));return false}
-  if(!share&&item.remoteId&&nodeFileDownloads.value)return downloadOnNode([item]);
+  if(!share&&item.remoteId&&relayFile())return downloadOnNode([item]);
   const blob=await downloadBlob(item);if(!blob){notify(t("The file could not be read from LifeDrive."));return false}
   saveBlob(blob,item.name);
   if(share)share.downloads+=1;
@@ -1133,7 +1139,7 @@ async function downloadSelected(){
   if(batchDownloadRunning.value||folderZipRunning)return;
   const chosen=[...selectedItems.value];if(!chosen.length)return;
   batchDownloadRunning.value=true;
-  if(nodeZipDownloads.value&&chosen.every(item=>item.remoteId)&&(chosen.length>1||chosen[0]!.kind==="folder")){
+  if(relayZip()&&chosen.every(item=>item.remoteId)&&(chosen.length>1||chosen[0]!.kind==="folder")){
     try{await downloadOnNode(chosen)}finally{batchDownloadRunning.value=false}
     return;
   }
@@ -1414,9 +1420,18 @@ async function resolveShare(password:string){
       directUploadPage.value=await shareUploadPage(activeShareToken.value);
       if(!directUploadPage.value)throw new Error("lifedrive.share.node_unreachable");
     }
+    let url=resolved.share.source==="network"?"":shareContentUrl(resolved.share_mid,resolved.name);
+    // A shared file the browser opens itself is fetched from the sender's node
+    // on its Leither port, never through this gateway; media plays on this page.
+    const kind=fileKind(resolved.name);
+    if(url&&resolved.share.kind==="file"&&kind!=="video"&&kind!=="image"&&kind!=="audio"&&isPublicShareGateway()){
+      const origin=await shareDownloadOrigin();
+      if(!origin)throw new Error("lifedrive.share.node_unreachable");
+      url=`${origin}/mm/${encodeURIComponent(resolved.share_mid)}:last/${encodeURIComponent(resolved.name)}`;
+    }
     sharedVisitor.value={
       name:resolved.name,kind:resolved.share.kind,source:resolved.share.source,
-      url:resolved.share.source==="network"?"":shareContentUrl(resolved.share_mid,resolved.name),
+      url,
       expiresAt:resolved.share.expires_at,maxBytes:Number(resolved.share.max_bytes)||0,
       viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
     };
@@ -1743,8 +1758,9 @@ async function downloadBackup(object:RemoteObject){
         signal.throwIfAborted();
       }
       saveBlob(zip.finish(),`${object.display_name}.zip`);
-    }else if(nodeFileDownloads.value){
-      const file=await driveDownloadUrl([object.path],"backups");
+    }else if(relayFile()){
+      const origin=await nodeHTTPSDownloadOrigin();if(!origin)throw new Error("lifedrive.download.unavailable");
+      const file=await driveDownloadUrl(origin,[object.path],"backups");
       startNodeDownload(file.url,file.name);
       notify(t("{0} is downloading. Your browser shows its progress.",file.name),6500);return true;
     }else saveBlob(await readFromLeither(object,"backups",signal),object.display_name);

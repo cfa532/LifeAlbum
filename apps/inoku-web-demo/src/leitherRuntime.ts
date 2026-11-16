@@ -3,6 +3,7 @@
 // still wins, so a test build can be addressed directly, but the shared client
 // needs no query string to know which application it is.
 import { traceStep } from "./openTrace";
+import { sharedDownloadHash, sharedDownloadHref, type SharedDownload } from "./sharedDownload";
 
 const PUBLISHED_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
 const DEVELOPMENT_NODE = "http://192.168.99.1:8002";
@@ -283,6 +284,12 @@ function isHouseholdAddress(base: string): boolean {
     (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31);
 }
 
+// Whether this page reaches its node over the house network, which picks the
+// node's LAN name for HTTPS downloads (nodeHTTPSDownloadOrigin).
+function nodeOnHouseholdNetwork(): boolean {
+  return isHouseholdAddress(resolvedNodeUrl);
+}
+
 // A working address is not the same as the right one.
 //
 // The first address to answer was remembered and then kept for good, so a
@@ -453,13 +460,27 @@ function publicShareHTTPOrigin(value: unknown): string {
   return publicIPv4 || publicIPv6 || "";
 }
 
-// A configured HTTPS listener carries download tickets. Other nodes use their
-// existing public HTTP download relay.
-export async function shareDownloadOrigin(signal: AbortSignal): Promise<string> {
+// Where a public visitor saves a published share's file from the sender's node:
+// Leither's own /mm/ route on its Leither port. An empty answer means the node
+// has no direct route.
+export async function shareDownloadOrigin(signal?: AbortSignal): Promise<string> {
   const response = await shareNodeAddresses(signal);
-  if (!response) return "";
-  const tls = response.download_https as { remote?: unknown } | undefined;
-  return tls ? httpsDownloadOrigin(tls.remote) : publicShareHTTPOrigin(response.addresses);
+  return response ? publicShareHTTPOrigin(response.addresses) : "";
+}
+
+// Saves a shared download from the node at base (an origin, or the node URL
+// this page uses). From another origin the browser goes to the node's own
+// /entry page, which saves it; see sharedDownload.ts.
+export function startSharedDownload(base: string, download: SharedDownload) {
+  const page = new URL(`${base.replace(/\/$/, "")}/entry`);
+  page.search = new URLSearchParams({ aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION }).toString();
+  if (!sharedDownloadHref(page, download)) throw new Error("Invalid download");
+  if (page.origin === location.origin) {
+    startNodeDownload(sharedDownloadHref(page, download), download.name);
+    return;
+  }
+  page.hash = sharedDownloadHash(download);
+  location.assign(page.href);
 }
 
 // Visit an HTTP node as a top-level page so the file picker and upload requests
@@ -505,21 +526,27 @@ export async function refreshNode(): Promise<void> {
   await useNode(resolvedNodeId);
 }
 
-// A download the node's tus-server relays on its own port, on the host this page already reached the
-// node at: a network-drive share's file or folder, or a Files ZIP. The browser saves it as it
-// arrives; nothing passes through JavaScript.
-export function nodeDownloadUrl(ticket: string, port: number): string {
-  const url = new URL(nodeUrl());
-  if (url.protocol !== "http:" && url.protocol !== "https:" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid download address");
-  const downloadPath = `/lifedrive/download/${encodeURIComponent(ticket)}`;
-  if (url.origin === "https://gw.lepan.org" && /^\/n\/[A-Za-z0-9_-]{27}$/.test(url.pathname)) {
-    url.pathname += `/tus/${port}${downloadPath}`;
-  } else {
-    url.port = String(port);
-    url.pathname = downloadPath;
-  }
-  url.search = ""; url.hash = "";
-  return url.href;
+// A download ticket streamed by the node's HTTPS download relay (download_relay.go in the
+// identity service): a Files or Backups ZIP, one file as itself, or a network-drive share's file
+// or folder. The browser saves it as it arrives, of any size, and can resume it; nothing passes
+// through JavaScript.
+export function relayDownloadUrl(origin: string, ticket: string): string {
+  if (!httpsDownloadOrigin(origin + "/") || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error("Invalid download address");
+  return `${origin}/lifedrive/download/${ticket}`;
+}
+
+// The node's HTTPS download origin, when it has a certificate and advertises one
+// (lifeDrive.download-https.json, returned by node_ips as download_https): its LAN name while
+// this page reaches the node at a LAN address, its public name otherwise. Empty without one;
+// callers then read over the Leither port.
+export async function nodeHTTPSDownloadOrigin(signal?: AbortSignal): Promise<string> {
+  const nodeId = resolvedNodeId;
+  if (!isNodeId(nodeId)) return "";
+  const response = await ask(resolvedNodeUrl, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`, 6000, signal);
+  if (response?.node_id !== nodeId) return "";
+  const tls = response.download_https as { remote?: unknown; lan?: unknown } | undefined;
+  const lan = Array.isArray(tls?.lan) ? tls.lan.map(httpsDownloadOrigin).find(Boolean) ?? "" : "";
+  return (nodeOnHouseholdNetwork() && lan) || httpsDownloadOrigin(tls?.remote);
 }
 export function startNodeDownload(url: string, name: string) {
   const link = document.createElement("a"); link.href = url; link.download = name; link.referrerPolicy = "no-referrer";

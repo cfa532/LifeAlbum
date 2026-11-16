@@ -452,7 +452,9 @@ func (rt *runtime) removeManagedShare(u *user, r managedShare) error {
 	}
 	// Delete all versions of the single-use share container, including an
 	// ambiguous MFSetCid result interrupted before its version was journaled.
-	if _, err = rt.rpc.MMDelVers(sid, mid); err != nil {
+	// A container Leither no longer has ("30000:No MiMei mid[...]") is already
+	// removed: cleanup is retried until every target is gone (content reset).
+	if _, err = rt.rpc.MMDelVers(sid, mid); err != nil && !strings.Contains(err.Error(), "No MiMei mid[") {
 		return err
 	}
 	if err := rt.removeContentTree(sid, shareStage(r)); err != nil {

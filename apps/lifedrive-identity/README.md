@@ -519,6 +519,14 @@ collection or erase other devices' local originals. Use `-reset-mode rebuild` (t
 or `-reset-mode empty` to pause them until explicit client resume.
 The reset advances the content generation and releases every catalog reference.
 
+On Leither with Files permissions (V0.24.74), `FilesRm` and creating
+`/lifedrive-work/<drive>` are administrator-only ("5006: Run as administrator"
+for a household session). The reset therefore removes each drive's staging tree
+with the node's local CLI and recreates it with the same CLI create-and-grant
+step first setup uses (`initializeProvisioningStage`). A share container that
+Leither no longer has ("No MiMei") counts as already removed. Both were found
+resetting minipc on 2026-11-17, where the 0.7.92 reset stopped at those points.
+
 
 ## Photos background upload listener
 

@@ -308,12 +308,18 @@ func (rt *runtime) clearContentContainer(owner *user) error {
 			return errors.New("content staging root unavailable")
 		}
 		if exists {
-			if err := rt.rpc.FilesRm(sid, root, true, true); err != nil {
+			// FilesRm is administrator-only on Leither ("5006: Run as
+			// administrator" for a user session, V0.24.74), so the staging tree is
+			// removed with the node's local CLI, as removeContentTree does.
+			if err := rt.command("files", "rm", root, "--recursive=true", "--flush=true"); err != nil {
 				return errors.New("content staging cleanup failed")
 			}
 		}
 	}
-	if _, err := rt.ensureDirectory(sid, root); err != nil {
+	// Recreate the emptied staging root the way first setup does: a household
+	// session cannot create it on Leithers with Files permissions, so the node CLI
+	// creates it and grants write access to this account only.
+	if err := rt.initializeProvisioningStage(sid, owner); err != nil {
 		return err
 	}
 	// Delete history (including trash), then publish a single empty root.

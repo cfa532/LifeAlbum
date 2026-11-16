@@ -6,8 +6,8 @@ import "./styles.css";
 import brandIcon from "./assets/ledrive-icon.png?inline";
 
 async function mount() {
- const zip=location.protocol==="http:"&&location.hash.match(/^#zip=(8010|3000)\.([A-Za-z0-9_-]{43})$/);
- if(zip)history.replaceState(null,"",location.pathname+location.search);
+ const sharedDownload=location.protocol==="http:"&&location.hash.match(/^#(zip|file)=(8010|3000)\.([A-Za-z0-9_-]{43})$/);
+ if(sharedDownload)history.replaceState(null,"",location.pathname+location.search);
  await loadCatalog();
  applyDocumentLanguage();
  const target=document.querySelector("#inoku-app, #app");if(!target)return;
@@ -16,11 +16,11 @@ async function mount() {
  const favicon=document.querySelector<HTMLLinkElement>('link[rel="icon"]')??document.createElement("link");
  favicon.rel="icon";favicon.type="image/png";favicon.href=brandIcon;
  document.head.appendChild(favicon);
- if(zip){
-  // A ZIP started by an HTTPS page can be blocked as an insecure download.
+ if(sharedDownload){
+  // A download started by an HTTPS page can be blocked as insecure.
   // Start it from the node's HTTP page, using only the short-lived ticket.
-  const download=new URL(`/lifedrive/download/${zip[2]}`,location.origin);
-  download.port=zip[1];
+  const download=new URL(`/lifedrive/download/${sharedDownload[3]}`,location.origin);
+  download.port=sharedDownload[2];
   const backdrop=document.createElement("main");
   backdrop.className="modal-backdrop";
   const card=document.createElement("section");
@@ -30,7 +30,7 @@ async function mount() {
   link.href=download.href;
   link.download="";
   link.referrerPolicy="no-referrer";
-  link.textContent=t("Download ZIP");
+  link.textContent=t(sharedDownload[1]==="zip"?"Download ZIP":"Download");
   card.append(link);
   backdrop.append(card);
   target.replaceChildren(backdrop);

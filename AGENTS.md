@@ -10,6 +10,12 @@
 - Do not run tests unless the user explicitly asks. Static checks, compilers, and production builds are allowed when needed to validate a release.
 - Preserve unrelated user changes in a dirty worktree. Never discard or overwrite them to prepare a release.
 
+## Public file transfer rules
+
+- Send upload and download bytes directly between the client and the node that stores or receives the file. The cloud gateway may serve the share page, resolve the sender, and issue tickets. Keep file bytes off the gateway, AV1, and Cloudflare.
+- Use the node's existing public Leither service port for file transfers. Do not open another public port for a download listener, upload endpoint, or transfer relay. Internal listeners may use other ports for local communication.
+- Prefer direct HTTPS on the existing Leither port when the node supports it. Otherwise use direct HTTP on that port. If the direct route is unavailable, report the failure instead of sending file bytes through the cloud or another public port.
+
 ## Leither and MiMei documentation
 
 - General Leither/MiMei references and Leither-specific integration notes are maintained in `/Users/cfa532/Documents/GitHub/Leither/cfa532-docs/`; start with its `README.md`.

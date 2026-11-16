@@ -25,14 +25,18 @@ request links. Its browser destination is the LePan HTTPS gateway's
 resolves the token. Legacy browser URLs on `http://drive.lepan.org/` still
 resolve the sender from `n` when the browser allows HTTP.
 
-For a live network-drive folder, **Download ZIP** uses the sender's public
-download address. The viewer requests a short-lived ticket over HTTPS.
-On a node with direct TLS configured, the browser streams the archive from
-that node's HTTPS listener. On other nodes the viewer passes the ticket to
-the node's HTTP entry page in the URL fragment and starts the archive on
-the node's relay at port 8010 or 3000.
-Individual file downloads in the HTTPS viewer still use the gateway's
-`/n/<sender-node-id>/tus/<port>/lifedrive/download/<ticket>` route.
+## Public transfer design
+
+Send the file bytes directly between the recipient and the sender's node,
+including individual files and **Download ZIP**. The gateway can resolve
+the node, serve the viewer, and request a short-lived ticket. The cloud
+gateway, AV1, and Cloudflare must stay out of the file transfer itself.
+
+Use the sender's existing public Leither service port. Keep companion
+listeners on the node's internal interfaces. Use direct HTTPS when the
+node can serve it on that port and direct HTTP otherwise. If the sender
+has no usable direct endpoint, the viewer reports that the download
+route is unavailable.
 
 An upload request opened through the HTTPS gateway first checks the link
 password. **Open the sender’s upload page** then opens the verified sender's
@@ -42,21 +46,9 @@ password again there. File chunks go directly to the sender's node.
 The HTTPS entry page loads its JavaScript modules under a build-specific URL
 so a cached `:last` asset cannot keep an older viewer active after publication.
 
-The [direct download listener](../deploy/download-https/main.go) runs beside
-the node's existing transfer relay. Set the public hostname in the
-certificate, use a DNS-only record, and allow TCP 8443 on
-the node. The root-owned `lifeDrive.download-https.json` next to the running
-Leither binary advertises the listener, for example
-
-```json
-{"remote":"https://downloads.example.com:8443"}
-```
-
-The bundled systemd units use Lego to renew a DNS-validated certificate
-daily. The credential remains in a root-only environment file. A certificate
-reload leaves in-progress ZIP streams open.
-See the [gen8 direct HTTPS runbook](LEPAN_GEN8_DOWNLOAD_HTTPS.md) for the
-live DNS records, firewall rule and certificate renewal setup.
+On gen8, the old TCP 8443 listener has been withdrawn from public share
+discovery. See the [gen8 relay history](LEPAN_GEN8_DOWNLOAD_HTTPS.md) for
+the firewall rollback and current discovery setting.
 
 The sender node ID is required to resolve a token. The app resolves the public
 share with no recipient credentials, checks the sender's password/expiry gate,

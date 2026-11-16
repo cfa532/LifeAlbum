@@ -93,7 +93,7 @@ async function download(entry:NetworkEntry){
  const controller=new AbortController();transfer=controller;error.value="";busy.value=t("Preparing file…");
  try{
   let origin="";
-  if(publicShare&&entry.folder){
+  if(publicShare){
    origin=await shareDownloadOrigin(controller.signal);
    controller.signal.throwIfAborted();
    if(!origin){
@@ -112,7 +112,7 @@ async function download(entry:NetworkEntry){
    if(![8010,3000].includes(ticket.port))throw new Error("Invalid download port");
    const page=new URL("/entry",origin);
    page.search=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:LIFEDRIVE_APP_VERSION}).toString();
-   page.hash=`zip=${ticket.port}.${ticket.ticket}`;
+   page.hash=`${entry.folder?"zip":"file"}=${ticket.port}.${ticket.ticket}`;
    location.assign(page.href);
    return;
   }

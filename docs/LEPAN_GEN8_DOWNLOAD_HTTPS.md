@@ -1,11 +1,13 @@
-# Direct HTTPS ZIP downloads on gen8
+# Gen8 HTTPS download relay history
 
-Public shares open at `lepan.org` and load the viewer on `gw.lepan.org`.
-The viewer obtains a short-lived ticket and sends the ZIP request to TCP 8443
-on gen8. The TLS listener forwards only ticketed downloads to the existing
-relay at `127.0.0.1:8010`. This setup needs the share viewer and Leither app
-from the same published build. Application revision 506 was the first
-deployment with direct HTTPS endpoint discovery.
+Gen8's policy limits public LePan exposure to the existing Leither port.
+TCP 8443 was removed from gen8's ingress
+rules and withdrawn from public share discovery on November 16, 2026.
+
+This runbook records the earlier TLS deployment. The viewer obtained a
+short-lived ticket and sent the ZIP request to TCP 8443 on gen8. The TLS
+listener forwarded ticketed downloads to `127.0.0.1:8010`. Application revision
+506 was the first deployment with direct HTTPS endpoint discovery.
 
 ## DNS
 
@@ -29,7 +31,7 @@ The two challenge aliases delegate certificate validation to the
 issuance and renewal. The aliases stay in place and carry DNS queries only.
 Clients see a certificate for the two `lepan.org` names.
 
-## Build and install the listener
+## Historical listener installation
 
 Follow the [node discovery procedure](LEPAN_AFTER_RELEASE_RUNBOOK.md#11-node-roles-and-access)
 to identify gen8's running Leither directory and verify its node ID before
@@ -102,65 +104,39 @@ the new pair for subsequent connections while existing streams continue.
 
 ## Firewall
 
-Gen8 receives WAN traffic on `ppp0` and LAN traffic on `eno1`. In
-`/etc/nftables.d/70-gen8-wan-guard.nft`, the `input` chain of table
-`inet gen8_wan_guard` has this rule before its inbound drop rule.
+Gen8 receives WAN traffic on `ppp0` and LAN traffic on `eno1`. TCP 8443 is
+excluded from the persistent ingress rule in
+`/etc/nftables.d/70-gen8-wan-guard.nft` and from the live
+`inet gen8_wan_guard input` chain.
 
 ```nft
-iifname { "eno1", "ppp0" } tcp dport { 220, 8002, 8010, 8443 } accept
+iifname { "eno1", "ppp0" } tcp dport { 220, 8002, 8010 } accept
 ```
 
-When adding 8443 to an existing node, keep a backup of the persistent file
-outside the nftables include glob and add 8443 to the existing port set in
-that file. Use `nft -a list chain inet gen8_wan_guard input` to get the handle
-of the live allow rule, then check and apply the targeted replacement as root.
-
-```bash
-handle=$(nft -a list chain inet gen8_wan_guard input |
-  awk '/tcp dport \{ 220, 8002, 8010 \} accept # handle [0-9]+$/ {print $NF}')
-[[ "$handle" =~ ^[0-9]+$ ]] || exit 1
-rule="replace rule inet gen8_wan_guard input handle $handle iifname { \"eno1\", \"ppp0\" } tcp dport { 220, 8002, 8010, 8443 } accept"
-printf '%s\n' "$rule" | nft -c -f - &&
-  printf '%s\n' "$rule" | nft -f -
-```
-
-Verify the live chain and persistent file both show 8443. The existing
-relay on 8010 continues to serve clients that use it.
-
-## Advertise and verify
-
-Verify both TLS hostnames before advertising them. Run the LAN check from a
-LAN client and the public check from a separate network such as AV1. An
-unused ticket returns `403 Download unavailable` from gen8's relay.
+Verify from a separate network such as AV1. The connection to TCP 8443
+should fail before TLS negotiation.
 
 ```bash
 dummy=$(printf '%043d' 0)
-curl -q --noproxy '*' --max-time 15 \
-  -w '\nTLS verify=%{ssl_verify_result} peer=%{remote_ip} status=%{http_code}\n' \
-  "https://gen8-lan.lepan.org:8443/lifedrive/download/$dummy"
-curl -q --noproxy '*' --max-time 15 \
-  -w '\nTLS verify=%{ssl_verify_result} peer=%{remote_ip} status=%{http_code}\n' \
+curl -q --noproxy '*' --connect-timeout 5 --max-time 8 \
   "https://gen8.lepan.org:8443/lifedrive/download/$dummy"
 ```
 
-Both should report `TLS verify=0`. The LAN peer should be `192.168.1.2`
-and the public peer should match the current `gen8.leither.uk` A record.
-Create `lifeDrive.download-https.json` in the verified running Leither
-directory as root with mode `0644`.
+## Public share discovery
+
+The root-owned `lifeDrive.download-https.json` in the verified running
+Leither directory explicitly withdraws the old direct download addresses.
 
 ```json
-{"remote":"https://gen8.lepan.org:8443","lan":["https://gen8-lan.lepan.org:8443"]}
+{"remote":"","lan":[]}
 ```
 
-The file is node configuration outside the published application. Gen8's
-`node_ips` response exposes it as `download_https`. From a separate
-network, open a fresh folder share and confirm that **Download ZIP**
-streams from the public HTTPS origin. Check the ZIP header. The public
-viewer uses the `remote` field for shared-folder ZIPs.
+Gen8's `node_ips` response exposes this as `download_https`. The empty endpoint
+leaves public live network-drive downloads unavailable until they can use
+gen8's existing Leither port. The shared-link design permits direct HTTP on
+that same port when direct HTTPS is unavailable.
 
-Check renewal by running `systemctl start lifedrive-download-certificate.service`
-and checking the service result and timer. Confirm that the served
-certificate includes both `lepan.org` names.
+The existing certificate state can be inspected locally.
 
 ```bash
 systemctl show lifedrive-download-certificate.service -p Result

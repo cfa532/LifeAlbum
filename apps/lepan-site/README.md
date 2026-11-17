@@ -47,6 +47,13 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Redeployed on 2026-11-17 as Worker version `3db60e04-b2b7-4c43-aae3-b292e0cd1a95`
+from `deploy/inoku-deeplink` (repository Wrangler 4.92.0), from 85cd24f: the
+support page's "Use LePan away from home" section now describes three levels
+(nothing forwarded, the Leither port, the Leither port plus the HTTPS download
+port) in all four languages. Verified live on lepan.org, and on lepan.org.cn
+(Chinese and English) after the owner published the mirror release the same day.
+
 Redeployed on 2026-11-13 as Worker version `42c33e23-9361-4a68-aa77-06e79077ff25`
 from `deploy/inoku-deeplink` (repository Wrangler), from c440181: removed the
 application operator/developer entity sentence from the privacy policy in all

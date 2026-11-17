@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -130,11 +131,16 @@ type refusal struct {
 
 func (e refusal) Error() string { return e.code }
 
-func (r *registrar) handle(op func(string) (any, error)) http.HandlerFunc {
+// A node's request. https_port is the node's HTTPS download port
+// (download_https_port); nodes from 0.7.92 do not send it and use 8443.
+type nodeRequest struct {
+	NodeID    string `json:"node_id"`
+	HTTPSPort int    `json:"https_port"`
+}
+
+func (r *registrar) handle(op func(nodeRequest) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			NodeID string `json:"node_id"`
-		}
+		var body nodeRequest
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		if json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body) != nil || !validNodeID(body.NodeID) {
@@ -142,7 +148,15 @@ func (r *registrar) handle(op func(string) (any, error)) http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "lifedrive.request.invalid_node_id"})
 			return
 		}
-		result, err := op(body.NodeID)
+		if body.HTTPSPort == 0 {
+			body.HTTPSPort = 8443
+		}
+		if body.HTTPSPort < 1 || body.HTTPSPort > 65535 {
+			w.WriteHeader(400)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "lifedrive.request.invalid_port"})
+			return
+		}
+		result, err := op(body)
 		if err != nil {
 			var refused refusal
 			if !errors.As(err, &refused) {
@@ -245,7 +259,8 @@ func (r *registrar) reachableAddress(ctx context.Context, nodeID string) (string
 	return "", refusal{409, "lifedrive.domain.not_public"}
 }
 
-func (r *registrar) register(nodeID string) (any, error) {
+func (r *registrar) register(request nodeRequest) (any, error) {
+	nodeID := request.NodeID
 	r.mu.Lock()
 	if time.Since(r.lastSeen[nodeID]) < registerEvery {
 		r.mu.Unlock()
@@ -280,7 +295,7 @@ func (r *registrar) register(nodeID string) (any, error) {
 		log.Printf("register %s: %s -> %s", nodeID, name, address)
 	}
 	// Probed before taking the lock: it can take up to 24 seconds.
-	https := httpsReachable(ctx, address)
+	https := httpsReachable(ctx, address, request.HTTPSPort)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.nodes[nodeID] == nil && len(r.nodes) >= r.cfg.MaxNodes {
@@ -294,13 +309,13 @@ func (r *registrar) register(nodeID string) (any, error) {
 	return map[string]any{"name": name, "address": address, "https": https}, nil
 }
 
-// Whether the node's HTTPS download port (TCP 8443) accepts connections from the
+// Whether the node's HTTPS download port (8443 or its download_https_port) accepts connections from the
 // internet. A TCP connection is enough: the node opens the port before it has a
 // certificate, and asks for one only when this is true. Three tries, as above.
-func httpsReachable(ctx context.Context, ip string) bool {
+func httpsReachable(ctx context.Context, ip string, port int) bool {
 	for try := 0; try < 3; try++ {
 		dialer := net.Dialer{Timeout: 8 * time.Second}
-		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, "8443"))
+		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
 		if err == nil {
 			conn.Close()
 			return true
@@ -331,7 +346,8 @@ func validChallengeValue(value string) bool {
 	return true
 }
 
-func (r *registrar) acme(nodeID string) (any, error) {
+func (r *registrar) acme(request nodeRequest) (any, error) {
+	nodeID := request.NodeID
 	name := r.name(nodeID)
 	r.mu.Lock()
 	record := r.nodes[nodeID]
@@ -404,7 +420,8 @@ func (r *registrar) acme(nodeID string) (any, error) {
 	return map[string]string{"name": name}, nil
 }
 
-func (r *registrar) acmeDone(nodeID string) (any, error) {
+func (r *registrar) acmeDone(request nodeRequest) (any, error) {
+	nodeID := request.NodeID
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	r.clearChallenge(ctx, nodeID)

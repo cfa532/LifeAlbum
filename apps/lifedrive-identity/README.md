@@ -779,8 +779,10 @@ credentials or share password in their URL.
 
 The stream leaves the node through this service's own **HTTPS download relay**
 (`download_relay.go`), a second listener that serves only `GET`/`HEAD
-/lifedrive/download/<ticket>` over TLS on TCP 8443. It never exposes the identity/RPC
-routes. It opens TCP 8443 at start (`download_https_listen` overrides), even
+/lifedrive/download/<ticket>` over TLS on TCP 8443, or on `download_https_port` from the
+config when the owner sets one (8443 may be taken, for example by the photo listener's
+default, or may not be forwardable on their router). It never exposes the identity/RPC
+routes. It opens that port at start, even
 before a certificate exists, so LePan's registrar can test that the port is
 reachable from the internet. The certificate is chosen on every handshake from
 the first source present: `download_https_cert`/`download_https_key` from the
@@ -795,9 +797,9 @@ the relay.
 
 The certificate's name is a DNS-only record that resolves to the node itself; for a
 lepan.org name it is `<label>.drive.lepan.org` (gen8: `ensojervtabjyxlx.drive.lepan.org`).
-The node advertises it as `{"remote": "https://<name>:8443", "lan": []}` in
+The node advertises it as `{"remote": "https://<name>:<port>", "lan": []}` in
 `lifeDrive.download-https.json` in its Leither directory, which the MApp's `node_ips`
-returns as `download_https`; `node_domain.go` writes it while 8443 is reachable and
+returns as `download_https`; `node_domain.go` writes it while that port is reachable and
 empties `remote` otherwise. A node with its own domain writes the file itself and may
 list a LAN name in `lan`, which the web client uses while it reaches the node at a LAN
 address.

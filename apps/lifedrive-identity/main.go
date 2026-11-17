@@ -49,9 +49,11 @@ type config struct {
 	PhotoUploadTLSCert string `json:"photo_upload_tls_cert,omitempty"`
 	PhotoUploadTLSKey  string `json:"photo_upload_tls_key,omitempty"`
 	// The HTTPS download relay (download_relay.go); empty means the defaults there.
-	DownloadHTTPSListen string `json:"download_https_listen,omitempty"`
-	DownloadHTTPSCert   string `json:"download_https_cert,omitempty"`
-	DownloadHTTPSKey    string `json:"download_https_key,omitempty"`
+	// TCP port of the HTTPS download relay; 0 means 8443. Set it when 8443 is
+	// taken or cannot be forwarded on the owner's router.
+	DownloadHTTPSPort int    `json:"download_https_port,omitempty"`
+	DownloadHTTPSCert string `json:"download_https_cert,omitempty"`
+	DownloadHTTPSKey  string `json:"download_https_key,omitempty"`
 	// A lepan.org name and certificate for a node reachable from the internet
 	// (node_domain.go); nil means on.
 	NodeDomain          *bool  `json:"node_domain,omitempty"`
@@ -276,6 +278,9 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 		}
 	} else if !cfg.IsolatedUpstream {
 		return errors.New("household mode requires Leither RPC, /mm and IPFS routes isolated from clients; see README")
+	}
+	if cfg.DownloadHTTPSPort < 0 || cfg.DownloadHTTPSPort > 65535 {
+		return errors.New("download_https_port must be a TCP port (1-65535), or omitted for 8443")
 	}
 	if cfg.StateDir == "" || cfg.LeitherRoot == "" || cfg.LeitherBinary == "" || cfg.NodeID == "" || cfg.AppID == "" || cfg.Listen == "" {
 		return errors.New("incomplete identity configuration")

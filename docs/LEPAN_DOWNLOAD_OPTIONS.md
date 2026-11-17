@@ -12,7 +12,8 @@ the details of each piece are in the documents linked at the end.
   Cloudflare, AV1 or any other relay.
 - The node exposes **its Leither port** to the internet and nothing else, with
   one exception: a node with its own certificate may serve HTTPS downloads on
-  **TCP 8443**.
+  **TCP 8443**, or on another port its owner sets (`download_https_port`) when
+  8443 is taken or cannot be forwarded. "8443" below means that port.
 - Leither runs **one call at a time per application**. Measured on gen8 on
   2026-11-16: a `health` call waited 28.6 s behind a 29.6 s, 688 MB download
   served by one LifeDrive entry. Anything long-running must not hold that slot.

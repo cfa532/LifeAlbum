@@ -3,7 +3,8 @@
 Why this design, and the alternatives with and without SSL: [LePan download options](LEPAN_DOWNLOAD_OPTIONS.md).
 
 Every LePan node gets its own DNS name under `drive.lepan.org` and its own
-certificate, so browsers can download from it directly over HTTPS on TCP 8443
+certificate, so browsers can download from it directly over HTTPS on TCP 8443,
+or on the port the owner sets as `download_https_port`
 (the identity service's download relay, `apps/lifedrive-identity/README.md`).
 Only the page `https://lepan.org/share/...` → `http://drive.lepan.org/` is
 shared by all nodes; file bytes always go straight to the node.
@@ -61,8 +62,9 @@ bytes).
   Leither for the node's advertised addresses (`GetVar ips <node>`), keeps the
   public IPv4 ones that answer `node_ips` on the node's Leither port with
   `node_id` equal to the ID, and sets the `A` record to the first. It answers
-  `{"name": "<label>.drive.lepan.org", "address": ..., "https": <8443 reachable>}`
-  (TCP connection to the address's port 8443, three tries). Calling it again moves
+  `{"name": "<label>.drive.lepan.org", "address": ..., "https": <port reachable>}`
+  (TCP connection to the address's HTTPS download port, three tries; the node
+  sends it as `https_port`, and 8443 is assumed when it does not). Calling it again moves
   the record when the node's address changes.
 - `POST /node-dns/v1/acme` `{"node_id": ...}`: the registrar fetches the node's
   challenge values **through Leither's node-to-node transport**, which reaches
@@ -104,8 +106,8 @@ The identity service (`node_domain.go`):
 1. At start and every 5 minutes, calls `register` and keeps the name. A home
    address can change at any time; the record follows within those 5 minutes
    (plus its 60 s TTL), which is shorter than gen8's own 10-minute DDNS timer.
-2. Proceeds only if the registrar's answer says TCP 8443 is reachable from the
-   internet (`"https": true`; the relay opens 8443 before it has a
+2. Proceeds only if the registrar's answer says its HTTPS download port is
+   reachable from the internet (`"https": true`; the relay opens the port before it has a
    certificate so the registrar can test it). A name without a reachable port
    would send visitors' downloads to a closed port with no fallback, so
    otherwise the node requests no certificate and advertises no HTTPS origin;
@@ -117,15 +119,16 @@ The identity service (`node_domain.go`):
    holds the challenge values for `node_dns_challenge`, calls `acme`, completes
    the order, writes `cert.pem` and `key.pem`, and calls `acme-done`.
 4. Writes `lifeDrive.download-https.json` in its Leither directory with
-   `{"remote": "https://<name>:8443", "lan": []}`, or with an empty `remote`
-   when 8443 is unreachable.
+   `{"remote": "https://<name>:<port>", "lan": []}`, or with an empty `remote`
+   when the port is unreachable.
 
 The download relay uses, in order: `download_https_cert`/`key` from the config,
 then the node-domain certificate, then the legacy
 `/etc/lifedrive-download-https/tls` pair (gen8's `gen8.lepan.org`). Setting
 `node_domain: false` in the config turns all of this off.
 
-The node still needs TCP 8443 open on its router or firewall; that is the
+The node still needs its HTTPS download port (8443 unless `download_https_port`
+says otherwise) open on its router or firewall; that is the
 owner's action.
 
 ## At home

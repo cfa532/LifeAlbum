@@ -12,7 +12,7 @@ A LePan node whose Leither port is reachable from the internet gets:
 - a name, `<label>.drive.lepan.org`, where `label` is derived from its node ID;
 - one Cloudflare `A` record for that name, DNS-only, pointing at its public IPv4;
 - its own Let's Encrypt certificate for that name, renewed automatically;
-- HTTPS downloads of any size on TCP 8443 (the identity service's download relay).
+- HTTPS downloads of any size on TCP 8443, or a port the owner chooses (the identity service's download relay).
 
 A node behind a firewall with nothing forwarded gets none of this and needs
 none of it. It keeps working on its LAN, and its shares download through
@@ -118,7 +118,8 @@ The node runs a LifeDrive release whose identity service has
 
 - **The Leither port forwarded from the internet** (gen8: 8002). Without it the
   node is refused as `not_public` and nothing else happens.
-- **TCP 8443 forwarded** to the node, for the HTTPS downloads themselves.
+- **TCP 8443 forwarded** to the node, for the HTTPS downloads themselves, or the
+  port set in 3.1.
 
 Nothing has to be configured on the node. Within 5 minutes of starting (or 6
 hours after the port was opened, if it was refused before), the identity
@@ -143,6 +144,31 @@ To compute a node's name without asking anyone:
 python3 -c 'import hashlib,base64,sys; print(base64.b32encode(hashlib.sha256(sys.argv[1].encode()).digest()[:10]).decode().lower().rstrip("=")+".drive.lepan.org")' <node-id>
 ```
 
+### 3.1 Using a port other than 8443
+
+Use another port when 8443 is already taken on the node or cannot be forwarded
+on the router. The identity service's iPhone photo listener also defaults to
+8443 (`photo_upload_listen`), so a node with photo upload set up needs one of the
+two moved; minipc is such a node. In the identity config
+(`<Leither root>/.lifedrive-household/identity.json`, or `/etc/lifedrive/identity.json`
+on gen8), set:
+
+```json
+"download_https_port": 8444
+```
+
+Any TCP port from 1 to 65535 that is free on the node; the service refuses to
+start with a value outside that range. Then forward that port on the router, open
+it in the node's firewall, and restart only the identity service:
+
+```bash
+sudo systemctl restart lifedrive-identity
+```
+
+Within 5 minutes the node registers again, the registrar tests the new port from
+the internet, and the node advertises `https://<name>:<port>`. Remove the setting
+to go back to 8443. The certificate does not depend on the port.
+
 ### Opting out, or using your own domain
 
 In the identity config (`/etc/lifedrive/identity.json` on gen8):
@@ -152,7 +178,7 @@ In the identity config (`/etc/lifedrive/identity.json` on gen8):
 - `"download_https_cert"` and `"download_https_key"` point at your own
   certificate for your own domain. That also turns registration off. Write
   your own `lifeDrive.download-https.json` in the Leither directory:
-  `{"remote": "https://<your-name>:8443", "lan": []}`.
+  `{"remote": "https://<your-name>:<port>", "lan": []}`.
 
 Restart the identity service after changing its config (`sudo systemctl restart lifedrive-identity`).
 
@@ -234,7 +260,8 @@ name. Only the quota count and record IDs are rebuilt from scratch.
 | `ACME authorization: ...` | node | Let's Encrypt rejected the challenge, or a rate limit. Read the message; retried after 6 hours. |
 | HTTPS download fails from home but works outside | browser | The home router does not hairpin its own public address. Downloads fall back to the Leither port; nothing to fix on LePan's side. |
 | `download relay: listening on :8443, no usable certificate yet` | node | Normal before the first issuance; the port is open so the registrar can test it. |
-| `node domain: ...; TCP 8443 is not reachable from the internet, so HTTPS downloads are not offered` | node | The Leither port is open but 8443 is not forwarded. Forward it; the next round (5 minutes) picks it up. |
+| `node domain: ...; TCP <port> is not reachable from the internet, so HTTPS downloads are not offered` | node | The Leither port is open but the HTTPS download port is not forwarded. Forward it, or choose another port (3.1); the next round (5 minutes) picks it up. |
+| `download relay: off: listen tcp :8443: bind: address already in use` | node | Another listener (often the photo listener's default) holds the port. Set `download_https_port` (3.1). |
 
 ## 6. Security notes
 
@@ -252,5 +279,5 @@ name. Only the quota count and record IDs are rebuilt from scratch.
   to its replacement when Leither provides one.
 - Each node's certificate key stays on that node, in its identity state
   directory (mode 0600). A compromised node exposes only its own name.
-- Port 8443 serves only `/lifedrive/download/<ticket>`; tickets are short-lived
+- The HTTPS download port (8443 or `download_https_port`) serves only `/lifedrive/download/<ticket>`; tickets are short-lived
   capabilities issued by the node and rechecked on every request.

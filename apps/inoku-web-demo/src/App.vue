@@ -1047,7 +1047,7 @@ function saveBlob(blob:Blob,name:string){
 // A node with drive_file_downloads streams one file as itself through the same relay, so the
 // browser downloads it like a shared file: no time limit, nothing held in the page, and it resumes.
 const batchDownloadRunning=ref(false),nodeZipDownloads=ref(false),nodeFileDownloads=ref(false),relayOrigin=ref("");
-// The relay is the identity service's HTTPS download port (8443), which only a node with its own
+// The relay is the identity service's HTTPS download port (8443 unless the owner sets another), which only a node with its own
 // certificate has. Without one, these downloads take the path an older node uses, over the Leither
 // port (a folder ZIP of up to 4 GiB built here).
 const relayZip=()=>nodeZipDownloads.value&&!!relayOrigin.value,relayFile=()=>nodeFileDownloads.value&&!!relayOrigin.value;

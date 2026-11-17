@@ -17,17 +17,18 @@ import (
 
 // The download relay streams drive and network-drive download tickets (Files and
 // Backups ZIPs, one file as itself, network-share tickets) out of the node over
-// HTTPS on TCP 8443: files and ZIP64s of any size, resumable. It is the one public
+// HTTPS on TCP 8443, or the owner's download_https_port: files and ZIP64s of any
+// size, resumable. It is the one public
 // port besides Leither's that the transfer rules allow (AGENTS.md), and only on a
 // node with its own certificate; without one it stays off and clients use bounded
 // reads over the Leither port. It is a separate listener so it never exposes the
 // identity/RPC routes. It replaces dTweet's tus-server route on 8010 and the
 // separate lifedrive-download-https listener that sat in front of it.
 const (
-	relayDefaultListen = ":8443"
-	relayDefaultCert   = "/etc/lifedrive-download-https/tls/cert.pem"
-	relayDefaultKey    = "/etc/lifedrive-download-https/tls/key.pem"
-	relayRetry         = 20 * time.Second
+	relayDefaultPort = 8443
+	relayDefaultCert = "/etc/lifedrive-download-https/tls/cert.pem"
+	relayDefaultKey  = "/etc/lifedrive-download-https/tls/key.pem"
+	relayRetry       = 20 * time.Second
 )
 
 func orDefault(value, fallback string) string {
@@ -86,6 +87,15 @@ func (c *relayCertificate) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return c.current, nil
 }
 
+// The relay's TCP port: download_https_port from the config, 8443 when unset
+// (validated at start).
+func (s *service) downloadHTTPSPort() int {
+	if s.cfg.DownloadHTTPSPort == 0 {
+		return relayDefaultPort
+	}
+	return s.cfg.DownloadHTTPSPort
+}
+
 // Runs for the life of the service, never under s.mu. The port is opened even
 // before a certificate exists, so LePan's registrar can tell whether it is
 // reachable from the internet before a certificate is requested for it
@@ -94,13 +104,8 @@ func (c *relayCertificate) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 // is open and a certificate loads, rechecked every 20 seconds, so a certificate
 // installed later turns downloads on without a restart.
 func (s *service) downloadRelay() {
-	listen := orDefault(s.cfg.DownloadHTTPSListen, relayDefaultListen)
-	_, portText, err := net.SplitHostPort(listen)
-	port, _ := strconv.Atoi(portText)
-	if err != nil || port <= 0 || port > 65535 {
-		log.Printf("download relay: invalid listen address %q", listen)
-		return
-	}
+	port := s.downloadHTTPSPort()
+	listen := ":" + strconv.Itoa(port)
 	certificate := &relayCertificate{sources: s.relayCertificateSources}
 	// Called from the loop and the certificate check; logs each change once.
 	var reportMu sync.Mutex

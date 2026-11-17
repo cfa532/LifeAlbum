@@ -78,7 +78,8 @@ previews load from the node directly; a viewer opened on the HTTPS gateway
 still loads previews through the gateway.
 
 A network-drive share downloads straight from the sender's node in one of
-two ways. When the node has an HTTPS download port (TCP 8443 with its own
+two ways. When the node has an HTTPS download port (TCP 8443, or the owner's
+`download_https_port`, with its own
 certificate, advertised in `lifeDrive.download-https.json`), the viewer gets
 a ticket and the browser streams the file, or the folder as a ZIP64, from
 `https://<node-name>:8443/lifedrive/download/<ticket>`: no size limit, and an

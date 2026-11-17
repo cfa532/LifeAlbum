@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,7 +78,8 @@ type registrarError struct{ code string }
 func (e registrarError) Error() string { return e.code }
 
 func (s *service) registrar(op string, result any) error {
-	body, _ := json.Marshal(map[string]string{"node_id": s.cfg.NodeID})
+	// The registrar tests the relay's port, so it is told which one.
+	body, _ := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "https_port": s.downloadHTTPSPort()})
 	url := strings.TrimRight(orDefault(s.cfg.NodeDomainRegistrar, nodeDomainRegistrar), "/") + "/" + op
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -126,7 +128,7 @@ func (s *service) nodeDomainWorker() {
 }
 
 // unreachable counts consecutive rounds in which the registrar could not reach
-// this node's 8443 from the internet.
+// this node's HTTPS download port from the internet.
 func (s *service) nodeDomainRound(unreachable *int) (time.Duration, string) {
 	var registered struct {
 		Name    string `json:"name"`
@@ -147,19 +149,19 @@ func (s *service) nodeDomainRound(unreachable *int) (time.Duration, string) {
 	if registered.Name != name {
 		return nodeDomainInterval, fmt.Sprintf("registrar answered name %q, expected %q", registered.Name, name)
 	}
-	// A name without a reachable 8443 would send visitors' downloads to a closed
+	// A name without a reachable download port would send visitors' downloads to a closed
 	// port, with nothing to fall back to, so HTTPS is advertised only while the
 	// registrar reaches it. Three misses in a row (15 minutes) withdraw it: the
 	// path from AV1 drops a probe now and then.
 	if !registered.HTTPS {
 		*unreachable++
 		if *unreachable < 3 {
-			return nodeDomainInterval, name + " at " + registered.Address + "; 8443 missed a reachability check"
+			return nodeDomainInterval, name + " at " + registered.Address + "; the HTTPS download port missed a reachability check"
 		}
 		if err := s.writeDownloadHTTPS(""); err != nil {
 			return nodeDomainInterval, "cannot withdraw HTTPS downloads: " + err.Error()
 		}
-		return nodeDomainInterval, name + " at " + registered.Address + "; TCP 8443 is not reachable from the internet, so HTTPS downloads are not offered"
+		return nodeDomainInterval, name + " at " + registered.Address + fmt.Sprintf("; TCP %d is not reachable from the internet, so HTTPS downloads are not offered", s.downloadHTTPSPort())
 	}
 	*unreachable = 0
 	if !nodeDomainCertificateValid(s.nodeDomainDir(), name) {
@@ -191,7 +193,7 @@ func nodeDomainCertificateValid(dir, name string) bool {
 func (s *service) writeDownloadHTTPS(name string) error {
 	remote := ""
 	if name != "" {
-		remote = "https://" + name + ":8443"
+		remote = "https://" + name + ":" + strconv.Itoa(s.downloadHTTPSPort())
 	}
 	data, _ := json.MarshalIndent(map[string]any{"remote": remote, "lan": []string{}}, "", "  ")
 	path := filepath.Join(s.cfg.LeitherRoot, "lifeDrive.download-https.json")

@@ -7,6 +7,7 @@
 " · administrator" = " · 管理员";
 " · password" = " · 需要密码";
 "0 means no limit" = "0 表示不限次数";
+"0 means never expires" = "0 表示永不过期";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · 使用 iPhone 录制";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4–64 个字符";

@@ -1631,6 +1631,7 @@
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
 "Never expires" = "永不過期";
 "0 means no limit" = "0 表示不限次數";
+"0 means never expires" = "0 表示永不過期";
 "No download limit" = "不限下載次數";
 "Unlimited opens" = "不限開啟次數";
 "Expires {0}" = "{0} 到期";

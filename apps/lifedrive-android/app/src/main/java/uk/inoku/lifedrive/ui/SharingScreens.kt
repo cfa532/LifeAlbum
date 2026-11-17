@@ -198,12 +198,12 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     var destination by remember { mutableStateOf(item?.path ?: initialDestination) }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf("10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
-    var neverExpires by remember { mutableStateOf(false) }
     LaunchedEffect(item?.network) { if (item?.network == true) model.refreshStorage() }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
         AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share link created")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(item?.name ?: destination)
+            val neverExpires = item != null && days.toLongOrNull() == 0L
             Text(if (item != null && (neverExpires || viewers == "0")) listOf(
                     if (neverExpires) L("Never expires") else L("Expires {0}", Instant.now().plusSeconds((days.toLongOrNull() ?: 0) * 86400).toString().take(10)),
                     if (viewers == "0") L("No download limit") else L("{0} downloads", viewers)).joinToString(" · ")
@@ -223,10 +223,8 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
         SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
         OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true,
             visualTransformation = if (item == null) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation())
-        if (item != null) Row(Modifier.fillMaxWidth().clickable { neverExpires = !neverExpires }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(neverExpires, { neverExpires = it }); Text(L("Never expires"))
-        }
-        if (item == null || !neverExpires) OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
+        OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true,
+            supportingText = if (item == null) null else ({ Text(L("0 means never expires")) }))
         // A network-drive share without HTTPS downloads folders as a ZIP of up to 4 GB; say so, and how to lift it.
         val storage = model.storage
         if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0)
@@ -242,9 +240,9 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
         }
     } }, confirmButton = { TextButton(onClick = {
         model.exclusive {
-            // A file or folder share may never expire and may have no limit (0); an upload link always has both.
-            val never = item != null && neverExpires
-            val duration = if (never) 0L else (days.toLongOrNull() ?: error(L("Enter a number of days"))).also { check(it in 1..365) }
+            // A file or folder share may never expire (0 days) and may have no limit (0); an upload link always has both.
+            val duration = days.toLongOrNull()?.takeIf { it >= if (item == null) 1 else 0 } ?: error(L("Enter a number of days"))
+            val never = duration == 0L
             val limit = viewers.toIntOrNull() ?: error(L("Enter an opening limit"))
             if (item == null) check(limit in 1..10000) { L("Choose an opening limit from 1 to 10000.") } else check(limit in 0..10000) { L("0 means no limit") }
             val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit"))

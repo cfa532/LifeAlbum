@@ -16,8 +16,9 @@ struct ShareComposerView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var expires = Date().addingTimeInterval(7 * 24 * 60 * 60)
-    @State private var neverExpires = false
+    @State private var expiryDays = 7
+    /// The expiry sent with the link, fixed when it is created, so the summary matches it.
+    @State private var expiresAt = Date()
     @State private var maxUses = 10
     @State private var passwordEnabled = false
     @State private var password = ""
@@ -34,9 +35,9 @@ struct ShareComposerView: View {
     private var isUploadLink: Bool { object == nil && network == nil }
     private var needsPassword: Bool { isUploadLink || passwordEnabled }
     private var settingsValid: Bool {
-        // A file or folder share may never expire and may have no limit (0);
-        // an upload link always has both.
-        ((neverExpires && !isUploadLink) || expires > Date()) &&
+        // A file or folder share may never expire (0 days) and may have no
+        // limit (0); an upload link always has both.
+        expiryDays >= (isUploadLink ? 1 : 0) &&
         ((isUploadLink ? 1 : 0)...10000).contains(maxUses) &&
         (!needsPassword || (4...64).contains(password.utf16.count)) &&
         (!isUploadLink || (1...Self.requestFileSizeLimitMB).contains(sizeLimitMB))
@@ -131,18 +132,16 @@ struct ShareComposerView: View {
                 }
             }
             Section {
-                if !isUploadLink {
-                    Toggle(L("Never expires"), isOn: $neverExpires)
-                }
-                if isUploadLink || !neverExpires {
-                    DatePicker(L("Expiry date"), selection: $expires, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                LabeledContent(L("Expires in days")) {
+                    TextField(isUploadLink ? "1+" : "0+", value: $expiryDays, format: .number)
+                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                 }
                 LabeledContent(isUploadLink ? L("File limit") : L("Download limit")) {
                     TextField(isUploadLink ? "1–10000" : "0–10000", value: $maxUses, format: .number)
                         .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                 }
             } footer: {
-                if !isUploadLink { Text(L("0 means no limit")) }
+                if !isUploadLink { Text(L("0 means never expires") + "\n" + L("0 means no limit")) }
             }
             // A network-drive share without HTTPS downloads folders as a ZIP of
             // up to 4 GB; say so, and how to lift it.
@@ -182,19 +181,20 @@ struct ShareComposerView: View {
 
     private func summary(of created: ShareRecord) -> String {
         if !created.expiresAt.isEmpty && created.maxViewers > 0 {
-            return L("Expires {0} · {1} {2}", expires.formatted(), created.maxViewers, isUploadLink ? L("files") : L("downloads"))
+            return L("Expires {0} · {1} {2}", expiresAt.formatted(), created.maxViewers, isUploadLink ? L("files") : L("downloads"))
         }
-        return [created.expiresAt.isEmpty ? L("Never expires") : L("Expires {0}", expires.formatted()),
+        return [created.expiresAt.isEmpty ? L("Never expires") : L("Expires {0}", expiresAt.formatted()),
                 created.maxViewers > 0 ? L("{0} downloads", created.maxViewers) : L("No download limit")].joined(separator: " · ")
     }
 
     private func publish() async {
         guard !publishing && settingsValid else { return }
         publishing = true; failure = nil
+        expiresAt = Date().addingTimeInterval(TimeInterval(expiryDays) * 24 * 60 * 60)
         defer { publishing = false }
         do {
             let record = try await model.createShare(object: object, path: object?.path ?? chosenDestination,
-                kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: neverExpires && !isUploadLink ? nil : expires,
+                kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: expiryDays == 0 ? nil : expiresAt,
                 maxViewers: maxUses, password: needsPassword ? password : "",
                 maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0,
                 autoApprove: isUploadLink && autoApprove, network: network)

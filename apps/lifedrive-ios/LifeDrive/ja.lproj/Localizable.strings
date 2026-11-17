@@ -1631,6 +1631,7 @@
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";
 "Never expires" = "無期限";
 "0 means no limit" = "0 で無制限";
+"0 means never expires" = "0 で無期限";
 "No download limit" = "ダウンロード回数無制限";
 "Unlimited opens" = "利用回数無制限";
 "Expires {0}" = "{0}に期限切れ";

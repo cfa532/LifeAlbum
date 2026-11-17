@@ -1632,6 +1632,7 @@
   "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LeDrive from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LeDrive works on your home network only, which is safer.",
   "Never expires": "Never expires",
   "0 means no limit": "0 means no limit",
+  "0 means never expires": "0 means never expires",
   "No download limit": "No download limit",
   "Unlimited opens": "Unlimited opens",
   "Expires {0}": "Expires {0}",

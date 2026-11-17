@@ -1629,5 +1629,11 @@
   "Searching messages · {0} of {1} months checked": "メッセージを検索中 · {0} / {1}か月を確認",
   "Leither port": "Leitherポート",
   "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLeDriveにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポートに転送します。転送しない場合、LeDriveは自宅のネットワーク内のみで使え、より安全です。",
-  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLeDriveにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LeDriveは自宅のネットワーク内のみで使え、より安全です。"
+  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLeDriveにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LeDriveは自宅のネットワーク内のみで使え、より安全です。",
+  "Never expires": "無期限",
+  "0 means no limit": "0 で無制限",
+  "No download limit": "ダウンロード回数無制限",
+  "Unlimited opens": "利用回数無制限",
+  "Expires {0}": "{0}に期限切れ",
+  "{0} downloads": "ダウンロード{0}回"
 }

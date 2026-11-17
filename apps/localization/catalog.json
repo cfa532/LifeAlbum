@@ -1630,7 +1630,13 @@
     "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked",
     "Leither port": "Leither port",
     "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.",
-    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer."
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.",
+    "Never expires": "Never expires",
+    "0 means no limit": "0 means no limit",
+    "No download limit": "No download limit",
+    "Unlimited opens": "Unlimited opens",
+    "Expires {0}": "Expires {0}",
+    "{0} downloads": "{0} downloads"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3263,7 +3269,13 @@
     "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月",
     "Leither port": "Leither 端口",
     "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。",
-    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。"
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。",
+    "Never expires": "永不过期",
+    "0 means no limit": "0 表示不限次数",
+    "No download limit": "不限下载次数",
+    "Unlimited opens": "不限打开次数",
+    "Expires {0}": "{0} 到期",
+    "{0} downloads": "{0} 次下载"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4896,7 +4908,13 @@
     "Searching messages · {0} of {1} months checked": "正在搜尋訊息 · 已檢查 {0} / {1} 個月",
     "Leither port": "Leither 通訊埠",
     "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請在路由器上將 TCP 通訊埠 {0} 轉發到 Leither 服務的通訊埠。不轉發時，樂盤僅限家用網路使用，更安全。",
-    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請將路由器上的 TCP 通訊埠 {0} 轉發到 Leither 服務的 {0} 通訊埠。不轉發時，樂盤僅限家用網路使用，更安全。"
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請將路由器上的 TCP 通訊埠 {0} 轉發到 Leither 服務的 {0} 通訊埠。不轉發時，樂盤僅限家用網路使用，更安全。",
+    "Never expires": "永不過期",
+    "0 means no limit": "0 表示不限次數",
+    "No download limit": "不限下載次數",
+    "Unlimited opens": "不限開啟次數",
+    "Expires {0}": "{0} 到期",
+    "{0} downloads": "{0} 次下載"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6529,6 +6547,12 @@
     "Searching messages · {0} of {1} months checked": "メッセージを検索中 · {0} / {1}か月を確認",
     "Leither port": "Leitherポート",
     "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポートに転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。",
-    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。"
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。",
+    "Never expires": "無期限",
+    "0 means no limit": "0 で無制限",
+    "No download limit": "ダウンロード回数無制限",
+    "Unlimited opens": "利用回数無制限",
+    "Expires {0}": "{0}に期限切れ",
+    "{0} downloads": "ダウンロード{0}回"
   }
 }

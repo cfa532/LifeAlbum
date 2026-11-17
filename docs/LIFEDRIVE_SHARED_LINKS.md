@@ -115,6 +115,15 @@ share with no recipient credentials, checks the sender's password/expiry gate,
 and uses its content CID. Older nodes can supply the CID through `FilesStat`
 on the isolated share MiMei. Neither URL includes a private drive MID or session.
 
+## Expiry and limit
+
+When creating a file or folder share, the owner may choose **Never expires**
+and may set the download (opening) limit to **0, meaning no limit**, on web,
+iOS and Android. Such a link keeps working until it is revoked from Sharing.
+Request (upload) links always expire and always have a file limit. Apps from
+before this change show a never-expiring share's expiry as blank and its limit
+as 0.
+
 ## App behavior
 
 Tapping a supported link opens the shared-file screen. An unpaired phone can

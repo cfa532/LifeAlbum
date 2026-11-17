@@ -61,8 +61,11 @@ export default {
         <p v-if="shareItems.length>1" class="field-help">{{ t("All selected items will be shared together in one link.") }} {{ shareItems.map(item=>item.name).join(", ") }}</p>
         <template v-if="!createdShare">
           <div class="share-settings">
-            <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
-            <label class="field-label">{{ t("Download limit") }}<input v-model.number="shareMaxDownloads" type="number" min="1" max="10000" inputmode="numeric"/></label>
+            <div>
+              <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)" :disabled="shareNeverExpires"/></label>
+              <label class="share-never-expires"><input v-model="shareNeverExpires" type="checkbox"/>{{ t("Never expires") }}</label>
+            </div>
+            <label class="field-label">{{ t("Download limit") }}<input v-model.number="shareMaxDownloads" type="number" min="0" max="10000" inputmode="numeric"/><small class="field-help">{{ t("0 means no limit") }}</small></label>
           </div>
           <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>{{ t("Require a password") }}</strong><small>{{ t("Optional · case-sensitive, 4-64 characters") }}</small></span></button>
           <div v-if="sharePasswordEnabled" class="share-password-panel">
@@ -72,7 +75,7 @@ export default {
           <div class="modal-footer"><button class="secondary-button" @click="modal=null">{{ t("Cancel") }}</button><button class="primary-button" :disabled="shareCreating||!shareSettingsValid" :aria-busy="shareCreating" @click="createShareLink"><RefreshCw v-if="shareCreating" class="preview-spinner" :size="16" aria-hidden="true"/><span aria-live="polite">{{shareCreating?t("Creating share link…"):t("Create share link")}}</span></button></div>
         </template>
         <template v-else>
-          <div class="share-created"><span><Check :size="22"/></span><div><strong>{{ t("Share link created") }}</strong><p>{{ t("Expires {0} · {1} downloads", new Date(createdShare.expiresAt).toLocaleString(language), createdShare.maxDownloads) }}</p></div></div>
+          <div class="share-created"><span><Check :size="22"/></span><div><strong>{{ t("Share link created") }}</strong><p>{{ createdShare.expiresAt&&createdShare.maxDownloads?t("Expires {0} · {1} downloads", new Date(createdShare.expiresAt).toLocaleString(language), createdShare.maxDownloads):[createdShare.expiresAt?t("Expires {0}", new Date(createdShare.expiresAt).toLocaleString(language)):t("Never expires"), createdShare.maxDownloads?t("{0} downloads", createdShare.maxDownloads):t("No download limit")].join(" · ") }}</p></div></div>
           <label v-if="createdShare.password" class="field-label share-created-password">{{ t("Password") }}<div class="share-copy-control"><input :value="createdShare.password" readonly/><button type="button" class="secondary-button" @click="copySharePassword"><Copy :size="16"/>{{ t("Copy") }}</button></div></label>
           <p class="field-help">{{ t("Anyone with the link{0} can open this item until either limit is reached.", createdShare.password?t(t(" and password")):'') }}</p>
           <label class="field-label share-link-bottom">{{ t("Share link") }}<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>{{ t("Copy") }}</button></div></label>

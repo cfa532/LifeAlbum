@@ -1629,3 +1629,9 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}” wants to join. Confirm it with match code {1}.";
 "← → to browse · Esc to close" = "← → to browse · Esc to close";
+"Never expires" = "Never expires";
+"0 means no limit" = "0 means no limit";
+"No download limit" = "No download limit";
+"Unlimited opens" = "Unlimited opens";
+"Expires {0}" = "Expires {0}";
+"{0} downloads" = "{0} downloads";

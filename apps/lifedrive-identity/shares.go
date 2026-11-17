@@ -58,9 +58,39 @@ func shareDigest(value string) bool {
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
 }
+
+// A file or folder share may never expire (empty ExpiresAt) and may have no
+// viewer limit (MaxViewers 0), at its owner's choice. An upload link, a write
+// path open to anyone holding it, always has both (shareTerms).
 func (r *managedShare) expired() bool {
+	if r.ExpiresAt == "" {
+		return false
+	}
 	expiry, err := time.Parse(time.RFC3339, r.ExpiresAt)
 	return err != nil || !time.Now().Before(expiry)
+}
+func (r *managedShare) unlimited() bool { return r.MaxViewers == 0 }
+
+// The expiry and viewer limit of a new share, as stored: an empty expires_at
+// and a max_viewers of 0 mean none, for file and folder shares only.
+func shareTerms(values map[string]string, kind string) (string, int, error) {
+	expiresAt := ""
+	if values["expires_at"] != "" || kind == "upload" {
+		expires, err := time.Parse(time.RFC3339, values["expires_at"])
+		if err != nil || !expires.After(time.Now()) {
+			return "", 0, errors.New("lifedrive.share.invalid_expiry")
+		}
+		expiresAt = expires.UTC().Format(time.RFC3339)
+	}
+	minimum := 0
+	if kind == "upload" {
+		minimum = 1
+	}
+	limit, err := strconv.Atoi(values["max_viewers"])
+	if err != nil || limit < minimum || limit > 10000 {
+		return "", 0, errors.New("lifedrive.share.invalid_limit")
+	}
+	return expiresAt, limit, nil
 }
 func (r *managedShare) view() map[string]any {
 	source := "files"
@@ -74,7 +104,7 @@ func (r *managedShare) view() map[string]any {
 	return map[string]any{"token": r.Token, "path": r.Path, "kind": r.Kind,
 		"created_at": r.CreatedAt, "expires_at": r.ExpiresAt, "max_viewers": r.MaxViewers,
 		"viewers_used": used, "password_protected": r.PasswordHash != "",
-		"source": source, "max_bytes": r.MaxBytes, "auto_approve": r.AutoApprove, "exhausted": used >= r.MaxViewers}
+		"source": source, "max_bytes": r.MaxBytes, "auto_approve": r.AutoApprove, "exhausted": !r.unlimited() && used >= r.MaxViewers}
 }
 
 // Called with s.mu held. The drive gate protects publication against file
@@ -179,13 +209,9 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if s.stagedMutationPending(u.ID, area, request) {
 		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
 	}
-	expires, err := time.Parse(time.RFC3339, values["expires_at"])
-	if err != nil || !expires.After(time.Now()) {
-		return nil, errors.New("lifedrive.share.invalid_expiry")
-	}
-	limit, err := strconv.Atoi(values["max_viewers"])
-	if err != nil || limit < 1 || limit > 10000 {
-		return nil, errors.New("lifedrive.share.invalid_limit")
+	expiresAt, limit, err := shareTerms(values, kind)
+	if err != nil {
+		return nil, err
 	}
 	password := values["password_hash"]
 	if password != "" && !shareDigest(password) {
@@ -224,7 +250,7 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 		return nil, errors.New("lifedrive.share.too_many")
 	}
 	record := &managedShare{Token: token, UserID: u.ID, Area: area, Path: path, Kind: kind,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expiresAt,
 		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}, MaxBytes: maxBytes,
 		AutoApprove: kind == "upload" && values["auto_approve"] == "1"}
 	// Reserve before publication so an interrupted request can be cleaned up.
@@ -377,7 +403,7 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 		}
 		// Allow authenticated visitors to reconcile a completed batch even at
 		// its limit. The upload begin/complete paths still enforce the quota.
-	} else if !r.Viewers[receipt] && len(r.Viewers) >= r.MaxViewers {
+	} else if !r.unlimited() && !r.Viewers[receipt] && len(r.Viewers) >= r.MaxViewers {
 		return nil, errors.New("lifedrive.share.exhausted")
 	}
 	if r.PasswordHash != "" {
@@ -402,7 +428,9 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 	if r.Viewers == nil {
 		r.Viewers = map[string]bool{}
 	}
-	if !r.Viewers[receipt] {
+	// An unlimited share records no viewers: nothing is counted against it, and
+	// its state would otherwise grow with every browser that opens it.
+	if !r.unlimited() && !r.Viewers[receipt] {
 		r.Viewers[receipt] = true
 		if err := s.save(); err != nil {
 			return nil, err

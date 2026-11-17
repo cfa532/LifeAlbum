@@ -629,12 +629,14 @@ actor DriveClient {
     /// names the folder that receives files and, unlike a share, may not be
     /// published without a password, because it is a write path open to anyone
     /// holding it.
-    func createShare(path: String, kind: String, expires: Date, maxViewers: Int,
+    /// A file or folder share may never expire (`expires` nil) and may have no
+    /// download limit (`maxViewers` 0); an upload link always has both.
+    func createShare(path: String, kind: String, expires: Date?, maxViewers: Int,
                      password: String, maxBytes: Int64, autoApprove: Bool = false, networkDriveID: String? = nil) async throws -> ShareRecord? {
         let token = freshToken()
         var values = [
             "token": token, "path": path, "kind": kind,
-            "expires_at": ISO8601DateFormatter().string(from: expires),
+            "expires_at": expires.map { ISO8601DateFormatter().string(from: $0) } ?? "",
             "max_viewers": String(maxViewers),
             "password_hash": password.isEmpty ? "" : Self.passwordDigest(token: token, password: password),
             "max_bytes": String(maxBytes),

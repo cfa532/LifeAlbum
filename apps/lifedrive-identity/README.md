@@ -438,8 +438,15 @@ for older clients.
 ## Managed file and folder sharing
 
 The iOS context menu uses the web client's managed `/share/<token>?n=<node-ID>`
-flow, with a date/time expiry (default seven days), an opening limit (default
-10, range 1–10000), and an optional case-sensitive password (4–64 characters).
+flow, with a date/time expiry (default seven days) or **Never expires**, an
+opening limit (default 10, range 0–10000, where 0 means no limit), and an
+optional case-sensitive password (4–64 characters). Web and Android offer the
+same choices. On the node, a file or folder share stores an empty `expires_at`
+for no expiry and `max_viewers` 0 for no limit (`shareTerms`); an unlimited
+share records no viewer receipts, so `viewers_used` stays 0 and its state does
+not grow with every browser. Upload links, a write path, still require both an
+expiry and a limit of at least 1. The legacy (non-household) MApp share path
+still gives every share an expiry and a limit.
 The confirmation screen offers copy/share actions and preserves errors without
 dismissing the settings. Direct `/ipfs/<CID>` links remain readable for backward
 compatibility but are no longer the iOS Share composer's output.

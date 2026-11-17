@@ -4854,3 +4854,17 @@ button:disabled {
 .shared-network-open { display:block; width:100%; border:0; padding:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
 .shared-preview-backdrop { z-index:200; }
 .shared-preview-backdrop .preview-header > strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* "Never expires" sits under the expiry field and disables it when checked. */
+.share-never-expires {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.share-never-expires input {
+  width: auto;
+  margin: 0;
+}

@@ -173,8 +173,13 @@ private fun linkTitle(row: JSONObject): String {
 
 private fun linkDetail(row: JSONObject): String {
     val upload = row.optString("kind") == "upload"
-    val limit = L("{0} of {1} {2}", row.optInt("viewers_used"), row.optInt("max_viewers"), if (upload) L("files") else L("opens"))
-    return L("{0} · expires {1}{2}", limit, row.optString("expires_at").take(10), if (row.optBoolean("password_protected")) L(" · password") else "") +
+    // A file or folder share may have no limit (max_viewers 0) and never expire (empty expires_at).
+    val limit = if (!upload && row.optInt("max_viewers") == 0) L("Unlimited opens")
+        else L("{0} of {1} {2}", row.optInt("viewers_used"), row.optInt("max_viewers"), if (upload) L("files") else L("opens"))
+    val password = if (row.optBoolean("password_protected")) L(" · password") else ""
+    val expires = row.optString("expires_at")
+    return (if (expires.isEmpty()) listOf(limit, L("Never expires")).joinToString(" · ") + password
+        else L("{0} · expires {1}{2}", limit, expires.take(10), password)) +
         if (row.optBoolean("auto_approve")) " " + L("· approves automatically") else ""
 }
 
@@ -193,11 +198,15 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     var destination by remember { mutableStateOf(item?.path ?: initialDestination) }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf("10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
+    var neverExpires by remember { mutableStateOf(false) }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
         AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share link created")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(item?.name ?: destination)
-            Text(L("Expires in {0} days · {1} {2}", days, viewers, if (item == null) L("files") else L("downloads")))
+            Text(if (item != null && (neverExpires || viewers == "0")) listOf(
+                    if (neverExpires) L("Never expires") else L("Expires {0}", Instant.now().plusSeconds((days.toLongOrNull() ?: 0) * 86400).toString().take(10)),
+                    if (viewers == "0") L("No download limit") else L("{0} downloads", viewers)).joinToString(" · ")
+                else L("Expires in {0} days · {1} {2}", days, viewers, if (item == null) L("files") else L("downloads")))
             Text(createdURL!!, style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), createdURL)) }) { Text(L("Copy link")) }
             if (password.isNotEmpty()) {
@@ -213,8 +222,12 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
         SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
         OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true,
             visualTransformation = if (item == null) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation())
-        OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
-        OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true)
+        if (item != null) Row(Modifier.fillMaxWidth().clickable { neverExpires = !neverExpires }, verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(neverExpires, { neverExpires = it }); Text(L("Never expires"))
+        }
+        if (item == null || !neverExpires) OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
+        OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true,
+            supportingText = if (item == null) null else ({ Text(L("0 means no limit")) }))
         if (item == null) OutlinedTextField(maxMB, { maxMB = it }, label = { Text(L("Maximum upload size in MB")) }, singleLine = true)
         if (item == null) {
             Row(Modifier.fillMaxWidth().clickable { autoApprove = !autoApprove }, verticalAlignment = Alignment.CenterVertically) {
@@ -224,15 +237,18 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
         }
     } }, confirmButton = { TextButton(onClick = {
         model.exclusive {
-            val duration = days.toLongOrNull() ?: error(L("Enter a number of days")); check(duration in 1..365)
-            val limit = viewers.toIntOrNull() ?: error(L("Enter an opening limit")); check(limit in 1..10000) { L("Choose an opening limit from 1 to 10000.") }
+            // A file or folder share may never expire and may have no limit (0); an upload link always has both.
+            val never = item != null && neverExpires
+            val duration = if (never) 0L else (days.toLongOrNull() ?: error(L("Enter a number of days"))).also { check(it in 1..365) }
+            val limit = viewers.toIntOrNull() ?: error(L("Enter an opening limit"))
+            if (item == null) check(limit in 1..10000) { L("Choose an opening limit from 1 to 10000.") } else check(limit in 0..10000) { L("0 means no limit") }
             val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit"))
             check(mb in 1L..REQUEST_FILE_SIZE_LIMIT_MB) { L("Choose a size limit between 1 MB and {0} MB.", REQUEST_FILE_SIZE_LIMIT_MB) }
             val bytes = mb * 1024 * 1024
             if (item == null || password.isNotEmpty()) check(password.length in 4..64) { L("Use a password from 4 to 64 characters.") }
             val token = b64(randomBytes(24))
             val values = mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
-                "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(),
+                "expires_at" to if (never) "" else Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(),
                 "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString()) +
                 if (item == null && autoApprove) mapOf("auto_approve" to "1") else emptyMap()
             withContext(Dispatchers.IO) {

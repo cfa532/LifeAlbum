@@ -283,8 +283,12 @@ struct SharingView: View {
     private func detail(for share: ShareRecord) -> String {
         let limit = share.isUploadLink
             ? L("{0} of {1} files", share.viewersUsed, share.maxViewers)
-            : L("{0} of {1} opens", share.viewersUsed, share.maxViewers)
-        return L("{0} · expires {1}{2}", limit, share.expiresAt.prefix(10), share.passwordProtected ? L(" · password") : "")
+            : share.maxViewers > 0 ? L("{0} of {1} opens", share.viewersUsed, share.maxViewers) : L("Unlimited opens")
+        // A file or folder share may never expire (an empty expires_at).
+        let terms = share.expiresAt.isEmpty
+            ? [limit, L("Never expires")].joined(separator: " · ") + (share.passwordProtected ? L(" · password") : "")
+            : L("{0} · expires {1}{2}", limit, share.expiresAt.prefix(10), share.passwordProtected ? L(" · password") : "")
+        return terms
             + (share.autoApprove ? " " + L("· approves automatically") : "")
     }
 }

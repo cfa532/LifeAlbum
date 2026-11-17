@@ -1629,3 +1629,9 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}”请求加入。请用核对码 {1} 确认。";
 "← → to browse · Esc to close" = "← → 浏览 · Esc 关闭";
+"Never expires" = "永不过期";
+"0 means no limit" = "0 表示不限次数";
+"No download limit" = "不限下载次数";
+"Unlimited opens" = "不限打开次数";
+"Expires {0}" = "{0} 到期";
+"{0} downloads" = "{0} 次下载";

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -43,13 +42,9 @@ func (s *service) createNetworkShare(u *user, d *device, v map[string]string) (m
 	if !oneOf(v["kind"], "file", "folder") {
 		return nil, errors.New("lifedrive.share.invalid_kind")
 	}
-	expiry, err := time.Parse(time.RFC3339, v["expires_at"])
-	if err != nil || !expiry.After(time.Now()) {
-		return nil, errors.New("lifedrive.share.invalid_expiry")
-	}
-	limit, err := strconv.Atoi(v["max_viewers"])
-	if err != nil || limit < 1 || limit > 10000 {
-		return nil, errors.New("lifedrive.share.invalid_limit")
+	expiresAt, limit, err := shareTerms(v, v["kind"])
+	if err != nil {
+		return nil, err
 	}
 	password := v["password_hash"]
 	if password != "" && !shareDigest(password) {
@@ -84,10 +79,10 @@ func (s *service) createNetworkShare(u *user, d *device, v map[string]string) (m
 			count++
 		}
 	}
-	if s.state.Shares[token] != nil || count >= 500 || !expiry.After(time.Now()) {
+	if s.state.Shares[token] != nil || count >= 500 {
 		return nil, errors.New("lifedrive.share.create_failed")
 	}
-	r := &managedShare{Token: token, UserID: u.ID, Area: "files", Path: root, Kind: v["kind"], NetworkDrive: current.ID, NetworkBinding: binding, CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expiry.UTC().Format(time.RFC3339), MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}}
+	r := &managedShare{Token: token, UserID: u.ID, Area: "files", Path: root, Kind: v["kind"], NetworkDrive: current.ID, NetworkBinding: binding, CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expiresAt, MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}}
 	if s.state.Shares == nil {
 		s.state.Shares = map[string]*managedShare{}
 	}

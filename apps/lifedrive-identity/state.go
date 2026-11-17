@@ -196,10 +196,10 @@ func loadState(path, node string) (*state, error) {
 			return nil, errors.New("invalid share state")
 		}
 		if share.NetworkDrive != "" {
-			if _, err := networkPath(share.Path); err != nil || !networkComponent(share.NetworkDrive) || !shareDigest(share.NetworkBinding) || !oneOf(share.Kind, "file", "folder") || share.MaxViewers < 1 || share.MaxViewers > 10000 || (share.PasswordHash != "" && !shareDigest(share.PasswordHash)) || share.CID != "" || share.MID != "" {
+			if _, err := networkPath(share.Path); err != nil || !networkComponent(share.NetworkDrive) || !shareDigest(share.NetworkBinding) || !oneOf(share.Kind, "file", "folder") || share.MaxViewers < 0 || share.MaxViewers > 10000 || (share.PasswordHash != "" && !shareDigest(share.PasswordHash)) || share.CID != "" || share.MID != "" {
 				return nil, errors.New("invalid network share state")
 			}
-			if _, err := time.Parse(time.RFC3339, share.ExpiresAt); err != nil {
+			if _, err := time.Parse(time.RFC3339, share.ExpiresAt); share.ExpiresAt != "" && err != nil {
 				return nil, errors.New("invalid network share expiry")
 			}
 			continue
@@ -223,7 +223,8 @@ func loadState(path, node string) (*state, error) {
 		if _, err := normalizeObjectPath(share.Path); err != nil {
 			return nil, errors.New("invalid share path")
 		}
-		if !oneOf(share.Kind, "file", "folder") || share.MaxViewers < 1 || share.MaxViewers > 10000 ||
+		// 0 viewers and an empty expiry mean none (shareTerms).
+		if !oneOf(share.Kind, "file", "folder") || share.MaxViewers < 0 || share.MaxViewers > 10000 ||
 			(share.PasswordHash != "" && !shareDigest(share.PasswordHash)) ||
 			(share.CID != "" && (!validSharedCID(share.CID) || share.MID == "")) {
 			return nil, errors.New("invalid share settings")

@@ -6,6 +6,7 @@
 " {0} could not be read." = " {0} could not be read.";
 " · administrator" = " · administrator";
 " · password" = " · password";
+"0 means no limit" = "0 means no limit";
 "12 min 48 sec · Recorded on iPhone" = "12 min 48 sec · Recorded on iPhone";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4-64 characters";
@@ -411,6 +412,7 @@
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node.";
 "Expires in days" = "Expires in days";
 "Expires in {0} days · {1} {2}" = "Expires in {0} days · {1} {2}";
+"Expires {0}" = "Expires {0}";
 "Expires {0} · {1} downloads" = "Expires {0} · {1} downloads";
 "Expires {0} · {1} {2}" = "Expires {0} · {1} {2}";
 "Expiry date" = "Expiry date";
@@ -673,6 +675,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "Network discovery is unavailable. You can still enter a server manually.";
 "Network drive connection" = "Network drive connection";
 "Network drives" = "Network drives";
+"Never expires" = "Never expires";
 "New connection" = "New connection";
 "New device" = "New device";
 "New folder" = "New folder";
@@ -687,6 +690,7 @@
 "No backups listed" = "No backups listed";
 "No chats match “{0}”." = "No chats match “{0}”.";
 "No completed uploads in this browser." = "No completed uploads in this browser.";
+"No download limit" = "No download limit";
 "No downloads yet" = "No downloads yet";
 "No file ticket returned" = "No file ticket returned";
 "No files" = "No files";
@@ -1375,6 +1379,7 @@
 "Unavailable" = "Unavailable";
 "Unchecked" = "Unchecked";
 "Unknown storage area." = "Unknown storage area.";
+"Unlimited opens" = "Unlimited opens";
 "Unlock" = "Unlock";
 "Unlock the phone and open LePan to restore photo backup access." = "Unlock the phone and open LePan to restore photo backup access.";
 "Unreachable" = "Unreachable";
@@ -1550,6 +1555,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0} copies checked; {1} could not sync. Tap Sync now to retry.";
 "{0} created on LifeDrive." = "{0} created on LePan.";
 "{0} downloaded as a ZIP file." = "{0} downloaded as a ZIP file.";
+"{0} downloads" = "{0} downloads";
 "{0} files could not be searched by contents." = "{0} files could not be searched by contents.";
 "{0} files delivered · {1} failed. You can retry the failed files." = "{0} files delivered · {1} failed. You can retry the failed files.";
 "{0} files delivered. Completed files are skipped when you retry." = "{0} files delivered. Completed files are skipped when you retry.";

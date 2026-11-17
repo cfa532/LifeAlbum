@@ -154,7 +154,7 @@ const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("al
 const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addMenu=ref(false), modal=ref<Modal>(null), modalItemId=ref<string|null>(null);
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
-const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
+const shareExpiresAt=ref(""), shareNeverExpires=ref(false), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareCreating=ref(false);
 const shareItems=ref<Item[]>([]);
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
@@ -259,7 +259,8 @@ const linkUploadWaiting=computed(()=>linkUploads.value.filter(row=>row.status===
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
 const linkUploadRetry=computed(()=>linkUploadPending.value>0&&(linkUploadPaused.value||!linkUploads.value.some(entry=>entry.status==="ready")));
 const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=requestFileSizeLimitMb&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
-const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
+// 0 downloads means no limit, and a share may never expire; upload links still require both.
+const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>=0&&shareMaxDownloads.value<=10000&&(shareNeverExpires.value||Date.parse(shareExpiresAt.value)>Date.now())&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||t("LifeDrive owner"));
 const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
@@ -1126,8 +1127,8 @@ async function downloadBlob(item:Item){
 async function download(item:Item){
   if(item.kind==="folder")return downloadFolder(item);
   const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
-  if(share&&share.expiresAt<=Date.now()){notify(t("This share link has expired."));return false}
-  if(share&&share.downloads>=share.maxDownloads){notify(t("This share link has reached its download limit."));return false}
+  if(share&&share.expiresAt&&share.expiresAt<=Date.now()){notify(t("This share link has expired."));return false}
+  if(share&&share.maxDownloads&&share.downloads>=share.maxDownloads){notify(t("This share link has reached its download limit."));return false}
   if(!share&&item.remoteId&&relayFile())return downloadOnNode([item]);
   const blob=await downloadBlob(item);if(!blob){notify(t("The file could not be read from LifeDrive."));return false}
   saveBlob(blob,item.name);
@@ -1306,7 +1307,7 @@ function generateSharePassword(){
 function openShare(item:Item){
   shareItems.value=[];
   networkShareItem.value=null;
-  modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
+  modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareNeverExpires.value=false;shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
 }
 function openSelectedShare(){
   const chosen=selectedItems.value.map(item=>({...item}));if(!chosen.length)return;
@@ -1315,7 +1316,7 @@ function openSelectedShare(){
 function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
   shareItems.value=[];
   networkShareItem.value={drive:{...drive},entry:{...entry}};modalItemId.value=null;
-  shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;
+  shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareNeverExpires.value=false;shareMaxDownloads.value=10;
   sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";modal.value="share";
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
@@ -1347,13 +1348,15 @@ async function createRequestLink(){
   finally{requestBusy.value=false}
 }
 async function createShareLink(){
-  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(shareCreating.value||(!item&&!networkShareItem.value)||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  // expiresAt 0 and maxDownloads 0 mean never and unlimited, here and in ShareRecord.
+  const item=modalItem.value,never=shareNeverExpires.value,expiresAt=never?0:Date.parse(shareExpiresAt.value);if(shareCreating.value||(!item&&!networkShareItem.value)||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  const expiresIso=never?"":new Date(expiresAt).toISOString();
   if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
   shareCreating.value=true;
   try{
     const password=sharePasswordEnabled.value?sharePassword.value:"";
     const network=networkShareItem.value;
-    const created=network?await (await import("./liveNetworkShares")).createNetworkShare(network.drive.id,network.entry.path,network.entry.folder?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password):await createShareOnLeither(itemPath(item!),item!.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password,0,false,shareItems.value.length>1?shareItems.value.map(item=>itemPath(item)):undefined);
+    const created=network?await (await import("./liveNetworkShares")).createNetworkShare(network.drive.id,network.entry.path,network.entry.folder?"folder":"file",expiresIso,shareMaxDownloads.value,password):await createShareOnLeither(itemPath(item!),item!.kind==="folder"?"folder":"file",expiresIso,shareMaxDownloads.value,password,0,false,shareItems.value.length>1?shareItems.value.map(item=>itemPath(item)):undefined);
     const token=created.share.token;
     const record:ShareRecord={token,itemId:item?.id??"",createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
     shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
@@ -1974,7 +1977,7 @@ provide("lifedrive-app", {
   rename, renameDevice, requestBusy, requestFileSizeLimitMb, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
   requestSettingsValid, resetFilters, restore, restoreBackup, retry, revokeShare, saveProfile, saveReceivedFile,
   saveStorageLimit, saved, searchContents, searchItems, searchLoading, selected, selectedItems, serverUsedBytes,
-  setKindFilter, shareItems, shareCreating, shareExpiresAt, shareLink, shareLinkFor, shareMaxDownloads, sharePassword,
+  setKindFilter, shareItems, shareCreating, shareExpiresAt, shareNeverExpires, shareLink, shareLinkFor, shareMaxDownloads, sharePassword,
   sharePasswordEnabled, shareSettingsValid, shareTitle, sharesLoading, shortDate, showSyncedApps, signOutOwner,
   sortAscending, sortBy, storageBusy, storageError, storageLimitGb, storageRestartRequired, storageSaving,
   storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
@@ -2053,7 +2056,7 @@ provide("lifedrive-app", {
         </template>
         <template v-else-if="sharedVisitor">
           <p class="share-intro">{{ t("Shared from LifeDrive. This link works in any browser and does not require an account.") }}</p>
-          <p class="field-help">{{ t("Opened by {0} of {1} browsers · expires {2}", sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)) }}</p>
+          <p class="field-help">{{ sharedVisitor.maxViewers&&sharedVisitor.expiresAt?t("Opened by {0} of {1} browsers · expires {2}", sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)):[sharedVisitor.maxViewers?t("{0} of {1} opens", sharedVisitor.viewersUsed, sharedVisitor.maxViewers):t("Unlimited opens"), sharedVisitor.expiresAt?t("Expires {0}", formatShareExpiry(sharedVisitor.expiresAt)):t("Never expires")].join(" · ") }}</p>
           <div class="modal-footer">
             <!-- A folder browses in place: the node's directory index is a page to
                  navigate, and the back button returns here. A file still opens in

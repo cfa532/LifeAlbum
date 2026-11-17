@@ -6,6 +6,7 @@
 " {0} could not be read." = " {0} 个文件无法读取。";
 " · administrator" = " · 管理员";
 " · password" = " · 需要密码";
+"0 means no limit" = "0 表示不限次数";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · 使用 iPhone 录制";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4–64 个字符";
@@ -411,6 +412,7 @@
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "此手机在这里备份的所有内容将移入备份回收站。下次自动同步会重新开始备份此文件夹。清空回收站才会释放节点空间。";
 "Expires in days" = "有效天数";
 "Expires in {0} days · {1} {2}" = "{0} 天后到期 · {1} {2}";
+"Expires {0}" = "{0} 到期";
 "Expires {0} · {1} downloads" = "{0} 到期 · {1} 次下载";
 "Expires {0} · {1} {2}" = "{0} 到期 · {1} {2}";
 "Expiry date" = "到期日期";
@@ -673,6 +675,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "网络发现暂不可用。您仍可手动输入服务器。";
 "Network drive connection" = "网络驱动器连接";
 "Network drives" = "网络驱动器";
+"Never expires" = "永不过期";
 "New connection" = "新建连接";
 "New device" = "新设备";
 "New folder" = "新建文件夹";
@@ -687,6 +690,7 @@
 "No backups listed" = "没有备份";
 "No chats match “{0}”." = "没有与“{0}”匹配的聊天。";
 "No completed uploads in this browser." = "此浏览器中没有已完成的上传。";
+"No download limit" = "不限下载次数";
 "No downloads yet" = "暂无下载";
 "No file ticket returned" = "未返回文件访问票据";
 "No files" = "没有文件";
@@ -1375,6 +1379,7 @@
 "Unavailable" = "不可用";
 "Unchecked" = "未勾选";
 "Unknown storage area." = "未知存储区域。";
+"Unlimited opens" = "不限打开次数";
 "Unlock" = "解锁";
 "Unlock the phone and open LePan to restore photo backup access." = "请解锁手机并打开乐盘，以恢复照片备份访问。";
 "Unreachable" = "无法连接";
@@ -1550,6 +1555,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "已检查 {0} 个副本，{1} 个无法同步。点按“立即同步”重试。";
 "{0} created on LifeDrive." = "已在乐盘上创建 {0}。";
 "{0} downloaded as a ZIP file." = "已将 {0} 下载为 ZIP 文件。";
+"{0} downloads" = "{0} 次下载";
 "{0} files could not be searched by contents." = "{0} 个文件无法搜索内容。";
 "{0} files delivered · {1} failed. You can retry the failed files." = "已发送 {0} 个文件 · {1} 个失败。你可以重试失败的文件。";
 "{0} files delivered. Completed files are skipped when you retry." = "已确认送达 {0} 个文件。重试时会跳过已完成的文件。";

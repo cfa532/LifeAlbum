@@ -1629,3 +1629,9 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
+"Never expires" = "永不過期";
+"0 means no limit" = "0 表示不限次數";
+"No download limit" = "不限下載次數";
+"Unlimited opens" = "不限開啟次數";
+"Expires {0}" = "{0} 到期";
+"{0} downloads" = "{0} 次下載";

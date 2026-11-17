@@ -6,6 +6,7 @@
 " {0} could not be read." = "{0}個のファイルを読み取れませんでした。";
 " · administrator" = " · 管理者";
 " · password" = " · パスワードあり";
+"0 means no limit" = "0 で無制限";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · iPhoneで録音";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4～64文字";
@@ -411,6 +412,7 @@
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "このスマートフォンがここに保存したバックアップをゴミ箱に移動します。次回の自動同期でフォルダを作り直します。空き容量はゴミ箱を空にすると解放されます。";
 "Expires in days" = "有効日数";
 "Expires in {0} days · {1} {2}" = "{0}日後に期限切れ · {1} {2}";
+"Expires {0}" = "{0}に期限切れ";
 "Expires {0} · {1} downloads" = "{0}に期限切れ · ダウンロード{1}回";
 "Expires {0} · {1} {2}" = "{0}に期限切れ · {1} {2}";
 "Expiry date" = "有効期限";
@@ -673,6 +675,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "ネットワーク検索を利用できません。サーバーを手動で入力できます。";
 "Network drive connection" = "ネットワークドライブへの接続";
 "Network drives" = "ネットワークドライブ";
+"Never expires" = "無期限";
 "New connection" = "新規接続";
 "New device" = "新しいデバイス";
 "New folder" = "新規フォルダ";
@@ -687,6 +690,7 @@
 "No backups listed" = "バックアップがありません";
 "No chats match “{0}”." = "「{0}」に一致するチャットはありません。";
 "No completed uploads in this browser." = "このブラウザで完了したアップロードはありません。";
+"No download limit" = "ダウンロード回数無制限";
 "No downloads yet" = "ダウンロードはまだありません";
 "No file ticket returned" = "ファイルのアクセスチケットが返されませんでした";
 "No files" = "ファイルがありません";
@@ -1375,6 +1379,7 @@
 "Unavailable" = "利用不可";
 "Unchecked" = "未選択";
 "Unknown storage area." = "不明な保存領域です。";
+"Unlimited opens" = "利用回数無制限";
 "Unlock" = "ロック解除";
 "Unlock the phone and open LePan to restore photo backup access." = "スマートフォンのロックを解除し、LePan を開いて写真バックアップへのアクセスを復元してください。";
 "Unreachable" = "接続不可";
@@ -1550,6 +1555,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0}件のコピーを確認し、{1}件を同期できませんでした。「今すぐ同期」で再試行してください。";
 "{0} created on LifeDrive." = "LePanに {0} を作成しました。";
 "{0} downloaded as a ZIP file." = "{0} をZIPファイルとしてダウンロードしました。";
+"{0} downloads" = "ダウンロード{0}回";
 "{0} files could not be searched by contents." = "{0}個のファイルで内容を検索できませんでした。";
 "{0} files delivered · {1} failed. You can retry the failed files." = "{0} 個のファイルを送信しました · {1} 個失敗しました。失敗したファイルは再試行できます。";
 "{0} files delivered. Completed files are skipped when you retry." = "{0} 件の配信を確認しました。再試行時に完了済みのファイルはスキップされます。";

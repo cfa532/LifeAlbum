@@ -1629,5 +1629,11 @@
   "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月",
   "Leither port": "Leither 端口",
   "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。",
-  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。"
+  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。",
+  "Never expires": "永不过期",
+  "0 means no limit": "0 表示不限次数",
+  "No download limit": "不限下载次数",
+  "Unlimited opens": "不限打开次数",
+  "Expires {0}": "{0} 到期",
+  "{0} downloads": "{0} 次下载"
 }

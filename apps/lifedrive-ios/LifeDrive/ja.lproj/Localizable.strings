@@ -1629,3 +1629,9 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」が参加を求めています。確認コード {1} で確認してください。";
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";
+"Never expires" = "無期限";
+"0 means no limit" = "0 で無制限";
+"No download limit" = "ダウンロード回数無制限";
+"Unlimited opens" = "利用回数無制限";
+"Expires {0}" = "{0}に期限切れ";
+"{0} downloads" = "ダウンロード{0}回";

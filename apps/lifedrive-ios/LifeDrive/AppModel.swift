@@ -2130,7 +2130,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func createShare(object: DriveObject?, path: String, kind: String, expires: Date,
+    func createShare(object: DriveObject?, path: String, kind: String, expires: Date?,
                      maxViewers: Int, password: String, maxBytes: Int64, autoApprove: Bool = false, network: NetworkShareTarget? = nil) async throws -> ShareRecord {
         let shareClient: DriveClient?
         if let object { shareClient = client(for: object) }

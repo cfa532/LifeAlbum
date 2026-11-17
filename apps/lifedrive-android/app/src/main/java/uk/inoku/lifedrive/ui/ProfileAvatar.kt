@@ -46,15 +46,21 @@ import uk.inoku.lifedrive.core.*
     var showing by remember(identity?.scope) { mutableStateOf(false) }
     val cid = model.profile.optString("avatar_cid")
     val name = model.profile.optString("display_name").trim()
-    val image by produceState<Bitmap?>(null, identity?.scope, cid) {
-        value = null
+    // The avatar leaves composition whenever Files leaves its root, so the decoded
+    // picture comes from a cache keyed by CID rather than from this state alone.
+    val image by produceState(ProfileAvatarCache.image(cid), identity?.scope, cid) {
+        value = ProfileAvatarCache.image(cid)
+        if (value != null) return@produceState
         val held = identity ?: return@produceState
         if (!validContentID(cid)) return@produceState
         try {
             val photo = withContext(Dispatchers.IO) {
-                val origin = NodeResolver(model.context, held.node, held.endpoint).current()
-                val data = Http.request(origin.trimEnd('/') + "/ipfs/" + Uri.encode(cid), maxBytes = 1_500_000)
+                val data = ProfileAvatarCache.data(model.context, cid) {
+                    val origin = NodeResolver(model.context, held.node, held.endpoint).current()
+                    Http.request(origin.trimEnd('/') + "/ipfs/" + Uri.encode(cid), maxBytes = 1_500_000)
+                }
                 BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = 2 })
+                    ?.also { ProfileAvatarCache.remember(cid, it) }
             }
             if (model.identity?.scope == held.scope && model.profile.optString("avatar_cid") == cid) value = photo
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* The profile initials remain visible. */ }
@@ -70,6 +76,26 @@ import uk.inoku.lifedrive.core.*
     if (showing) key(identity?.scope) { AvatarViewer(model, image) { showing = false } }
 }
 
+
+/** Profile pictures by IPFS CID. A CID names immutable content and a new photo changes the
+ *  profile's CID, so a cached copy never goes stale. Bytes live in cacheDir (the system may clear
+ *  them; they are fetched again); the decoded toolbar picture is kept in memory for this run. */
+internal object ProfileAvatarCache {
+    private val images = android.util.LruCache<String, Bitmap>(4)
+    fun image(cid: String): Bitmap? = if (cid.isEmpty()) null else images.get(cid)
+    fun remember(cid: String, image: Bitmap) { images.put(cid, image) }
+    /** The photo's bytes from the local cache, else from [fetch], which are then cached. */
+    suspend fun data(context: android.content.Context, cid: String, fetch: suspend () -> ByteArray): ByteArray {
+        val file = java.io.File(java.io.File(context.cacheDir, "profile-avatars"), cid)
+        if (file.isFile) return file.readBytes()
+        val data = fetch()
+        file.parentFile?.mkdirs()
+        val partial = java.io.File(file.parentFile, "$cid.partial")
+        partial.writeBytes(data)
+        partial.renameTo(file)
+        return data
+    }
+}
 
 @Composable private fun AvatarViewer(model: AppModel, original: Bitmap?, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()

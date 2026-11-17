@@ -11,10 +11,13 @@ struct ProfileAvatarView: View {
     private var name: String { model.profile?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     private var requestID: String { (model.identity?.cacheIdentity ?? "") + ":" + (model.profile?.avatarCID ?? "") }
     var body: some View {
+        // The toolbar rebuilds this view on every return to the drive root, so
+        // the decoded image comes from the shared cache rather than view state alone.
+        let shown = image ?? model.profile.flatMap { ProfileAvatarCache.image($0.avatarCID) }
         Button(action: open) {
         ZStack {
             Circle().fill(Color.accentColor.opacity(0.14))
-            if let image {
+            if let image = shown {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if let initial = name.first {
                 Text(String(initial).uppercased()).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.accentColor)
@@ -31,14 +34,12 @@ struct ProfileAvatarView: View {
         .task(id: requestID) {
             image = nil
             let expected = requestID
-            guard let cid = model.profile?.avatarCID, DriveClient.validSharedCID(cid),
-                  let client = model.client, let origin = await client.nodeURL() else { return }
-            do {
-                let (data, response) = try await URLSession.shared.data(from: origin.appendingPathComponent("ipfs").appendingPathComponent(cid))
-                guard !Task.isCancelled, expected == requestID,
-                      (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_500_000 else { return }
-                image = await AvatarPhoto.decode(data, maxPixelSize: 1024)
-            } catch { /* Keep initials visible when the node or photo is unavailable. */ }
+            guard let cid = model.profile?.avatarCID, ProfileAvatarCache.image(cid) == nil,
+                  let data = await ProfileAvatarCache.data(cid, client: model.client),
+                  let decoded = await AvatarPhoto.decode(data, maxPixelSize: 1024),
+                  !Task.isCancelled, expected == requestID else { return }
+            ProfileAvatarCache.remember(decoded, cid: cid)
+            image = decoded
         }
     }
 }
@@ -86,14 +87,11 @@ struct AvatarViewer: View {
             .task { await model.refreshProfile(force: true) }
             .task(id: model.profile?.avatarCID) {
                 image = nil
-                guard let cid = model.profile?.avatarCID, DriveClient.validSharedCID(cid),
-                      let client = model.client, let origin = await client.nodeURL() else { return }
-                do {
-                    let (data, response) = try await URLSession.shared.data(from: origin.appendingPathComponent("ipfs").appendingPathComponent(cid))
-                    guard !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_500_000 else { return }
-                    let decoded = await AvatarPhoto.decode(data, maxPixelSize: 2048)
-                    if !Task.isCancelled { image = decoded }
-                } catch { /* The close and edit controls remain available offline. */ }
+                // The close and edit controls remain available offline.
+                guard let cid = model.profile?.avatarCID,
+                      let data = await ProfileAvatarCache.data(cid, client: model.client) else { return }
+                let decoded = await AvatarPhoto.decode(data, maxPixelSize: 2048)
+                if !Task.isCancelled { image = decoded }
             }
             .onChange(of: selection) { _, item in
                 guard let item else { return }
@@ -112,6 +110,32 @@ struct AvatarViewer: View {
             .alert(L("Profile"), isPresented: Binding(get: { !failure.isEmpty }, set: { if !$0 { failure = "" } })) {
                 Button(L("OK")) { failure = "" }
             } message: { Text(failure) }
+    }
+}
+
+/// Profile pictures by IPFS CID. A CID names immutable content, and choosing a
+/// new photo changes the profile's CID, so a cached copy never goes stale.
+/// Bytes live in Caches (the system may purge them; they are fetched again);
+/// the small decoded toolbar image is kept in memory for this run.
+enum ProfileAvatarCache {
+    private static let images = NSCache<NSString, UIImage>()
+    private static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("profile-avatars", isDirectory: true)
+
+    static func image(_ cid: String) -> UIImage? { cid.isEmpty ? nil : images.object(forKey: cid as NSString) }
+    static func remember(_ image: UIImage, cid: String) { images.setObject(image, forKey: cid as NSString) }
+
+    /// The photo's bytes from the local cache, else from the node, which are then cached.
+    static func data(_ cid: String, client: DriveClient?) async -> Data? {
+        guard DriveClient.validSharedCID(cid) else { return nil }
+        let file = folder.appendingPathComponent(cid)
+        if let saved = try? Data(contentsOf: file) { return saved }
+        guard let client, let origin = await client.nodeURL(),
+              let (data, response) = try? await URLSession.shared.data(from: origin.appendingPathComponent("ipfs").appendingPathComponent(cid)),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_500_000 else { return nil }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+        return data
     }
 }
 

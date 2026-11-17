@@ -1282,6 +1282,13 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 				result["drive_downloads"] = 1
 				result["drive_file_downloads"] = 1
 			}
+			// Settings and the share screens tell the owner whether network-drive
+			// shares stream over HTTPS or stop at a 4 GiB ZIP, and which port to
+			// forward to lift that.
+			if r.Op == "storage_get" || r.Op == "storage_set_limit" {
+				result["https_download_port"] = s.downloadHTTPSPort()
+				result["https_downloads"] = s.httpsDownloadsOffered()
+			}
 		}
 		return result, err
 	}

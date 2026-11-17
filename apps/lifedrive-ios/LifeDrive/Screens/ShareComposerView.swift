@@ -88,6 +88,7 @@ struct ShareComposerView: View {
         .onAppear {
             if let destination { chosenDestination = destination }
             if isUploadLink && password.isEmpty { generatePassword() }
+            if network != nil { model.refreshStorage() }
         }
         .interactiveDismissDisabled(publishing)
         .toolbar {
@@ -142,6 +143,14 @@ struct ShareComposerView: View {
                 }
             } footer: {
                 if !isUploadLink { Text(L("0 means no limit")) }
+            }
+            // A network-drive share without HTTPS downloads folders as a ZIP of
+            // up to 4 GB; say so, and how to lift it.
+            if network != nil, model.storage?.httpsDownloads == false, let port = model.storage?.httpsDownloadPort {
+                Section {
+                    Text(L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", port))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             Section {
                 if !isUploadLink {

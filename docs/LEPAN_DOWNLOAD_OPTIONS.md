@@ -51,6 +51,14 @@ folder.
 - the owner's **own domain and certificate** (`download_https_cert`/`key` in
   the identity config and their own `lifeDrive.download-https.json`).
 
+Network-drive shares are not switched to Files shares automatically. When a
+node offers no HTTPS, the share screen on web, iOS and Android says that a
+folder downloads as a ZIP of up to 4 GB, names the port to forward to lift that,
+and suggests copying the folder to Files instead (owner's decision,
+2026-11-17). The Help page's "Use LePan away from home" section and the
+installer README describe the same three levels: nothing forwarded (LAN only),
+the Leither port, and the Leither port plus the HTTPS port.
+
 A node advertises HTTPS only while the registrar can reach its 8443 from the
 internet, so a visitor is never sent to a closed port. Without SSL, nothing
 needs to be opened beyond the Leither port, and a node behind a firewall with

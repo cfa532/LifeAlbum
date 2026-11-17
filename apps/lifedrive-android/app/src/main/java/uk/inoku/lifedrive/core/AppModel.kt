@@ -726,18 +726,24 @@ class AppModel(val context: Context) {
         saveCache()
     }
 
+    /** Settings and the share composer (whether a network-drive folder stops at a 4 GB ZIP). */
+    fun refreshStorage(automatically: Boolean = true) {
+        val held = identity ?: return
+        if (!(held.transport == "legacy" || held.admin) || storageRefreshJob?.isActive == true) return
+        val expected = generation; val c = client()
+        storageRefreshJob = work(reportFailure = !automatically) {
+            val value = withContext(Dispatchers.IO) { c.call("storage_get") }
+            if (expected == generation) saveStorage(value)
+        }
+    }
+
     fun loadSettings(automatically: Boolean = false) {
         val held = identity ?: return
         appUpdater.check()
         if (held.transport != "legacy") loadDevices(automatically)
         val expected = generation; val c = client()
         work(reportFailure = !automatically) { refreshProfile() }
-        if ((held.transport == "legacy" || held.admin) && storageRefreshJob?.isActive != true) {
-            storageRefreshJob = work(reportFailure = !automatically) {
-                val value = withContext(Dispatchers.IO) { c.call("storage_get") }
-                if (expected == generation) saveStorage(value)
-            }
-        }
+        refreshStorage(automatically)
         work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call("health") }
             if (expected == generation) {

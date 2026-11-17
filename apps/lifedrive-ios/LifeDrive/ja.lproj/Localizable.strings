@@ -1635,3 +1635,4 @@
 "Unlimited opens" = "利用回数無制限";
 "Expires {0}" = "{0}に期限切れ";
 "{0} downloads" = "ダウンロード{0}回";
+"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "HTTPS がない場合、ネットワークドライブのフォルダは最大 4 GB の ZIP としてダウンロードされます。この制限をなくすには、ルーターで TCP ポート {0} をこのノードに転送してください。数分で LePan が HTTPS を設定します。フォルダを「ファイル」にコピーしてから共有することもできます。";

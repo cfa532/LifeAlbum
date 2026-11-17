@@ -128,8 +128,9 @@
 
     <section class="step" id="away">
       <h2><span class="step-no">5</span>Use LePan away from home <span class="tag">Optional</span></h2>
-      <p>On your router, forward the TCP port shown in <strong>Settings → Storage → Leither port</strong> (4800 by default) to the port of Leither service.</p>
-      <p>This step is optional. Without it, LePan is available on your home network only, which keeps your data more secure. Your phone catches up on backups when it is back home.</p>
+      <p><strong>Without forwarding any port</strong>, LePan works on your home network only, which keeps your data more secure. Your phone catches up on backups when it is back home.</p>
+      <p><strong>To use LePan anywhere</strong>, on your router, forward the TCP port shown in <strong>Settings → Storage → Leither port</strong> (4800 by default) to the port of Leither service. You can then reach your drive and share from anywhere. Files and folders you share from <strong>Files</strong> are served by Leither and can be any size.</p>
+      <p><strong>To share large folders from a network drive</strong>, also forward the HTTPS download port, TCP 8443 by default, to the same computer. Within a few minutes LePan gives the computer its own lepan.org name and certificate, and network-drive shares then download over HTTPS with no size limit. Without it, a folder from a network drive downloads as a ZIP of up to 4 GB; you can instead copy the folder to Files and share it from there.</p>
     </section>
   </section>
 

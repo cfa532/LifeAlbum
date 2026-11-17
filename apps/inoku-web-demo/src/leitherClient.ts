@@ -47,6 +47,9 @@ export type StorageSettings = {
   restart_required: boolean;
   // The port Leither listens on; absent from older nodes.
   leither_port?: number;
+  // Whether visitors get HTTPS downloads, and the port to forward for them; absent from older nodes.
+  https_downloads?: boolean;
+  https_download_port?: number;
   data_distribution: "private-local";
   published: false;
   provider_advertised: false;

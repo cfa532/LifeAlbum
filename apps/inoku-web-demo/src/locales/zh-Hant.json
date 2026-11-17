@@ -1635,5 +1635,6 @@
   "No download limit": "不限下載次數",
   "Unlimited opens": "不限開啟次數",
   "Expires {0}": "{0} 到期",
-  "{0} downloads": "{0} 次下載"
+  "{0} downloads": "{0} 次下載",
+  "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。"
 }

@@ -1636,7 +1636,8 @@
     "No download limit": "No download limit",
     "Unlimited opens": "Unlimited opens",
     "Expires {0}": "Expires {0}",
-    "{0} downloads": "{0} downloads"
+    "{0} downloads": "{0} downloads",
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3275,7 +3276,8 @@
     "No download limit": "不限下载次数",
     "Unlimited opens": "不限打开次数",
     "Expires {0}": "{0} 到期",
-    "{0} downloads": "{0} 次下载"
+    "{0} downloads": "{0} 次下载",
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未启用 HTTPS 时，网络驱动器中的文件夹只能以不超过 4 GB 的 ZIP 下载。如需取消此限制，请在路由器上设置端口转发，将 TCP 端口 {0} 转发到此节点；乐盘会在几分钟内自动设置 HTTPS。也可以将文件夹复制到“文件”后再分享。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4914,7 +4916,8 @@
     "No download limit": "不限下載次數",
     "Unlimited opens": "不限開啟次數",
     "Expires {0}": "{0} 到期",
-    "{0} downloads": "{0} 次下載"
+    "{0} downloads": "{0} 次下載",
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6553,6 +6556,7 @@
     "No download limit": "ダウンロード回数無制限",
     "Unlimited opens": "利用回数無制限",
     "Expires {0}": "{0}に期限切れ",
-    "{0} downloads": "ダウンロード{0}回"
+    "{0} downloads": "ダウンロード{0}回",
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "HTTPS がない場合、ネットワークドライブのフォルダは最大 4 GB の ZIP としてダウンロードされます。この制限をなくすには、ルーターで TCP ポート {0} をこのノードに転送してください。数分で LePan が HTTPS を設定します。フォルダを「ファイル」にコピーしてから共有することもできます。"
   }
 }

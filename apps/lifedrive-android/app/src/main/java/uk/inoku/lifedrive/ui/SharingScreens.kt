@@ -199,6 +199,7 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf("10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
     var neverExpires by remember { mutableStateOf(false) }
+    LaunchedEffect(item?.network) { if (item?.network == true) model.refreshStorage() }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
         AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share link created")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -226,6 +227,10 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
             Checkbox(neverExpires, { neverExpires = it }); Text(L("Never expires"))
         }
         if (item == null || !neverExpires) OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
+        // A network-drive share without HTTPS downloads folders as a ZIP of up to 4 GB; say so, and how to lift it.
+        val storage = model.storage
+        if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0)
+            Text(style = MaterialTheme.typography.bodySmall, text = L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", storage.optLong("https_download_port")))
         OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true,
             supportingText = if (item == null) null else ({ Text(L("0 means no limit")) }))
         if (item == null) OutlinedTextField(maxMB, { maxMB = it }, label = { Text(L("Maximum upload size in MB")) }, singleLine = true)

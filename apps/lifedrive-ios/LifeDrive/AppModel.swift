@@ -2076,8 +2076,14 @@ final class AppModel: ObservableObject {
         }
         var occupied = Set(try await client.list(requireComplete: true).map(\.path))
         try current()
+        // List the whole tree first, then copy it. Progress then covers every
+        // byte of the copy and rises file after file: iOS ends a background
+        // (continued processing) task whose progress stops advancing, and a
+        // per-file fraction fell back to 0 for each new file.
+        struct Step { let entry: NetworkEntry; let parent: String; let name: String }
+        var steps: [Step] = []
         var visited = Set<String>()
-        func copy(_ entry: NetworkEntry, into parent: String, name: String, depth: Int) async throws {
+        func plan(_ entry: NetworkEntry, into parent: String, name: String, depth: Int) async throws {
             try current()
             guard depth <= 128, !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
                 throw HouseholdError(L("Invalid file name"))
@@ -2086,42 +2092,55 @@ final class AppModel: ObservableObject {
             guard occupied.insert(destination).inserted else {
                 throw HouseholdError(L("An item with that name already exists in the destination folder."))
             }
+            steps.append(Step(entry: entry, parent: parent, name: name))
+            guard entry.folder else { return }
+            guard visited.insert(entry.path).inserted else { throw HouseholdError("Repeated network folder") }
+            let listing = try await call("network.browse", ["id": target.drive.id, "path": entry.path])
+            guard let rows = listing["entries"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
+            for row in rows {
+                let child = NetworkEntry(row)
+                guard (child.path as NSString).deletingLastPathComponent == entry.path else { throw HouseholdError("Invalid network path") }
+                try await plan(child, into: destination, name: child.name, depth: depth + 1)
+            }
+        }
+        // Each file counts at least one unit, so empty files still advance progress.
+        func weight(_ entry: NetworkEntry) -> Int64 { max(entry.size, 1) }
+        func copy(_ step: Step, done: Int64, total: Int64) async throws {
+            let entry = step.entry
             if entry.folder {
-                guard visited.insert(entry.path).inserted else { throw HouseholdError("Repeated network folder") }
-                let listing = try await call("network.browse", ["id": target.drive.id, "path": entry.path])
-                guard let rows = listing["entries"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
-                try await client.createNetworkCopyFolder(named: name, in: parent)
+                try await client.createNetworkCopyFolder(named: step.name, in: step.parent)
                 try current()
-                for row in rows {
-                    let child = NetworkEntry(row)
-                    guard (child.path as NSString).deletingLastPathComponent == entry.path else { throw HouseholdError("Invalid network path") }
-                    try await copy(child, into: destination, name: child.name, depth: depth + 1)
+                return
+            }
+            progress(entry.name, done, total)
+            let begun = try await call("network.import", ["id": target.drive.id, "path": entry.path, "version": entry.version,
+                "size": String(entry.size), "destination_parent": step.parent, "name": step.name])
+            guard let uploadID = begun["upload_id"]?.stringValue, !uploadID.isEmpty else {
+                throw HouseholdError(L("The node refused this request."))
+            }
+            do {
+                while true {
+                    let result = try await call("network.import_step", ["upload_id": uploadID])
+                    progress(entry.name, done + min(entry.size, max(0, result["next_offset"]?.intValue ?? 0)), total)
+                    if result["storage_state"]?.stringValue == "committed",
+                       let cid = result["object"]?.mapValue?["content_id"]?.stringValue, !cid.isEmpty { break }
+                    if result["storage_state"]?.stringValue != "receiving" { try await Task.sleep(for: .seconds(1)) }
                 }
-            } else {
-                progress(entry.name, 0, entry.size)
-                let begun = try await call("network.import", ["id": target.drive.id, "path": entry.path, "version": entry.version,
-                    "size": String(entry.size), "destination_parent": parent, "name": name])
-                guard let uploadID = begun["upload_id"]?.stringValue, !uploadID.isEmpty else {
-                    throw HouseholdError(L("The node refused this request."))
+            } catch {
+                if identity == expected, contentGeneration == generation {
+                    _ = try? await client.householdCall("upload_abort", ["upload_id": uploadID])
                 }
-                do {
-                    while true {
-                        let result = try await call("network.import_step", ["upload_id": uploadID])
-                        progress(entry.name, min(entry.size, max(0, result["next_offset"]?.intValue ?? 0)), entry.size)
-                        if result["storage_state"]?.stringValue == "committed",
-                           let cid = result["object"]?.mapValue?["content_id"]?.stringValue, !cid.isEmpty { break }
-                        if result["storage_state"]?.stringValue != "receiving" { try await Task.sleep(for: .seconds(1)) }
-                    }
-                } catch {
-                    if identity == expected, contentGeneration == generation {
-                        _ = try? await client.householdCall("upload_abort", ["upload_id": uploadID])
-                    }
-                    throw error
-                }
+                throw error
             }
         }
         do {
-            try await copy(target.entry, into: parent, name: name, depth: 0)
+            try await plan(target.entry, into: parent, name: name, depth: 0)
+            let total = max(1, steps.filter { !$0.entry.folder }.reduce(Int64(0)) { $0 + weight($1.entry) })
+            var done: Int64 = 0
+            for step in steps {
+                try await copy(step, done: done, total: total)
+                if !step.entry.folder { done += weight(step.entry); progress(step.entry.name, done, total) }
+            }
             await refresh()
             if !copyBackground.isGranted { showToast(L("Copied to {0}", parent)) }
         } catch {
@@ -2324,6 +2343,13 @@ final class AppModel: ObservableObject {
                 self.reportRefresh(error, automatically: automatically)
             }
         }
+    }
+
+    /// The share screen refreshes the node's HTTPS status before it says
+    /// whether a network-drive folder stops at a 4 GB ZIP.
+    func refreshStorage() {
+        guard let client, let expected = identity else { return }
+        loadStorage(client: client, expected: expected, automatically: true)
     }
 
     private func cancelStorageLoad() {

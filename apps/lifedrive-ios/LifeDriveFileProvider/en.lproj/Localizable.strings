@@ -1471,6 +1471,7 @@
 "Wi-Fi only" = "Wi-Fi only";
 "Windows PC" = "Windows PC";
 "Windows or Mac: Download setup package from" = "Windows or Mac: Download setup package from";
+"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "YOUR LIFEDRIVE";
 "YOUR PROFILE" = "YOUR PROFILE";

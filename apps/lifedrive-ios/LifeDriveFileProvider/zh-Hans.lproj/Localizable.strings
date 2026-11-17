@@ -1471,6 +1471,7 @@
 "Wi-Fi only" = "仅 Wi-Fi";
 "Windows PC" = "Windows 电脑";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：从以下地址下载安装包：";
+"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "未启用 HTTPS 时，网络驱动器中的文件夹只能以不超过 4 GB 的 ZIP 下载。如需取消此限制，请在路由器上设置端口转发，将 TCP 端口 {0} 转发到此节点；乐盘会在几分钟内自动设置 HTTPS。也可以将文件夹复制到“文件”后再分享。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的乐盘";
 "YOUR PROFILE" = "你的资料";

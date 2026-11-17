@@ -188,6 +188,23 @@ func nodeDomainCertificateValid(dir, name string) bool {
 	return err == nil && leaf.VerifyHostname(name) == nil && time.Until(leaf.NotAfter) > nodeDomainRenewAhead
 }
 
+// Whether visitors are offered HTTPS downloads: the relay has a certificate and
+// the node advertises an HTTPS origin (which node_domain.go does only while the
+// registrar can reach the port from the internet).
+func (s *service) httpsDownloadsOffered() bool {
+	if s.relayPort.Load() == 0 {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(s.cfg.LeitherRoot, "lifeDrive.download-https.json"))
+	if err != nil {
+		return false
+	}
+	var advertised struct {
+		Remote string `json:"remote"`
+	}
+	return json.Unmarshal(data, &advertised) == nil && advertised.Remote != ""
+}
+
 // lifeDrive.download-https.json is what node_ips returns as download_https; an
 // empty name withdraws HTTPS downloads.
 func (s *service) writeDownloadHTTPS(name string) error {

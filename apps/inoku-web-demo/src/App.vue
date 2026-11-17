@@ -1318,6 +1318,8 @@ function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
   networkShareItem.value={drive:{...drive},entry:{...entry}};modalItemId.value=null;
   shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareNeverExpires.value=false;shareMaxDownloads.value=10;
   sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";modal.value="share";
+  // The dialog says when a network-drive folder stops at a 4 GB ZIP; refresh whether HTTPS is set up.
+  void loadStorageSettings();
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){

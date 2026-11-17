@@ -186,6 +186,10 @@ struct StorageSettings: Codable, Sendable {
     // The port Leither listens on. Optional so settings cached before it
     // existed still decode, and absent from older nodes.
     let leitherPort: Int64?
+    // Whether visitors get HTTPS downloads, and the port to forward for them.
+    // Optional for the same reasons; nil means the node did not say.
+    let httpsDownloads: Bool?
+    let httpsDownloadPort: Int64?
 
     init(_ record: [String: HproseValue]) {
         maxBytes = record["storage_max_bytes"]?.intValue ?? 0
@@ -195,6 +199,8 @@ struct StorageSettings: Codable, Sendable {
         usageAvailable = record["usage_available"]?.boolValue ?? false
         restartRequired = record["restart_required"]?.boolValue ?? false
         leitherPort = record["leither_port"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
+        httpsDownloads = record["https_downloads"]?.boolValue
+        httpsDownloadPort = record["https_download_port"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
     }
 
     func preservingUsage(from cached: Self?) -> Self {

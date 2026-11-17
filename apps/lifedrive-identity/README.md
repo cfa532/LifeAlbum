@@ -801,6 +801,10 @@ tickets are issued, and `health` reports `drive_downloads`, only while the port
 is open and a certificate loads (rechecked every 20 seconds); otherwise clients
 use bounded reads over the Leither port. Network-drive shares do not depend on
 the relay.
+`storage_get` reports `https_download_port` and `https_downloads` (true only while
+the relay has a certificate and the node advertises its HTTPS origin), so the share
+screens can tell an administrator that a network-drive folder is limited to a 4 GB
+ZIP and which port to forward to lift that.
 
 The certificate's name is a DNS-only record that resolves to the node itself; for a
 lepan.org name it is `<label>.drive.lepan.org` (gen8: `ensojervtabjyxlx.drive.lepan.org`).

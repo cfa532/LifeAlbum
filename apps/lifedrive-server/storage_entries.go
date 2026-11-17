@@ -261,21 +261,23 @@ func leitherServicePort(root string) (int, bool, error) {
 		if err != nil {
 			return 0, true, err
 		}
-		var vars struct{ ServicePort json.RawMessage }
+		// Leither's ixgo exposes json.Unmarshal but not json.RawMessage.
+		var vars struct{ ServicePort int }
 		if err := json.Unmarshal(data, &vars); err != nil {
-			return 0, true, fmt.Errorf("invalid Leither system variables")
-		}
-		value := string(vars.ServicePort)
-		if len(value) > 0 && value[0] == '"' {
-			if err := json.Unmarshal(vars.ServicePort, &value); err != nil {
+			var quoted struct{ ServicePort string }
+			if err := json.Unmarshal(data, &quoted); err != nil {
+				return 0, true, fmt.Errorf("invalid Leither system variables")
+			}
+			port, err := strconv.Atoi(quoted.ServicePort)
+			if err != nil {
 				return 0, true, fmt.Errorf("invalid Leither service port")
 			}
+			vars.ServicePort = port
 		}
-		port, err := strconv.Atoi(value)
-		if err != nil || port < 1 || port > 65535 {
+		if vars.ServicePort < 1 || vars.ServicePort > 65535 {
 			return 0, true, fmt.Errorf("invalid Leither service port")
 		}
-		return port, true, nil
+		return vars.ServicePort, true, nil
 	}
 	return 0, false, nil
 }

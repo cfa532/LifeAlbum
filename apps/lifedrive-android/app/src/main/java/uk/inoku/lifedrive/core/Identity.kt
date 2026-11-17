@@ -21,8 +21,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** The setup screen cannot know what an invitation is for until it is read, so it always prefills
- *  [DEFAULT_PAIRING_USER_NAME]. An invitation that creates another user on a node that already has an Owner
+/** The setup screen cannot know what an invitation is for until it is read, so it prefills the name
+ *  last typed there, else [DEFAULT_PAIRING_USER_NAME]. An invitation that creates another user on a node that already has an Owner
  *  must not leave that user named Owner too, so [HouseholdClient.pair] swaps in [generatedInvitedUserName]
  *  (user plus three random digits) when the prefilled name was not changed. */
 const val DEFAULT_PAIRING_USER_NAME = "Owner"

@@ -21,6 +21,8 @@ struct FileCopyActivity: Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
     @Published var showBackupSettings = false
+    /// Set by a completed pairing: once setup closes, Auto sync opens and asks to sync photos and videos.
+    @Published var offerPhotoSync = false
     private var startupTask: Task<Void, Never>?
     private var cacheMaintenance: Task<Void, Never>?
     enum Stage: Equatable {
@@ -333,6 +335,8 @@ final class AppModel: ObservableObject {
         }
         let trimmedLabel = deviceLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = trimmedLabel.isEmpty ? defaultPairingDeviceName() : trimmedLabel
+        // A retry or a later pairing starts from the name typed here.
+        UserDefaults.standard.set(ownerName, forKey: pairingUserNameKey)
         busy = true
         defer { busy = false; pairingCode = nil }
         do {
@@ -356,10 +360,13 @@ final class AppModel: ObservableObject {
                 installed = try DeviceIdentityStore.install(bundle: try JSONSerialization.data(withJSONObject: bundle),
                                                             expecting: LifeDrive.appID)
             }
+            // Set before adopt, which closes the setup sheet; its onDismiss opens Auto sync.
+            offerPhotoSync = true
             await adopt(installed)
             if (raw?["type"] as? String) == "lifedrive-device-identity" { await nameLegacyOwner(ownerName) }
             await placeGuide()
         } catch {
+            offerPhotoSync = false
             message = error.localizedDescription
             stage = .unpaired
         }

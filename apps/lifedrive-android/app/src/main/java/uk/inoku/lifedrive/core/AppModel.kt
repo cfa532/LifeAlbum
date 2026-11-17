@@ -109,6 +109,10 @@ class AppModel(val context: Context) {
     private var networkJob: Job? = null
     var pairing by mutableStateOf(false)
     var verificationCode by mutableStateOf(""); private set
+    /** Set by a completed pairing: open Auto sync once and ask to sync photos and videos. */
+    var offerPhotoSync by mutableStateOf(false)
+    /** The name last typed on the pairing screen, so a retry or a later pairing starts from it. */
+    val pairingName: String get() = preferences.getString("pairing-name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PAIRING_USER_NAME
     var transfer by mutableStateOf(""); private set
     val uploadStatus: String get() = uploadItems.maxByOrNull { it.phase.priority }
         ?.let { "${it.name} · ${it.status}" }.orEmpty()
@@ -358,8 +362,10 @@ class AppModel(val context: Context) {
     fun cancel() { activeJob?.cancel() }
     fun pair(text: String, name: String, label: String) = exclusive {
         check(identity == null) { L("Forget the current identity before importing another invitation.") }
+        preferences.edit().putString("pairing-name", name.trim()).apply()
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
         identity = paired; weChatVisible = settings().getBoolean("wechat-visible", false); generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
+        offerPhotoSync = true
         if (paired.transport == "legacy") nameLegacyOwner(name.trim())
         placeGuide()
     }

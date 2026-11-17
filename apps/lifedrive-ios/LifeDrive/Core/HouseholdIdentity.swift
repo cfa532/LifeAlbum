@@ -113,11 +113,17 @@ final class HouseholdTLS: NSObject, URLSessionDelegate, URLSessionTaskDelegate, 
 }
 
 /// The setup screen cannot know what an invitation is for until it is read, so it
-/// always prefills `defaultPairingUserName`. An invitation that creates another
+/// prefills the name last typed there, else `defaultPairingUserName`. An invitation that creates another
 /// user on a node that already has an Owner must not leave that user named Owner
 /// too, so `HouseholdClient.pair` swaps in `generatedInvitedUserName()` (user plus
 /// three random digits) when the prefilled name was not changed.
 let defaultPairingUserName = "Owner"
+let pairingUserNameKey = "lifedrive.pairing-user-name"
+/// The name last typed on the setup screen, else `defaultPairingUserName`.
+func rememberedPairingUserName() -> String {
+    let saved = UserDefaults.standard.string(forKey: pairingUserNameKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return saved.isEmpty ? defaultPairingUserName : saved
+}
 func generatedInvitedUserName() -> String { "user\(Int.random(in: 100...999))" }
 
 actor HouseholdClient {

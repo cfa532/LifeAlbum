@@ -71,6 +71,8 @@ struct RootView: View {
         // completed pairing closes it.
         .sheet(isPresented: $model.pairing, onDismiss: {
             presentedSharedFile = model.sharedFileLink
+            // A completed pairing opens Auto sync, which asks to sync photos and videos.
+            if model.offerPhotoSync && model.sharedFileLink == nil { model.showBackupSettings = true }
         }) { PairingView().alert(model) }
         .sheet(isPresented: Binding(get: { model.showBackupSettings && model.stage == .ready },
                                     set: { model.showBackupSettings = $0 })) {

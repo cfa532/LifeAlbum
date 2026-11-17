@@ -643,6 +643,10 @@ private fun syncedSourceName(source: String): String = when (source) {
         folders = prefs.getStringSet("folders", emptySet()).orEmpty().toSet()
         locations = ContextCompat.checkSelfPermission(model.context, Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
+    // Opened by a completed pairing: ask once, with the usual consent, to sync photos and videos.
+    LaunchedEffect(credential.scope) {
+        if (model.offerPhotoSync) { model.offerPhotoSync = false; if (!photos) enableSync("Photos") }
+    }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locations = it; if (it) schedule() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) {
         if (uri.authority == "${model.context.packageName}.documents") model.message = L("LifeDrive cannot back up its own Files location.")

@@ -114,6 +114,13 @@ struct AutoSyncView: View {
         .navigationTitle(L("Auto sync"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
+        .onAppear {
+            // Opened by a completed pairing: ask once, with the usual consent.
+            if model.offerPhotoSync {
+                model.offerPhotoSync = false
+                if !sync.photosEnabled { consentScope = sync.scopeID; consent = .photos }
+            }
+        }
         .confirmationDialog(consentTitleText,
                             isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
                             titleVisibility: .visible, presenting: consent) { source in

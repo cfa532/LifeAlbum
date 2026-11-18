@@ -12,6 +12,9 @@ android {
         targetSdk = 36
         versionCode = 39
         versionName = "0.1.36"
+        // Ship arm64 only; every other ABI of the bundled ML Kit barcode model
+        // is dead weight, and 32-bit phone holdouts move on to new devices.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
     productFlavors {
         create("googlePlay") {

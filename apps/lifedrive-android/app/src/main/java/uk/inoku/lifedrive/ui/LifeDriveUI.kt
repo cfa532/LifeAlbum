@@ -108,6 +108,10 @@ import java.io.File
     var syncedNavigationID by rememberSaveable { mutableIntStateOf(0) }
     var syncedRoute by rememberSaveable { mutableStateOf("") }
     val syncedState = rememberSaveableStateHolder()
+    // Tapping Files while it is already showing returns the screen to its
+    // home, as tapping the Files tab does on iOS.
+    var filesNavigationID by rememberSaveable { mutableIntStateOf(0) }
+    val filesState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     var showingUploads by remember { mutableStateOf(false) }
     var approving by remember { mutableStateOf<org.json.JSONObject?>(null) }
@@ -122,6 +126,10 @@ import java.io.File
             syncedState.removeState(syncedNavigationID)
             syncedNavigationID++
             syncedRoute = ""
+        }
+        if (index == 0 && tab == 0) {
+            filesState.removeState(filesNavigationID)
+            filesNavigationID++
         }
         route = if (index == 1) syncedRoute else ""
         tab = index
@@ -154,7 +162,7 @@ import java.io.File
                 "browser" -> BrowserScreen(model) { route = "devices" }
                 "sync" -> AutoSyncScreen(model) { route = "" }
                 else -> when (tab) {
-                    0 -> FilesScreen(model)
+                    0 -> filesState.SaveableStateProvider(filesNavigationID) { FilesScreen(model) }
                     1 -> syncedState.SaveableStateProvider(syncedNavigationID) { SyncedScreen(model) { route = "sync" } }
                     2 -> SharingScreen(model)
                     3 -> SettingsScreen(model) { route = it }

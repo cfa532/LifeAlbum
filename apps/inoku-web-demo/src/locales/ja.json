@@ -242,7 +242,6 @@
   "Copied {0} items": "{0}件をコピーしました",
   "Copies existing and future allowed photos and videos, including iCloud originals and Live Photo videos. Original media may include location metadata.": "許可した現在および今後の写真・動画を、iCloudのオリジナルやLive Photosの動画も含めてコピーします。元のメディアには位置情報が含まれる場合があります。",
   "Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata.": "許可した現在および今後の写真・動画を元の形式でコピーします。元のメディアには位置情報が含まれる場合があります。",
-  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。",
   "Copy": "コピー",
   "Copy a LifeDrive invitation first.": "先にLeDriveの招待をコピーしてください。",
   "Copy browser URL": "ブラウザ用URLをコピー",

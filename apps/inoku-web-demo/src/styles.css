@@ -417,6 +417,9 @@ kbd {
   min-height: 0;
   flex: 1;
   overflow: auto;
+  /* Keeps the page width stable when a view's content is shorter than the viewport,
+     so toggling panels does not shift the layout sideways. */
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 
@@ -844,6 +847,18 @@ h1 {
   background: var(--moss);
   color: white;
   font-weight: 600;
+}
+
+/* The toolbar trash button keeps the same pressed look while the trash panel is shown. */
+.synced-heading .icon-button.active {
+  background: var(--moss);
+  color: white;
+}
+
+/* The trash view swaps taller controls into this row; a fixed height keeps the
+   row — and the button that was tapped — from shifting when it toggles. */
+.synced-heading .browser-tools {
+  min-height: 42px;
 }
 
 .view-toggle-text {

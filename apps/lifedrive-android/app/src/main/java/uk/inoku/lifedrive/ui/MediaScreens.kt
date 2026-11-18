@@ -573,7 +573,12 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
         when {
             error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
-            streaming -> if (active && coverChecked) {
+            streaming -> if (needsExternalVideoPlayer(item.name)) {
+                ExternalVideoHandoff(item, cover) { target, progress ->
+                    DriveClient(model.context, model.identity ?: error(L("Connect to your node first")), item.area)
+                        .download(item, target, progress)
+                }
+            } else if (active && coverChecked) {
                 MediaPlayback(model, item, cover, failed, onLongClick, onLoaded = { mediaLoaded() })
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -609,6 +614,55 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
         }
         if (active) prefetcher.progress(item)?.let {
             MediaPreparationProgress(it, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** A video container Android's built-in player cannot open, offered as a download
+ * that is opened in another app. The download lands beside the other export
+ * copies, which are handed out through the same provider and expire together. */
+@Composable internal fun ExternalVideoHandoff(item: DriveObject, cover: Bitmap?,
+    download: suspend (File, suspend (Long, Long) -> Unit) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember(item.id, item.cid) { mutableStateOf<Float?>(null) }
+    var received by remember(item.id, item.cid) { mutableLongStateOf(0L) }
+    var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
+    // A completed handoff stays reusable, so opening the video again does not download it twice.
+    var exported by remember(item.id, item.cid) { mutableStateOf<File?>(null) }
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        cover?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(L("This video format cannot play on Android’s built-in player. Download it and open it with a video app."),
+                color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            error?.let { Text(it, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+            if (progress != null) {
+                Spacer(Modifier.height(16.dp))
+                LinearProgressIndicator(progress = { progress!! }, Modifier.fillMaxWidth(0.7f), color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
+                Text(android.text.format.Formatter.formatShortFileSize(context, received), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+            } else {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = {
+                    scope.launch {
+                        progress = 0f; received = 0L; error = null
+                        try {
+                            val kept = exported?.takeIf { it.isFile && it.length() == item.size }
+                            val target = kept ?: File(context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
+                                .let { File(it, item.name) }
+                            if (kept == null) {
+                                download(target) { done, total ->
+                                    received = done
+                                    progress = if (total > 0) (done.toDouble() / total).toFloat() else 0f
+                                }
+                                exported = target
+                            }
+                            openExternal(context, target, item.mime)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { error = e.message ?: L("The file could not be loaded.") }
+                        finally { progress = null }
+                    }
+                }) { Text(L("Download and open in another app")) }
+            }
         }
     }
 }

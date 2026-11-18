@@ -787,7 +787,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                 }
                 val uri=FileProvider.getUriForFile(context,context.packageName+".exports",exported)
                 val intent=if(share)Intent(Intent.ACTION_SEND).apply{type=shown.contentMime;putExtra(Intent.EXTRA_STREAM,uri)}
-                    else Intent(Intent.ACTION_VIEW).apply{setDataAndType(uri,shown.contentMime)}
+                    else Intent(Intent.ACTION_VIEW).apply{setDataAndType(uri,if(shown.kind=="video")"video/*" else shown.contentMime)}
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 intent.clipData=ClipData.newRawUri(source.name,uri)
                 context.startActivity(if(share)Intent.createChooser(intent,L("Share")) else intent)
@@ -838,7 +838,9 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                         Text(android.text.format.Formatter.formatShortFileSize(context,received)+" / "+android.text.format.Formatter.formatShortFileSize(context,shown.size))
                     }
                     bitmap!=null->Box(Modifier.weight(1f).fillMaxWidth()){ZoomableImage(attachment.userName,bitmap!!,me.saket.telephoto.zoomable.rememberZoomableState(),{})}
-                    shown.kind=="video"->{
+                    // Containers Android's player cannot open skip VideoView and take the
+                    // file panel below, whose Open button hands the local copy to another app.
+                    shown.kind=="video"&&!needsExternalVideoPlayer(shown.fileName)->{
                         var waiting by remember { mutableStateOf(true) }
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             AndroidView(

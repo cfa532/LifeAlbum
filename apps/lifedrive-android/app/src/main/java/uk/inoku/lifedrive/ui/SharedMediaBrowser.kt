@@ -144,6 +144,21 @@ import java.io.File
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failure != null) Text(failure.orEmpty(), color = Color.White, modifier = Modifier.padding(24.dp))
+        else if (streaming && needsExternalVideoPlayer(entry.name)) ExternalVideoHandoff(entry, cover) { target, progress ->
+            withContext(Dispatchers.IO) {
+                try {
+                    target.outputStream().use { output ->
+                        var offset = 0L
+                        while (offset < entry.size) {
+                            ensureActive()
+                            val bytes = share.read(entry, offset, minOf(4 * 1024 * 1024L, entry.size - offset).toInt())
+                            output.write(bytes); offset += bytes.size
+                            progress(offset, entry.size)
+                        }
+                    }
+                } catch (e: Exception) { target.delete(); throw e }
+            }
+        }
         else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
         else if (prepared == null && cover != null) Image(cover.asImageBitmap(),entry.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
         else if (prepared == null) Unit

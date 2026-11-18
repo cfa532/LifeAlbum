@@ -261,6 +261,7 @@
 "Copy to My files could not be completed." = "Copy to My files could not be completed.";
 "Copy upgrade command" = "Copy upgrade command";
 "Copy {0}" = "Copy {0}";
+"Copying in the backend." = "Copying in the backend.";
 "Copying in the background. View progress in Share & receive." = "Copying in the background. View progress in Share & receive.";
 "Copying was interrupted. Try Copy to Files again." = "Copying was interrupted. Try Copy to Files again.";
 "Copying {0} to {1}…" = "Copying {0} to {1}…";

@@ -593,7 +593,7 @@ private struct NetworkCopyPickerView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(L("Copy")) {
-                    model.startNetworkCopy(target, to: destination, named: name)
+                    Task { await model.startNetworkCopy(target, to: destination, named: name) }
                     dismiss()
                 }
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

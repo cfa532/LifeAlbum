@@ -95,6 +95,9 @@ type service struct {
 	networkBusy           int
 	networkShareBusy      int
 	networkDownloads      map[string]*networkDownload
+	// Whole-tree network-drive copies the node runs on its own; see
+	// network_folder_job.go.
+	importJobs map[string]*importJob
 	driveDownloads        map[string]*driveDownload // Files and Backups ZIPs; see drive_downloads.go
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
@@ -711,6 +714,10 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return s.createNetworkShare(u, d, r.Values)
 	case "network.import", "network.import_step":
 		return s.networkImport(u, d, r)
+	case "network.import_folder":
+		return s.networkImportFolder(u, d, r)
+	case "network.import_status":
+		return s.networkImportStatus(u, d, r)
 	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":
 		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
@@ -1244,7 +1251,7 @@ func clientValues(values map[string]string) map[string]string {
 }
 
 func contentMutation(op string) bool {
-	return op == "network.import" || op == "network.import_step" || serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
+	return op == "network.import" || op == "network.import_step" || op == "network.import_folder" || serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
 }
 
 func serialDriveOperation(op string) bool {

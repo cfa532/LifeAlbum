@@ -261,6 +261,7 @@
 "Copy to My files could not be completed." = "マイファイルへのコピーを完了できませんでした。";
 "Copy upgrade command" = "更新コマンドをコピー";
 "Copy {0}" = "{0} をコピー";
+"Copying in the backend." = "バックグラウンドでコピーしています。";
 "Copying in the background. View progress in Share & receive." = "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。";
 "Copying was interrupted. Try Copy to Files again." = "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。";
 "Copying {0} to {1}…" = "{0} を {1} にコピー中…";

@@ -25,12 +25,14 @@ function learn(reply: { max_read?: number }) { if (Number(reply.max_read) >= 655
 
 let importSupported=false;
 export const canImportNetworkFiles=()=>importSupported;
+let importFoldersSupported=false;
+export const canImportNetworkFolders=()=>importFoldersSupported;
 let liveShares = false;
 export const canShareNetworkFiles = () => liveShares;
 
 export async function listNetworkDrives(): Promise<NetworkDrive[]> {
-  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; live_shares?: boolean; import_to_files?: boolean }>("network.list");
-  learn(result);importSupported=result.import_to_files===true;liveShares=result.live_shares===true;
+  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; live_shares?: boolean; import_to_files?: boolean; import_folder?: boolean }>("network.list");
+  learn(result);importSupported=result.import_to_files===true;importFoldersSupported=result.import_folder===true;liveShares=result.live_shares===true;
   if (!Array.isArray(result.drives)) throw new Error(t("The node refused this request."));
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }
@@ -182,5 +184,24 @@ export async function importNetworkFile(drive:NetworkDrive,entry:NetworkEntry,pa
     // durable catalog worker. Revoke/reset also stops the next bounded read.
     if(householdScope()===scope&&householdGeneration()===generation)await householdCall("upload_abort",{upload_id:begun.upload_id}).catch(()=>{});
     throw error;
+  }
+}
+
+// A node that runs the copy itself takes one command; the files appear in the
+// destination folder whether or not this page stays open. Watching is optional
+// and merely reports what the node reports.
+export async function importNetworkFolder(drive:NetworkDrive,entry:NetworkEntry,parent:string,name:string,current:()=>void):Promise<void>{
+  if(!canImportNetworkFolders())throw new Error(t("Upgrade this node before copying files from a network drive."));
+  type JobReply={job_id?:string;state?:string;error?:string;current?:string;bytes_done?:number;bytes_total?:number};
+  const begun=await householdCall<JobReply>("network.import_folder",{id:drive.id,path:entry.path,destination_parent:parent,name});
+  if(!begun.job_id)throw new Error(t("The node refused this request."));
+  while(true){
+    current();
+    const status=await householdCall<JobReply>("network.import_status",{id:begun.job_id}).catch(()=>null);
+    if(status){
+      if(status.state==="complete")return;
+      if(status.state==="failed")throw new Error(status.error||t("The request could not be completed."));
+    }
+    await new Promise(resolve=>setTimeout(resolve,3000));
   }
 }

@@ -1204,8 +1204,14 @@ async function pasteClipboard(parent:Item|null=currentFolder.value){
     async function importNetwork(drive:NetworkDrive,entry:NetworkEntry,path:string,name:string,visited:Set<string>):Promise<void>{
       current();notify(t("Copying {0}…",entry.name),60000);
       if(entry.folder){
+        const api=await network();
+        // A node that copies whole folders by itself runs the work whether or
+        // not this page stays open; old nodes keep the recursive walk below.
+        if(api.canImportNetworkFolders()){
+          await api.importNetworkFolder(drive,entry,path,name,current);current();return;
+        }
         if(visited.has(entry.path))throw new Error("Repeated network folder");visited.add(entry.path);
-        const api=await network(),children=await api.browseNetwork(drive,entry.path,true);current();
+        const children=await api.browseNetwork(drive,entry.path,true);current();
         const made=await createFolderOnLeither(name,path);current();
         if(!made.changed)throw new Error("Destination folder already exists");
         const target=joinRemotePath(path,name);

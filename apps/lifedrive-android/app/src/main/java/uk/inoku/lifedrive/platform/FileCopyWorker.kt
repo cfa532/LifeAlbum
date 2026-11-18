@@ -102,7 +102,27 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name) + expectation)
                 currentCoroutineContext().ensureActive(); current()
             } else {
-                check(call("network.list").optBoolean("import_to_files")) { L("Upgrade this node before copying files from a network drive.") }
+                val capabilities = call("network.list")
+                check(capabilities.optBoolean("import_to_files")) { L("Upgrade this node before copying files from a network drive.") }
+                if (capabilities.optBoolean("import_folder")) {
+                    // The node copies the tree itself; this worker only watches,
+                    // so the copy continues even if Android stops the app.
+                    val begun = call("network.import_folder", mapOf("id" to item.driveID, "path" to item.path,
+                        "destination_parent" to destination, "name" to name))
+                    val jobID = begun.optString("job_id")
+                    check(jobID.isNotEmpty()) { L("The node refused this request.") }
+                    report(name)
+                    while (true) {
+                        currentCoroutineContext().ensureActive(); current()
+                        val status = call("network.import_status", mapOf("id" to jobID))
+                        report(status.optString("current", name), status.optLong("bytes_done"), maxOf(1L, status.optLong("bytes_total")))
+                        when (status.optString("state")) {
+                            "complete" -> break
+                            "failed" -> throw IllegalStateException(status.optString("error").ifEmpty { L("The request could not be completed.") })
+                        }
+                        delay(3000)
+                    }
+                } else {
                 val occupied = client.list().map { it.path }.toMutableSet(); current()
                 val visited = mutableSetOf<String>()
                 suspend fun copy(source: DriveObject, parent: String, targetName: String, depth: Int) {
@@ -131,6 +151,7 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     }
                 }
                 copy(item, destination, name, 0)
+                }
             }
             row.put("state", "complete"); FileCopies.save(c, account, row)
             val message = L("Copied to {0}", destination)

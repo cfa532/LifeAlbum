@@ -261,6 +261,7 @@
 "Copy to My files could not be completed." = "無法完成複製到我的檔案。";
 "Copy upgrade command" = "複製升級指令";
 "Copy {0}" = "複製 {0}";
+"Copying in the backend." = "正在後台複製。";
 "Copying in the background. View progress in Share & receive." = "正在背景複製。可在「分享與接收」中查看進度。";
 "Copying was interrupted. Try Copy to Files again." = "複製已中斷，請重試「複製到檔案」。";
 "Copying {0} to {1}…" = "正在將 {0} 複製到 {1}…";

@@ -84,6 +84,17 @@ struct HproseClient: Sendable {
         self.backupTransfer = backupTransfer
     }
 
+    /// One session for every foreground call. Its resource interval bounds the
+    /// whole exchange: the per-request timeout only measures idle time, so a
+    /// reply that trickles bytes never trips it, and one slow exchange would
+    /// hold the app's single per-app call slot -- and every spinner behind it --
+    /// for as long as the shared session's default allows, which is days.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForResource = 90
+        return URLSession(configuration: configuration)
+    }()
+
     func invoke(_ method: String, _ arguments: [HproseValue]) async throws -> HproseValue {
         var writer = HproseWriter()
         writer.writeCall(method, arguments: arguments)
@@ -103,7 +114,7 @@ struct HproseClient: Sendable {
                 }
                 data = try await transport.upload(request, policy: backupTransfer)
             } else {
-                (data, _) = try await URLSession.shared.data(for: request)
+                (data, _) = try await Self.session.data(for: request)
             }
         } catch let error as URLError where error.code == .cancelled {
             // The caller went away -- SwiftUI cancels a screen's .task when the

@@ -137,6 +137,12 @@ class AppModel(val context: Context) {
     var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
     var mediaReturnTarget by mutableStateOf<String?>(null); private set
     fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
+        // Android's player cannot open these containers at all, so the viewer never
+        // opens; the notice points at Download in the file actions instead.
+        if (needsExternalVideoPlayer(item.name)) {
+            toast = L("This video could not be played. Try again or download it to open it in another app.")
+            return
+        }
         val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
         mediaReturnTarget = null
         mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id })

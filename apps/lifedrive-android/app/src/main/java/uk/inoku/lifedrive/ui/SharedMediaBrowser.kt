@@ -53,7 +53,14 @@ import java.io.File
         failure?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         LazyVerticalGrid(columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(ordered, key = { it.id }) { entry ->
-                val open = { if (entry.folder) path = entry.path else selected = entry }
+                // The player cannot open these containers at all, so the viewer never
+                // opens; the notice points at the share's own download action.
+                val open = {
+                    if (entry.folder) path = entry.path
+                    else if (needsExternalVideoPlayer(entry.name))
+                        android.widget.Toast.makeText(share.context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
+                    else selected = entry
+                }
                 if (grid) Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SharedCover(share, entry, Modifier.size(96.dp))
                     Text(entry.name, style = MaterialTheme.typography.labelMedium, maxLines = 2)
@@ -144,19 +151,11 @@ import java.io.File
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failure != null) Text(failure.orEmpty(), color = Color.White, modifier = Modifier.padding(24.dp))
-        else if (streaming && needsExternalVideoPlayer(entry.name)) ExternalVideoHandoff(entry, cover) { target, progress ->
-            withContext(Dispatchers.IO) {
-                try {
-                    target.outputStream().use { output ->
-                        var offset = 0L
-                        while (offset < entry.size) {
-                            ensureActive()
-                            val bytes = share.read(entry, offset, minOf(4 * 1024 * 1024L, entry.size - offset).toInt())
-                            output.write(bytes); offset += bytes.size
-                            progress(offset, entry.size)
-                        }
-                    }
-                } catch (e: Exception) { target.delete(); throw e }
+        // The format cannot stream, so no player starts; the notice points at
+        // the share's own download action.
+        else if (streaming && needsExternalVideoPlayer(entry.name)) {
+            if (active) LaunchedEffect(share.id, entry.id) {
+                android.widget.Toast.makeText(share.context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
             }
         }
         else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })

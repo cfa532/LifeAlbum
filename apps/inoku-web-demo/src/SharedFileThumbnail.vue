@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { fileIcon, type Kind } from "./fileVisuals";
-const props = defineProps<{ name: string; kind: Kind; load: (signal: AbortSignal) => Promise<string>; src?: string }>();
+const props = defineProps<{ name: string; kind: Kind; load: (signal: AbortSignal) => Promise<string>; src?: string; iconSize?: number }>();
 const target = ref<HTMLElement | null>(null), ready = ref("");
 const controller=new AbortController();
 let observer: IntersectionObserver | undefined, alive = true;
@@ -17,7 +17,7 @@ onMounted(() => {
 onBeforeUnmount(() => { alive = false; controller.abort(); observer?.disconnect(); });
 </script>
 <template>
- <span ref="target" class="shared-thumbnail-content"><img v-if="src||ready" class="content-thumbnail" :src="src||ready" :alt="name"/><component v-else :is="fileIcon(name,kind)" :size="40"/></span>
+ <span ref="target" class="shared-thumbnail-content"><img v-if="src||ready" class="content-thumbnail" :src="src||ready" :alt="name"/><component v-else :is="fileIcon(name,kind)" :size="iconSize??48"/></span>
 </template>
 <style scoped>
 .shared-thumbnail-content { display:flex;align-items:center;justify-content:center;width:100%;height:100%; }

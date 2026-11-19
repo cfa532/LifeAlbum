@@ -14,6 +14,7 @@ defineProps<{
   selected?: boolean;
   selectionDisabled?: boolean;
   decorativeFallback?: boolean;
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -24,7 +25,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <article class="file-card" :class="{ selected, selecting }" tabindex="0"
+  <article class="file-card" :class="{ selected, selecting }" :tabindex="disabled ? -1 : 0" :aria-disabled="disabled || undefined"
     :aria-selected="selecting ? Boolean(selected) : undefined">
     <div class="thumbnail" :class="[accent, fileVisualClass(name, kind, mimeType)]"
       :data-file-badge="fileBadge(name, kind, mimeType)">
@@ -33,17 +34,20 @@ const emit = defineEmits<{
         @click.stop="emit('select')">
         <Check v-if="selected" :size="15" />
       </button>
-      <img v-if="thumbnail" class="content-thumbnail" :src="thumbnail" :alt="name"
-        @error="emit('thumbnailError')" />
-      <template v-else-if="decorativeFallback && ['image', 'video', 'audio'].includes(kind)">
-        <span v-if="kind === 'image'" class="landscape-shape"></span>
-        <span v-else-if="kind === 'audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span>
-      </template>
-      <component :is="fileIcon(name, kind, mimeType)" v-else :size="48" />
+      <slot name="thumbnail">
+        <img v-if="thumbnail" class="content-thumbnail" :src="thumbnail" :alt="name"
+          @error="emit('thumbnailError')" />
+        <template v-else-if="decorativeFallback && ['image', 'video', 'audio'].includes(kind)">
+          <span v-if="kind === 'image'" class="landscape-shape"></span>
+          <span v-else-if="kind === 'audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span>
+        </template>
+        <component :is="fileIcon(name, kind, mimeType)" v-else :size="48" />
+      </slot>
       <span v-if="kind === 'video' || kind === 'audio'" class="media-cover-play">
         <Play :size="21" fill="currentColor" />
       </span>
       <button v-if="!selecting" class="card-menu visible" :aria-label="t('More actions for {0}', name)"
+        :disabled="disabled"
         @dblclick.stop @click.stop="emit('menu')">
         <Ellipsis :size="18" />
       </button>

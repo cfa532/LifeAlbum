@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -118,14 +119,33 @@ func (s *service) renewNetworkDownload(d *networkDownload) {
 }
 
 // The drive's files as the ZIP planner and writer see them.
-type smbTree struct{ share *smb2.Share }
+type smbTree struct {
+	share *smb2.Share
+	ctx   context.Context
+	check func() error
+}
 
-func (t smbTree) Stat(directory string) (os.FileInfo, error) {
-	remote, err := networkPath(directory)
+func (t smbTree) retry(work func() error) error {
+	return retryNetworkDownloadBusy(t.ctx, t.check, work)
+}
+
+func (t smbTree) open(file string) (*smb2.File, error) {
+	remote, err := networkPath(file)
 	if err != nil {
 		return nil, err
 	}
-	file, err := openNetworkFile(t.share, remote)
+	var opened *smb2.File
+	err = t.retry(func() error {
+		// Keep the typed SMB error so temporary locks can be retried. This is
+		// the same no-follow open used by openNetworkFile.
+		opened, err = t.share.OpenReadNoFollow(remote)
+		return err
+	})
+	return opened, err
+}
+
+func (t smbTree) Stat(directory string) (os.FileInfo, error) {
+	file, err := t.Open(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -134,11 +154,7 @@ func (t smbTree) Stat(directory string) (os.FileInfo, error) {
 }
 
 func (t smbTree) List(directory string) ([]os.FileInfo, error) {
-	remote, err := networkPath(directory)
-	if err != nil {
-		return nil, err
-	}
-	folder, err := openNetworkFile(t.share, remote)
+	folder, err := t.open(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -157,11 +173,11 @@ func (t smbTree) List(directory string) ([]os.FileInfo, error) {
 }
 
 func (t smbTree) Open(file string) (zipFile, error) {
-	remote, err := networkPath(file)
+	opened, err := t.open(file)
 	if err != nil {
 		return nil, err
 	}
-	return openNetworkFile(t.share, remote)
+	return downloadSMBFile{File: opened, tree: t}, nil
 }
 
 var errNetworkBusy = errors.New("network drives busy")
@@ -169,6 +185,17 @@ var errNetworkBusy = errors.New("network drives busy")
 // openDownloadShare opens one SMB session for a request. The share, the drive and its limits are read
 // under the service lock; the caller releases the session and its slot.
 func (s *service) openDownloadShare(ctx context.Context, d *networkDownload) (smbTree, func(), error) {
+	var tree smbTree
+	var release func()
+	err := retryNetworkDownloadBusy(ctx, func() error { return s.checkNetworkDownload(ctx, d) }, func() error {
+		var err error
+		tree, release, err = s.openDownloadShareOnce(ctx, d)
+		return err
+	})
+	return tree, release, err
+}
+
+func (s *service) openDownloadShareOnce(ctx context.Context, d *networkDownload) (smbTree, func(), error) {
 	s.mu.Lock()
 	r := s.state.Shares[d.values["token"]]
 	if r == nil || !s.networkShareConnected(r) {
@@ -205,7 +232,8 @@ func (s *service) openDownloadShare(ctx context.Context, d *networkDownload) (sm
 		return smbTree{}, nil, err
 	}
 	share = share.WithContext(ctx)
-	return smbTree{share: share}, func() { _ = share.Umount(); closeSession(); release() }, nil
+	return smbTree{share: share, ctx: ctx, check: func() error { return s.checkNetworkDownload(ctx, d) }},
+		func() { _ = share.Umount(); closeSession(); release() }, nil
 }
 
 // The archive's layout, listed from the drive the first time it is needed and kept for the ticket's life.
@@ -215,7 +243,15 @@ func (s *service) downloadPlan(ctx context.Context, d *networkDownload, tree smb
 	if d.plan != nil {
 		return d.plan, nil
 	}
-	plan, err := buildZipPlan(tree, d.full, strings.TrimSuffix(d.name, ".zip"), func() error { return s.checkNetworkDownload(ctx, d) })
+	var plan *zipPlan
+	check := func() error { return s.checkNetworkDownload(ctx, d) }
+	err := retryNetworkDownloadBusy(ctx, check, func() error {
+		var err error
+		// A failed directory enumeration may have advanced its cursor. Start
+		// the whole plan again, before headers or file bytes have been sent.
+		plan, err = buildZipPlan(tree, d.full, strings.TrimSuffix(d.name, ".zip"), check)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -285,11 +321,13 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 		s.driveDownloadHTTP(w, r, x)
 		return
 	}
-	d := s.networkDownloads[digest(ticket)]
-	if d == nil || d.expires <= now() || d.streams >= maxNetworkDownloadStreams {
-		busy := d != nil && d.expires > now()
-		s.mu.Unlock()
-		if busy {
+	s.mu.Unlock()
+	d, err := s.acquireNetworkDownload(r.Context(), ticket)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		if errors.Is(err, errNetworkBusy) {
 			w.Header().Set("Retry-After", "2")
 			http.Error(w, "Download busy", 503)
 			return
@@ -297,8 +335,6 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 		http.Error(w, "Download unavailable", 403)
 		return
 	}
-	d.streams++
-	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		d.streams--
@@ -426,6 +462,15 @@ func serveDownload(w http.ResponseWriter, r *http.Request, body downloadBody, ho
 	// A failed or interrupted stream must not look like a finished download: the connection is cut,
 	// so the browser keeps what it has and can continue it.
 	if err := body.write(start, stop, hooks); err != nil {
+		// Do not log paths, tickets, credentials, or raw upstream error text.
+		if r.Context().Err() == nil {
+			var response *smb2.ResponseError
+			if errors.As(err, &response) {
+				log.Printf("download stream interrupted: SMB status 0x%08x", response.Code)
+			} else {
+				log.Printf("download stream interrupted: error type %T", err)
+			}
+		}
 		panic(http.ErrAbortHandler)
 	}
 }
@@ -440,7 +485,10 @@ func streamNetworkFile(ctx context.Context, tree smbTree, d *networkDownload, st
 	defer file.Close()
 	same := func() error {
 		info, err := file.Stat()
-		if err != nil || !info.Mode().IsRegular() || networkVersion(info) != d.version {
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || networkVersion(info) != d.version {
 			return errors.New("file changed")
 		}
 		return nil

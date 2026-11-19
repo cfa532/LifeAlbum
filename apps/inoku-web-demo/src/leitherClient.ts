@@ -192,6 +192,18 @@ function requestId() {
   return `web_${Date.now()}_${randomId(8)}`;
 }
 
+function waitForPublicBusy(attempt: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const cancel = () => { clearTimeout(timer); reject(signal?.reason); };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    }, Math.min(250 * 2 ** attempt, 2000));
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
+}
+
 // A browser signs in only by being approved from the phone, so it holds no
 // Leither sid. Every drive entry runs through that pairing instead: the
 // household identity service checks this browser's own device key and runs the
@@ -250,17 +262,29 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
   let envelope: Envelope<T>;
   const scope = householdScope();
   try {
-    envelope = await withNodeCall(`${nodeUrl()}|${LIFEDRIVE_APP_ID}`, priority, signal, async () => {
-      for (let attempt = 0; ; attempt++) {
-        try { return signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal, readOnly ? READ_TIMEOUT : WRITE_TIMEOUT) : (await client(readOnly).RunMApp(entry, request, args)) as Envelope<T>; }
-        catch (error) {
-          signal?.throwIfAborted();
-          // This explicit engine rejection occurs before the entry executes.
-          if (attempt >= 3 || !String((error as Error)?.message ?? error).startsWith("app busy: another request is still running for this app")) throw error;
-          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
-        }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        envelope = await withNodeCall(`${nodeUrl()}|${LIFEDRIVE_APP_ID}`, priority, signal, async () =>
+          signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal, readOnly ? READ_TIMEOUT : WRITE_TIMEOUT)
+            : (await client(readOnly).RunMApp(entry, request, args)) as Envelope<T>);
+      } catch (error) {
+        signal?.throwIfAborted();
+        // This explicit engine rejection occurs before the entry executes.
+        if (attempt >= 6 || !String((error as Error)?.message ?? error).startsWith("app busy: another request is still running for this app")) throw error;
+        await waitForPublicBusy(attempt, signal);
+        continue;
       }
-    });
+      // A share's bounded read/ticket request can meet the service's capacity
+      // gate while other visitors or covers are active. Wait out that explicit
+      // refusal, keeping the same path, offset and file version. Expiry, access,
+      // changed files, transport errors and other failures are never replayed.
+      if (attempt >= 6 || entry !== "network_share" || envelope?.success !== false ||
+          envelope.error?.code !== "lifedrive.share.busy") break;
+      nodeResponded(scope);
+      // Release the node queue between attempts so a waiting cover cannot hold
+      // the foreground download behind its backoff.
+      await waitForPublicBusy(attempt, signal);
+    }
   }
   catch (error) {
     if (signal?.aborted) throw signal.reason;

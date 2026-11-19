@@ -405,7 +405,11 @@ func openChecked(tree zipTree, e *zipEntry) (zipFile, error) {
 		return nil, err
 	}
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || networkVersion(info) != e.version {
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || networkVersion(info) != e.version {
 		file.Close()
 		return nil, errors.New("file changed")
 	}
@@ -414,7 +418,10 @@ func openChecked(tree zipTree, e *zipEntry) (zipFile, error) {
 
 func stillSame(file zipFile, e *zipEntry) error {
 	info, err := file.Stat()
-	if err != nil || networkVersion(info) != e.version {
+	if err != nil {
+		return err
+	}
+	if networkVersion(info) != e.version {
 		return errors.New("file changed")
 	}
 	return nil

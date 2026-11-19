@@ -252,10 +252,13 @@ func entryNetworkShare(c *ctx) (any, error) {
 	raw, err := rpc.HouseholdNetworkShare(string(packet))
 	value, err := householdResponse(raw, err)
 	if err != nil {
+		if strings.Contains(err.Error(), "household service busy") {
+			return fail(c, "lifedrive.share.busy", "error.share.open_failed", true), nil
+		}
 		return fail(c, "lifedrive.share.unavailable", "error.share.open_failed", true), nil
 	}
 	if code, _ := value["share_error"].(string); code != "" {
-		return fail(c, code, "error.share.open_failed", false), nil
+		return fail(c, code, "error.share.open_failed", code == "lifedrive.share.busy"), nil
 	}
 	return ok(c, value), nil
 }

@@ -26,7 +26,19 @@ fun java.io.InputStream.readBounded(limit: Int): ByteArray {
     return out.toByteArray()
 }
 fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+private const val HEX_DIGITS = "0123456789abcdef"
+
+/** Hash/cache keys are ASCII, independent of locale. String.format per byte
+ * repeatedly initialized Android's ICU formatters on the chat UI thread. */
+fun hex(bytes: ByteArray): String {
+    val chars = CharArray(bytes.size * 2)
+    for (i in bytes.indices) {
+        val value = bytes[i].toInt() and 0xff
+        chars[i * 2] = HEX_DIGITS[value ushr 4]
+        chars[i * 2 + 1] = HEX_DIGITS[value and 0x0f]
+    }
+    return String(chars)
+}
 fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
 fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 fun checked(reply: JSONObject): JSONObject {

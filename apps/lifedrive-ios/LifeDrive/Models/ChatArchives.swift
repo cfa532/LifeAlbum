@@ -112,7 +112,7 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
         let line=String(text[..<newline]).trimmingCharacters(in:.whitespacesAndNewlines)
         guard line.hasSuffix(":"),line.count<=256 else{return displayText}
         let user=String(line.dropLast())
-        let id=SHA256.hash(data:Data(user.utf8)).map{String(format:"%02x",$0)}.joined()
+        let id=ChatArchives.hex(SHA256.hash(data:Data(user.utf8)))
         guard user.hasPrefix("wxid_") || user==sender || id==senderID else{return displayText}
         return String(text[text.index(after:newline)...])
     }
@@ -166,6 +166,27 @@ enum ChatLinks {
 }
 
 enum ChatArchives {
+    /// Keep bulk parsing/crypto off the caller's executor and cancel it when
+    /// the chat closes, rather than leaving detached work running afterwards.
+    static func background<T:Sendable>(priority:TaskPriority = .userInitiated,
+                                       _ operation:@escaping @Sendable () throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let work=Task.detached(priority:priority,operation:operation)
+        return try await withTaskCancellationHandler {
+            let value=try await work.value
+            try Task.checkCancellation()
+            return value
+        } onCancel: { work.cancel() }
+    }
+
+    private static let hexDigits=Array("0123456789abcdef".utf8)
+    static func hex<S:Sequence>(_ bytes:S)->String where S.Element==UInt8 {
+        var result:[UInt8]=[]
+        result.reserveCapacity(bytes.underestimatedCount*2)
+        for byte in bytes {result.append(hexDigits[Int(byte >> 4)]);result.append(hexDigits[Int(byte & 15)])}
+        return String(decoding:result,as:UTF8.self)
+    }
+
     /// Every `/<device>/<App>/<account>/` that has both key.json and index.json.enc.
     static func archives(for app: ChatApp, in objects: [DriveObject]) -> [ChatArchive] {
         var keys: [String: DriveObject] = [:], indexes: [String: DriveObject] = [:]
@@ -204,7 +225,7 @@ enum ChatArchives {
                 // Plain async functions inherit the caller's executor; without
                 // this hop the decrypt of every chat file ran on the main
                 // thread and froze the chat pages while they opened.
-                return try await Task.detached(priority:.userInitiated){try ChatCrypto.open(bytes,name:name,key:key)}.value
+                return try await background {try ChatCrypto.open(bytes,name:name,key:key)}
             }
             catch is CancellationError {throw CancellationError()}
             catch {
@@ -236,7 +257,7 @@ enum ChatArchives {
 
     static func loadSummaries(from data:Data,archive:ChatArchive,key:SymmetricKey,client:DriveClient) async throws->[ChatSummary] {
         struct Reference:Decodable{let avatars_file:String?;let avatars_tag:String?}
-        let reference=try JSONDecoder().decode(Reference.self,from:data)
+        let reference=try await background {try JSONDecoder().decode(Reference.self,from:data)}
         var avatarData:Data?
         if let file=reference.avatars_file {
             guard file=="avatars.json",let object=try await client.backupObject(at:archive.path+"/"+file+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
@@ -244,8 +265,12 @@ enum ChatArchives {
         }
         let images=avatarData
         let cutoffs=try await ChatDeletions.read(archive.path,client:client)
-        let rows=try await Task.detached(priority:.userInitiated){try summaries(from:data,archive:archive,avatarData:images)}.value
-        return rows.filter {row in let cutoff=cutoffs[row.id] ?? 0;return cutoff==0 || (row.lastTime?.timeIntervalSince1970 ?? 0)>Double(cutoff)}
+        return try await background {
+            try summaries(from:data,archive:archive,avatarData:images).filter {row in
+                let cutoff=cutoffs[row.id] ?? 0
+                return cutoff==0 || (row.lastTime?.timeIntervalSince1970 ?? 0)>Double(cutoff)
+            }
+        }
     }
 
     static func summaries(from data: Data, archive: ChatArchive,avatarData:Data?=nil) throws -> [ChatSummary] {
@@ -273,12 +298,54 @@ enum ChatArchives {
     static func messages(from data: Data, startingAt base: Int) throws -> [ChatMessage] {
         let dates = DateParser()
         return try JSONDecoder().decode(MonthFile.self, from: data).messages.enumerated().map { offset, row in
-            if row.type==49,let attachment=row.attachment,attachment.kind=="file",let title=row.text,
-               !(title as NSString).pathExtension.isEmpty,attachment.original_name==nil {
-                attachment.name=(title.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent
+            try Task.checkCancellation()
+            return message(row,id:base+offset,dates:dates)
+        }
+    }
+
+    static func messageBase(_ month:String)->Int {(Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000}
+
+    /// Skip older rows without decoding their fields or attachments. IDs retain
+    /// their original month ordinal when the full month arrives in background.
+    static func latestMessages(from data:Data,startingAt base:Int,limit:Int=30) throws->[ChatMessage] {
+        let decoder=JSONDecoder()
+        decoder.userInfo[windowLimitKey]=max(1,limit)
+        let window=try decoder.decode(MonthWindow.self,from:data)
+        let dates=DateParser()
+        return try window.rows.enumerated().map{offset,row in
+            try Task.checkCancellation()
+            return message(row,id:base+window.start+offset,dates:dates)
+        }
+    }
+
+    private static func message(_ row:MonthFile.Row,id:Int,dates:DateParser)->ChatMessage {
+        if row.type==49,let attachment=row.attachment,attachment.kind=="file",let title=row.text,
+           !(title as NSString).pathExtension.isEmpty,attachment.original_name==nil {
+            attachment.name=(title.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent
+        }
+        return ChatMessage(id:id,time:dates.date(row.time),fromMe:row.from_me ?? false,sender:row.sender ?? "",
+                           type:row.type ?? 1,subType:row.sub_type ?? 0,text:row.text ?? "",senderID:row.sender_id ?? "",attachment:row.attachment)
+    }
+
+    private static let windowLimitKey=CodingUserInfoKey(rawValue:"chat-opening-limit")!
+    private struct MonthWindow:Decodable {
+        let start:Int
+        let rows:[MonthFile.Row]
+        private enum CodingKeys:String,CodingKey {case messages}
+        init(from decoder:Decoder) throws {
+            let container=try decoder.container(keyedBy:CodingKeys.self)
+            var messages=try container.nestedUnkeyedContainer(forKey:.messages)
+            guard let count=messages.count else {
+                throw DecodingError.dataCorrupted(.init(codingPath:decoder.codingPath,debugDescription:"Missing message count"))
             }
-            return ChatMessage(id: base + offset, time: dates.date(row.time), fromMe: row.from_me ?? false, sender: row.sender ?? "",
-                        type: row.type ?? 1, subType: row.sub_type ?? 0, text: row.text ?? "", senderID: row.sender_id ?? "", attachment: row.attachment)
+            start=max(0,count-(decoder.userInfo[windowLimitKey] as? Int ?? 30))
+            while messages.currentIndex<start {
+                try Task.checkCancellation()
+                _=try messages.superDecoder()
+            }
+            var rows:[MonthFile.Row]=[]
+            while !messages.isAtEnd {try Task.checkCancellation();rows.append(try messages.decode(MonthFile.Row.self))}
+            self.rows=rows
         }
     }
 
@@ -481,7 +548,7 @@ actor ChatAttachmentFiles {
         let cache = DownloadedContentCache.shared
         let cacheKey = cacheKey(item, archive: archive)
         let generation = await cache.generation
-        let fingerprint = key.withUnsafeBytes { SHA256.hash(data: Data($0)).map { String(format: "%02x", $0) }.joined() }
+        let fingerprint = key.withUnsafeBytes { ChatArchives.hex(SHA256.hash(data: Data($0))) }
         let token = cacheKey.scope + ":\(generation):" + archive.path + ":" + fingerprint + ":" + item.id + ":" + item.sha256
         if let task = restoring[token] {let file=try await task.value;progress?(item.size,item.size);return try namedFile(file,item:item)}
         if let file = await cache.verifiedFile(cacheKey, checksum: item.sha256) {progress?(item.size,item.size);return try namedFile(file,item:item)}
@@ -511,7 +578,7 @@ actor ChatAttachmentFiles {
                     progress?(offset,item.size)
                 }
                 if item.size == 0 { await cache.write(Data(), key: cacheKey, offset: 0, generation: generation) }
-                guard offset == item.size, hash.finalize().map({ String(format: "%02x", $0) }).joined() == item.sha256 else {
+                guard offset == item.size, ChatArchives.hex(hash.finalize()) == item.sha256 else {
                     throw HouseholdError(L("This attachment could not be verified. Download it again."))
                 }
                 let verified=try await cache.markVerified(cacheKey, checksum: item.sha256, generation: generation)

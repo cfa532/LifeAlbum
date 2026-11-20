@@ -68,6 +68,7 @@ import java.io.File
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +97,7 @@ import java.time.format.FormatStyle
     val initialAccounts=remember(account){initial?.unlocked(store).orEmpty()}
     var cachedList by remember(account){mutableStateOf(initial)}
     var restored by remember(account){mutableStateOf(initial!=null)}
-    val cachedArchives = ChatArchives.archives(app, model.backups)
+    val cachedArchives = remember(app,model.backups){ChatArchives.archives(app, model.backups)}
     var discoveredArchives by remember(account) { mutableStateOf<List<ChatArchive>?>(initial?.archives) }
     var discovering by remember(account) { mutableStateOf(true) }
     var discoveryFailure by remember(account) { mutableStateOf<String?>(null) }
@@ -178,8 +179,15 @@ import java.time.format.FormatStyle
     }
     BackHandler { if (searching) { query = ""; searching = false } else back() }
     val term = query.trim()
-    val shown = chats.filter{row->model.identity?.let{ChatDeletions.allows(it,model.context,row.archive.path,row.id,row.lastTime)}?:false}.sortedByDescending { it.lastTime }.filter {
-        term.isEmpty() || it.name.contains(term, ignoreCase = true) || it.lastPreview.contains(term, ignoreCase = true)
+    val identity=model.identity
+    val cutoffs=archives.associate{it.path to (identity?.let{id->ChatDeletions.cached(id,model.context,it.path)}?:emptyMap())}
+    val shown = remember(chats,term,cutoffs,identity){
+        if(identity==null)emptyList() else chats.filter{row->
+            val cutoff=cutoffs[row.archive.path]?.get(row.id)?:0L
+            cutoff==0L || (row.lastTime?.toEpochSecond()?:0)>cutoff
+        }.sortedByDescending { it.lastTime }.filter {
+            term.isEmpty() || it.name.contains(term, ignoreCase = true) || it.lastPreview.contains(term, ignoreCase = true)
+        }
     }
     Column {
         PageBar(app.label, back,actions={IconButton(onClick={searching=true}){Icon(Icons.Outlined.Search,L("Search chats"))}})
@@ -284,7 +292,9 @@ import java.time.format.FormatStyle
         dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
-/** One conversation, opened at its newest month; earlier months load on demand. */
+private data class OpenedChatMonth(val month:String,val version:String,val data:ByteArray)
+
+/** Show one screen first; restore/decode the rest without blocking that screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ChatScreen(model: AppModel, chat: ChatSummary, key: ByteArray, back: () -> Unit) {
     BackHandler(onBack = back)
@@ -292,18 +302,25 @@ import java.time.format.FormatStyle
     val pageName="messages:${chat.archive.path}:${chat.id}:${hex(sha(key))}"
     val cacheEpoch=ChatPageCache.epoch
     val pageID="$pageScope:$pageName:$cacheEpoch"
+    val openingName="$pageName:opening-v1"
     val initial=remember(pageID){ChatPageCache.peek<CachedChatMessages>(pageScope,pageName)}
-    var restored by remember(pageID){mutableStateOf(initial!=null)}
-    var messages by remember(pageID){mutableStateOf(initial?.messages.orEmpty().filter{model.identity?.let{id->ChatDeletions.allows(id,model.context,chat.archive.path,chat.id,it.time)}?:false})}
-    var loadedMonthNames by remember(pageID){mutableStateOf(initial?.months.orEmpty())}
-    val messageReads=remember { Mutex() }
-    var refreshing by remember { mutableStateOf(false) }
+    val opening=remember(pageID){ChatPageCache.peek<CachedChatMessages>(pageScope,openingName)?:initial?.openingWindow()}
+    val cachedCutoff=remember(pageID){model.identity?.let{ChatDeletions.cached(it,model.context,chat.archive.path)[chat.id]}?:0L}
+    fun visible(rows:List<ChatMessage>,cutoff:Long)=if(cutoff==0L)rows else rows.filter{(it.time?.toEpochSecond()?:0)>cutoff}
+    var initialized by remember(pageID){mutableStateOf(false)}
+    var historyComplete by remember(pageID){mutableStateOf(false)}
+    var messages by remember(pageID){mutableStateOf(visible(opening?.messages.orEmpty(),cachedCutoff))}
+    var loadedMonthNames by remember(pageID){mutableStateOf(opening?.months.orEmpty())}
+    var monthVersions by remember(pageID){mutableStateOf(opening?.monthVersions.orEmpty())}
+    val monthPages=remember(pageID){mutableMapOf<String,List<ChatMessage>>()}
+    var appliedCutoff by remember(pageID){mutableLongStateOf(cachedCutoff)}
+    val messageReads=remember(pageID) { Mutex() }
     var loadingHistoryByPull by remember(pageID){mutableStateOf(false)}
     var loadingNewerByPull by remember(pageID){mutableStateOf(false)}
     var refreshCompletion by remember(pageID){mutableStateOf<CompletableDeferred<Unit>?>(null)}
-    var loading by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val list = rememberLazyListState(initial?.position?:0,initial?.offset?:0)
+    var loading by remember(pageID) { mutableStateOf(true) }
+    var failure by remember(pageID) { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState((opening?.position?:0).coerceAtMost(messages.size),opening?.offset?:0)
     var avatarSource by remember(chat.id, chat.archive.path) { mutableStateOf(chat) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -312,9 +329,14 @@ import java.time.format.FormatStyle
     var menu by remember { mutableStateOf(false) }
     var attachments by remember{mutableStateOf(false)}
     var searching by remember{mutableStateOf(false)}
-    var positionedInitial by remember(pageID){mutableStateOf(initial?.messages?.isNotEmpty()==true)}
-    fun rememberMessages(){
-        ChatPageCache.save(model.context,pageScope,pageName,CachedChatMessages(messages,loadedMonthNames,list.firstVisibleItemIndex,list.firstVisibleItemScrollOffset),ChatPageCache.messages,cacheEpoch)
+    var positionedInitial by remember(pageID){mutableStateOf(opening?.messages?.isNotEmpty()==true)}
+    fun currentPage()=pageScope=="${model.identity?.scope}:${model.contentGeneration}" && cacheEpoch==ChatPageCache.epoch
+    fun rememberMessages(position:Int=list.firstVisibleItemIndex,offset:Int=list.firstVisibleItemScrollOffset){
+        if(!currentPage())return
+        val snapshot=CachedChatMessages(messages,loadedMonthNames,position,offset,monthVersions)
+        ChatPageCache.save(model.context,pageScope,openingName,snapshot.openingWindow(),ChatPageCache.messages,cacheEpoch)
+        // Never overwrite complete history with the small opening snapshot.
+        if(historyComplete)ChatPageCache.save(model.context,pageScope,pageName,snapshot,ChatPageCache.messages,cacheEpoch)
     }
     suspend fun scrollToBottom() {
         if (messages.isEmpty()) return
@@ -324,93 +346,199 @@ import java.time.format.FormatStyle
         val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
         if (remaining > 0) list.scrollBy(remaining.toFloat())
     }
-    LaunchedEffect(pageID){
-        if(!restored){
-            val saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
-            if(saved!=null){
-                positionedInitial=saved.messages.isNotEmpty();messages=saved.messages.filter{model.identity?.let{id->ChatDeletions.allows(id,model.context,chat.archive.path,chat.id,it.time)}?:false};loadedMonthNames=saved.months
-                list.scrollToItem(saved.position,saved.offset)
+    suspend fun publishRows(rows:List<ChatMessage>,position:Int?=null,offset:Int=0):Pair<Int,Int>{
+        val anchor=messages.getOrNull(list.firstVisibleItemIndex-1)
+        val anchorOffset=list.firstVisibleItemScrollOffset
+        val atBottom=positionedInitial && list.layoutInfo.visibleItemsInfo.isNotEmpty() && !list.canScrollForward
+        val anchorIndex=if(position!=null || anchor==null)-1 else withContext(Dispatchers.Default){
+            rows.indexOfFirst{it.id==anchor.id}.takeIf{it>=0}?:rows.indexOfFirst{
+                it.time==anchor.time && it.fromMe==anchor.fromMe && it.sender==anchor.sender && it.type==anchor.type && it.text==anchor.text && it.attachment?.id==anchor.attachment?.id
             }
-            currentCoroutineContext().ensureActive();restored=true
         }
+        currentCoroutineContext().ensureActive()
+        if(!currentPage())throw CancellationException()
+        val target=when{
+            position!=null->position.coerceIn(0,rows.size) to offset
+            !positionedInitial || atBottom->rows.size to 0
+            anchorIndex>=0->anchorIndex+1 to anchorOffset
+            else->0 to anchorOffset
+        }
+        messages=rows
+        list.requestScrollToItem(target.first,target.second)
+        positionedInitial=rows.isNotEmpty()
+        return target
     }
-    DisposableEffect(pageID){onDispose{if(restored)rememberMessages()}}
+    DisposableEffect(pageID){onDispose{rememberMessages()}}
     fun earlierMonth():String? {
+        if(!historyComplete)return null
         val oldest=loadedMonthNames.minOrNull()
         return avatarSource.months.firstOrNull{it !in loadedMonthNames && (oldest==null || it<oldest)}
     }
-    suspend fun refreshIndex() {
+    suspend fun refreshIndex():Long {
         val client=model.client("backups")
-        ChatDeletions.read(client,model.context,chat.archive.path)
-        messages=messages.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)}
+        val cutoff=ChatDeletions.read(client,model.context,chat.archive.path)[chat.id]?:0L
+        if(cutoff!=appliedCutoff){
+            val previous=messages
+            val position=publishRows(withContext(Dispatchers.Default){visible(previous,cutoff)})
+            appliedCutoff=cutoff
+            rememberMessages(position.first,position.second)
+        }
         val index=client.backupObject(chat.archive.path+"/index.json.enc")?:error(L("This file is not in the backup yet."))
-        if(index.cid.isNotEmpty() && index.cid==avatarSource.archive.index.cid)return
+        if(index.cid.isNotEmpty() && index.cid==avatarSource.archive.index.cid)return cutoff
         val archive=chat.archive.copy(index=index)
         val data=ChatArchives.open(client,index,"index.json",key)
         val updated=ChatArchives.loadSummaries(data,archive,key,client).firstOrNull{it.id==chat.id}
         currentCoroutineContext().ensureActive()
+        if(!currentPage())throw CancellationException()
         if(updated!=null)avatarSource=updated
+        return ChatDeletions.cached(client.identity,model.context,chat.archive.path)[chat.id]?:cutoff
     }
     suspend fun loadMonth() = messageReads.withLock {
-        val identity=model.identity?.scope
-        val generation=model.contentGeneration
+        if(!initialized || !historyComplete)return@withLock
         loading=true;failure=null
         try {
-            refreshIndex()
+            val cutoff=refreshIndex()
             val month=earlierMonth()?:return@withLock
             val name=ChatArchives.monthName(avatarSource,month)
             val client=model.client("backups")
             val item=client.backupObject(chat.archive.path+"/"+name+".enc")
                 ?:error(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
             val data=ChatArchives.open(client,item,name,key)
-            val earlier=withContext(Dispatchers.Default){ChatArchives.messages(data)}
+            val earlier=withContext(Dispatchers.Default){ChatArchives.messages(data,month)}
             currentCoroutineContext().ensureActive()
-            if(model.identity?.scope!=identity || model.contentGeneration!=generation)return@withLock
-            val visibleIndex=list.firstVisibleItemIndex
-            val visibleOffset=list.firstVisibleItemScrollOffset
-            val keepingPosition=messages.isNotEmpty()
-            messages=earlier.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)}+messages
+            if(!currentPage())return@withLock
+            val previous=messages
+            val position=publishRows(withContext(Dispatchers.Default){visible(earlier+previous,cutoff)})
+            monthPages[month]=earlier;monthVersions=monthVersions+(month to item.cid);appliedCutoff=cutoff
             loadedMonthNames=loadedMonthNames+month
-            if(keepingPosition)list.scrollToItem(visibleIndex+earlier.size,visibleOffset)
-            rememberMessages()
+            rememberMessages(position.first,position.second)
         }catch(e:CancellationException){throw e}
         catch(e:Exception){failure=e.message?:e.toString()}
         finally{loading=false}
     }
     suspend fun refreshChat() {
+        if(!initialized)return
         refreshCompletion?.let{it.await();return}
         val completion=CompletableDeferred<Unit>();refreshCompletion=completion
-        refreshing=true
         try {
             // A pull waits for an earlier-month read rather than being dropped.
             messageReads.withLock {
-                val identity=model.identity?.scope
-                val generation=model.contentGeneration
                 loading=true
                 try {
-                    refreshIndex()
+                    val cutoff=refreshIndex()
                     val oldest=loadedMonthNames.minOrNull()?:avatarSource.months.firstOrNull().orEmpty()
                     val months=avatarSource.months.filter{it>=oldest}
                     val client=model.client("backups")
-                    var refreshed=emptyList<ChatMessage>()
+                    val pages=mutableMapOf<String,List<ChatMessage>>()
+                    val versions=mutableMapOf<String,String>()
+                    var changed=!historyComplete || months!=loadedMonthNames || cutoff!=appliedCutoff
                     for(month in months){
                         val name=ChatArchives.monthName(avatarSource,month)
                         val item=client.backupObject(chat.archive.path+"/"+name+".enc")?:error(L("This file is not in the backup yet."))
-                        val data=ChatArchives.open(client,item,name,key)
-                        refreshed=withContext(Dispatchers.Default){ChatArchives.messages(data)}+refreshed
+                        val cached=monthPages[month]?.takeIf{item.cid.isNotEmpty() && monthVersions[month]==item.cid}
+                        pages[month]=if(cached!=null)cached else{
+                            changed=true
+                            val data=ChatArchives.open(client,item,name,key)
+                            withContext(Dispatchers.Default){ChatArchives.messages(data,month)}
+                        }
+                        versions[month]=item.cid
                     }
                     currentCoroutineContext().ensureActive()
-                    if(model.identity?.scope!=identity || model.contentGeneration!=generation)return@withLock
-                    messages=refreshed.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)};loadedMonthNames=months;failure=null;rememberMessages()
+                    if(!currentPage())return@withLock
+                    if(changed){
+                        val refreshed=withContext(Dispatchers.Default){visible(months.asReversed().flatMap{pages.getValue(it)},cutoff)}
+                        val position=publishRows(refreshed)
+                        monthPages.clear();monthPages.putAll(pages);monthVersions=versions;loadedMonthNames=months;appliedCutoff=cutoff;historyComplete=true
+                        rememberMessages(position.first,position.second)
+                    }
+                    failure=null
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){failure=e.message?:e.toString()}
                 finally{loading=false}
             }
-        }finally{refreshing=false;completion.complete(Unit);if(refreshCompletion===completion)refreshCompletion=null}
+        }finally{completion.complete(Unit);if(refreshCompletion===completion)refreshCompletion=null}
+    }
+    suspend fun openNewestMonth():OpenedChatMonth?{
+        val month=avatarSource.months.firstOrNull()?:return null
+        val client=model.client("backups")
+        val name=ChatArchives.monthName(avatarSource,month)
+        val item=client.backupObject(chat.archive.path+"/"+name+".enc")?:error(L("This file is not in the backup yet."))
+        val data=ChatArchives.open(client,item,name,key)
+        currentCoroutineContext().ensureActive()
+        if(!currentPage())throw CancellationException()
+        return OpenedChatMonth(month,item.cid,data)
+    }
+    LaunchedEffect(pageID){
+        loading=true
+        try{
+            var position=list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+            var preview=opening
+            var newest:OpenedChatMonth?=null
+            var saved=initial
+            if(preview==null){
+                preview=ChatPageCache.load(model.context,pageScope,openingName,ChatPageCache.messages)
+                if(preview!=null){
+                    loadedMonthNames=preview.months;monthVersions=preview.monthVersions
+                    publishRows(visible(preview.messages,cachedCutoff),preview.position,preview.offset)
+                    // Give the opening screen a frame before restoring large history.
+                    withFrameNanos{}
+                    withFrameNanos{}
+                }
+            }
+            if(preview==null && initial==null){
+                try{
+                    // Old installations have no opening snapshot yet. Do not
+                    // make their first open wait for a large legacy page cache.
+                    newest=openNewestMonth()
+                    val opened=newest
+                    if(opened!=null){
+                        val latest=withContext(Dispatchers.Default){visible(ChatArchives.latestMessages(opened.data,opened.month,30),cachedCutoff)}
+                        position=publishRows(latest)
+                        loadedMonthNames=listOf(opened.month);monthVersions=mapOf(opened.month to opened.version)
+                        preview=CachedChatMessages(latest,loadedMonthNames,position.first,position.second,monthVersions)
+                        rememberMessages(position.first,position.second)
+                        withFrameNanos{}
+                        withFrameNanos{}
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){
+                    // An existing complete cache still works when the node is
+                    // offline and this installation has no small snapshot yet.
+                    saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)?:throw e
+                }
+            }
+            if(saved==null)saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
+            val complete=saved
+            // An interrupted write can leave an opening snapshot newer than the
+            // full cache. Do not replace it with older history.
+            val newestMatches=newest?.let{it.version.isNotEmpty() && complete?.monthVersions?.get(it.month)==it.version}?:false
+            if(complete!=null && (preview==null || newestMatches || (preview.months==complete.months && preview.monthVersions==complete.monthVersions))){
+                val restoredRows=withContext(Dispatchers.Default){visible(complete.messages,cachedCutoff)}
+                val pages=withContext(Dispatchers.Default){complete.messages.filter{it.id.substringBefore(':') in complete.months}.groupBy{it.id.substringBefore(':')}}
+                loadedMonthNames=complete.months;monthVersions=complete.monthVersions;monthPages.putAll(pages)
+                position=publishRows(restoredRows,if(messages.isEmpty())complete.position else null,complete.offset)
+                historyComplete=true
+            }else{
+                val opened=newest?:openNewestMonth()
+                if(opened!=null){
+                    // Use the summary already shown in the chat list. Deletion,
+                    // index and avatar revalidation can follow the first screen.
+                    val all=withContext(Dispatchers.Default){ChatArchives.messages(opened.data,opened.month)}
+                    val rows=withContext(Dispatchers.Default){visible(all,cachedCutoff)}
+                    position=publishRows(rows)
+                    loadedMonthNames=listOf(opened.month);monthVersions=mapOf(opened.month to opened.version)
+                    monthPages[opened.month]=all
+                }else{loadedMonthNames=emptyList();monthVersions=emptyMap()}
+                historyComplete=true
+            }
+            rememberMessages(position.first,position.second)
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){failure=e.message?:e.toString()}
+        finally{loading=false;initialized=true}
     }
     /** Load the months between the oldest one shown and the result's, then scroll to it. */
     suspend fun show(hit: ChatSearchHit) {
-        if (loadedMonthNames.isEmpty() || (hit.month !in loadedMonthNames && hit.month > (loadedMonthNames.minOrNull() ?: ""))) refreshChat()
+        if (!historyComplete || loadedMonthNames.isEmpty() || (hit.month !in loadedMonthNames && hit.month > (loadedMonthNames.minOrNull() ?: ""))) refreshChat()
         while (true) {
             val oldest = loadedMonthNames.minOrNull() ?: break
             if (hit.month >= oldest || earlierMonth() == null) break
@@ -446,25 +574,18 @@ import java.time.format.FormatStyle
             return Velocity.Zero
         }
     }}
-    LaunchedEffect(pageID,restored) {
-        if(!restored)return@LaunchedEffect
-        while(true){
-            kotlinx.coroutines.delay(30_000)
-            if(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))refreshChat()
+    LaunchedEffect(pageID,initialized) {
+        if(!initialized)return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){
+            while(true){
+                refreshChat()
+                kotlinx.coroutines.delay(30_000)
+            }
         }
     }
-    LaunchedEffect(pageID,restored) {
-        if(restored)refreshChat()
-    }
-    LaunchedEffect(messages.size){
-        if(!positionedInitial && messages.isNotEmpty()){
-            scrollToBottom();positionedInitial=true
-        }
-    }
-    DisposableEffect(lifecycleOwner,pageID,restored) {
+    DisposableEffect(lifecycleOwner,pageID) {
         val observer = LifecycleEventObserver { _, event ->
-            if (restored && event == Lifecycle.Event.ON_RESUME) scope.launch { refreshChat() }
-            if (restored && event == Lifecycle.Event.ON_PAUSE) rememberMessages()
+            if (event == Lifecycle.Event.ON_PAUSE) rememberMessages()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -476,7 +597,7 @@ import java.time.format.FormatStyle
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, L("More actions for {0}", chat.name)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text={Text(L("Search"))},onClick={menu=false;searching=true})
+                    DropdownMenuItem(text={Text(L("Search"))},enabled=initialized,onClick={menu=false;searching=true})
                     DropdownMenuItem(text={Text(L("Refresh"))},enabled=!loading,onClick={menu=false;scope.launch{refreshChat()}})
                     DropdownMenuItem(text={Text(L("Attachments"))},onClick={menu=false;attachments=true},
                         leadingIcon={Icon(Icons.Outlined.AttachFile,null)})
@@ -492,14 +613,14 @@ import java.time.format.FormatStyle
         },modifier=Modifier.weight(1f).fillMaxWidth().nestedScroll(bottomPull)){
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                item {
+                item(key="history") {
                     if (loading && !loadingNewerByPull && !loadingHistoryByPull) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     } else if ((earlierMonth()!=null)) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton(onClick = { scope.launch { loadMonth() } }, enabled = !loading) { Text(L("Load earlier messages")) }
                     }
                 }
-                itemsIndexed(messages) { index, message ->
+                itemsIndexed(messages,key={index,message->message.id.ifEmpty{"legacy:$index"}}) { index, message ->
                     if (message.time != null && ChatDates.needsTimestamp(message.time, messages.getOrNull(index - 1)?.time)) {
                         Text(ChatDates.separator(message.time), Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -560,11 +681,15 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
                 val name = ChatArchives.monthName(chat, month)
                 val item = client.backupObject(chat.archive.path + "/" + name + ".enc") ?: error(L("This file is not in the backup yet."))
                 val data = ChatArchives.open(client, item, name, key)
-                val rows = withContext(Dispatchers.Default) { ChatArchives.messages(data) }
+                val cutoff=ChatDeletions.cached(client.identity,model.context,chat.archive.path)[chat.id]?:0L
+                val previous=searched
+                val updated=withContext(Dispatchers.Default){
+                    previous+ChatArchives.messages(data,month).asReversed()
+                        .filter{cutoff==0L || (it.time?.toEpochSecond()?:0)>cutoff}
+                        .map{ChatSearchHit(it,month)}
+                }
                 currentCoroutineContext().ensureActive()
-                searched = searched + rows.asReversed()
-                    .filter { ChatDeletions.allows(client.identity, model.context, chat.archive.path, chat.id, it.time) }
-                    .map { ChatSearchHit(it, month) }
+                searched = updated
                 checked++
             }
         } catch (e: CancellationException) { throw e }
@@ -639,7 +764,8 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
 }
 
 @Composable private fun ChatAvatar(data: ByteArray?, name: String, fromMe: Boolean) {
-    val image by produceState<Bitmap?>(data?.let(ChatAvatarImages::cached), data) {
+    val cached=remember(data){data?.let(ChatAvatarImages::cached)}
+    val image by produceState<Bitmap?>(cached, data) {
         value = withContext(Dispatchers.Default) { data?.let(ChatAvatarImages::image) }
     }
     Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),

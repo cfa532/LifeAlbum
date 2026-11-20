@@ -28,7 +28,16 @@ data class CachedChatList(val archives:List<ChatArchive>,val accounts:List<Cache
     fun unlocked(store:ChatKeyStore)=accounts.filter{it.key(store)!=null}
     fun lockedAccounts(store:ChatKeyStore)=locked+accounts.filter{it.key(store)==null}.map{CachedLockedChat(it.archive,it.keyFile)}
 }
-data class CachedChatMessages(val messages:List<ChatMessage>,val months:List<String>,val position:Int,val offset:Int)
+data class CachedChatMessages(val messages:List<ChatMessage>,val months:List<String>,val position:Int,val offset:Int,
+                              val monthVersions:Map<String,String> = emptyMap()) {
+    /** A separate, small encrypted snapshot can open without decoding history. */
+    fun openingWindow(limit:Int = 30):CachedChatMessages {
+        if(messages.size<=limit)return this
+        val row=(position-1).coerceIn(0,messages.lastIndex)
+        val start=(row-limit/3).coerceIn(0,messages.size-limit)
+        return copy(messages=messages.subList(start,start+limit).toList(),position=(position-start).coerceIn(0,limit))
+    }
+}
 data class ChatGalleryItem(val attachment: ChatAttachment, val archive: ChatArchive) {
     val id get() = archive.path + "/" + attachment.id
 
@@ -191,12 +200,14 @@ object ChatPageCache {
             value.preview?.let { objectValue.put("preview", attachment(it)) }
             value.thumbnail?.let { objectValue.put("thumbnail", attachment(it)) }
         }
-    val messages=object:ChatPageCodec<CachedChatMessages> {
+    val messages:ChatPageCodec<CachedChatMessages> = object:ChatPageCodec<CachedChatMessages> {
         override fun encode(value:CachedChatMessages)=JSONObject().put("months",JSONArray(value.months)).put("position",value.position).put("offset",value.offset)
+            .put("month_versions",JSONObject(value.monthVersions))
             .put("messages",JSONArray(value.messages.map{row->JSONObject().put("time",row.time?.toString()).put("from_me",row.fromMe).put("sender",row.sender)
-                .put("type",row.type).put("text",row.text).put("sender_id",row.senderId).also{objectValue->row.attachment?.let{objectValue.put("attachment",attachment(it))}}}))
+                .put("type",row.type).put("text",row.text).put("sender_id",row.senderId).put("cache_id",row.id).also{objectValue->row.attachment?.let{objectValue.put("attachment",attachment(it))}}}))
         override fun decode(value:JSONObject)=CachedChatMessages(ChatArchives.messages(value.toString().toByteArray()),
-            value.getJSONArray("months").let{array->(0 until array.length()).map{array.getString(it)}},value.optInt("position"),value.optInt("offset"))
+            value.getJSONArray("months").let{array->(0 until array.length()).map{array.getString(it)}},value.optInt("position"),value.optInt("offset"),
+            value.optJSONObject("month_versions")?.let{versions->versions.keys().asSequence().associateWith{versions.getString(it)}}.orEmpty())
     }
     val gallery=object:ChatPageCodec<CachedChatGallery> {
         override fun encode(value:CachedChatGallery)=JSONObject().put("accounts",JSONArray(value.accounts.map{JSONObject().put("archive",archive(it.archive)).put("attachments",JSONArray(it.attachments.map{attachment(it)}))}))

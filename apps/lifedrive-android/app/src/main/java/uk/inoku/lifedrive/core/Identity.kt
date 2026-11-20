@@ -35,6 +35,7 @@ fun defaultPairingDeviceName(): String = Build.MODEL.orEmpty()
     ?: L("Android phone")
 
 data class Credential(val json: JSONObject) {
+    @Volatile private var cachedScope: Pair<String, String>? = null
     val node get() = json.getString("node_id")
     val endpoint get() = json.getString("endpoint").trimEnd('/')
     val transport get() = json.optString("transport")
@@ -46,7 +47,16 @@ data class Credential(val json: JSONObject) {
     val label get() = json.optString("label", L("My Android"))
     val admin get() = json.optBoolean("administrator")
     val manager get() = admin || json.optBoolean("manage_devices")
-    val scope get() = hex(sha("$APP_ID:$node:$user:${json.optString("drive_mid")}:$device".toByteArray()))
+    val scope: String get() {
+        // Pairing fills in user/device/drive IDs after constructing Credential.
+        // Cache by those inputs, so a completed identity never reuses its
+        // provisional scope and normal UI reads do not hash it repeatedly.
+        val input = "$APP_ID:$node:$user:${json.optString("drive_mid")}:$device"
+        cachedScope?.let { if (it.first == input) return it.second }
+        val value = hex(sha(input.toByteArray()))
+        cachedScope = input to value
+        return value
+    }
 }
 
 /** Only ciphertext enters preferences. Android Keystore's AES key cannot be exported. */

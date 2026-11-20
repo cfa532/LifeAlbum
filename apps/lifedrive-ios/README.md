@@ -43,6 +43,32 @@ To verify playback on an iPhone, open a large sample from a Leither node,
 scrub into a section that hasn't played yet, then reopen and replay a cached
 section. Play the entire sample before checking offline replay.
 
+## Chat opening and refresh
+
+Chats first show a separately encrypted opening snapshot of up to 30 messages
+around the saved reading position. The remaining cached history restores in the
+background. Without that snapshot, the reader resolves the newest month using
+the existing chat summary, decodes only its last 30 messages for the first screen,
+then decodes the rest at utility priority. Metadata and avatar revalidation follow
+the opening screen; earlier months still load on demand.
+
+Refresh compares each month's content ID and reuses unchanged parsed messages.
+Bulk filtering, array comparisons, and row-height invalidation run off the main
+thread. The UIKit table uses a small revision key to decide whether to reload and
+preserves the visible message while background history arrives. Message IDs stay
+the same between the opening slice, full month, and search results.
+
+Opening snapshots never replace complete history. Cache decoding and encryption
+run outside the cache-file actor so a large history operation cannot hold up a
+small opening read. Account/key/cache-reset fences and write revisions discard
+cancelled or outdated results; older full-history caches remain readable.
+
+A first uncached open still downloads and authenticates the entire encrypted
+month. Smaller downloads require separately encrypted pages from the backup
+writer. This source change does not modify the already submitted App Store build.
+The signed Debug device build and static diff checks passed on November 20, 2026;
+no tests were run.
+
 ## Pairing defaults
 
 Setup, including after forgetting a device, prefills the user name with English

@@ -315,8 +315,10 @@ struct ChatView:View {
         let scope=ChatPageCache.scope(model.identity,generation:model.contentGeneration)
         let name="messages:"+chat.archive.path+":"+chat.id+":"+ChatPageCache.keyTag(key)
         let cache=ChatPageCache.shared
+        let initial=cache.peek(CachedChatMessages.self,scope:scope,name:name)
+        let opening=cache.peek(CachedChatMessages.self,scope:scope,name:name+":opening-v1") ?? initial?.openingWindow()
         ChatMessagePage(chat:chat,key:key,cacheScope:scope,cacheName:name,cacheEpoch:cache.epoch,
-                        initial:cache.peek(CachedChatMessages.self,scope:scope,name:name))
+                        initial:initial,opening:opening)
             .id(scope+":"+name+":\(cache.epoch)")
     }
 }
@@ -327,6 +329,12 @@ private struct ChatMessagePage: View {
     @EnvironmentObject private var model: AppModel
     @State private var messages: [ChatMessage] = []
     @State private var loadedMonthNames:[String] = []
+    @State private var monthVersions:[String:String] = [:]
+    @State private var monthPages:[String:[ChatMessage]] = [:]
+    @State private var historyComplete=false
+    @State private var appliedCutoff:Int64
+    @State private var messageRevision:UInt64=0
+    @State private var invalidatedHeightIDs:Set<Int>=[]
     @State private var loading = false
     @State private var refreshTask:Task<Void,Never>?
     @State private var earlierTask:Task<Void,Never>?
@@ -337,6 +345,8 @@ private struct ChatMessagePage: View {
     let cacheScope:String
     let cacheName:String
     let cacheEpoch:UInt64
+    let initial:CachedChatMessages?
+    let opening:CachedChatMessages?
     @State private var restored:Bool
     @State private var readingPosition = ChatReadingPosition()
     @State private var pullingNewer=false
@@ -346,22 +356,60 @@ private struct ChatMessagePage: View {
     @State private var searching = false
     @State private var jump: ChatJump?
 
-    init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?) {
+    init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?,opening:CachedChatMessages?) {
         self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
+        self.initial=initial;self.opening=opening
         let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
-        _messages = State(initialValue: Self.visibleMessages(initial?.messages ?? [], after: cutoff))
-        _loadedMonthNames=State(initialValue:initial?.months ?? [])
-        _readingPosition = State(initialValue: ChatReadingPosition(id: initial?.position))
-        _restored=State(initialValue:initial != nil)
+        _messages = State(initialValue: Self.visibleMessages(opening?.messages ?? [], after: cutoff))
+        _loadedMonthNames=State(initialValue:opening?.months ?? [])
+        _monthVersions=State(initialValue:opening?.monthVersions ?? [:])
+        _readingPosition = State(initialValue: ChatReadingPosition(id: opening?.position))
+        _appliedCutoff=State(initialValue:cutoff)
+        _restored=State(initialValue:false)
     }
     private func remember() {
-        ChatPageCache.shared.save(CachedChatMessages(messages:messages,months:loadedMonthNames,position:readingPosition.id),
-                                  scope:cacheScope,name:cacheName,epoch:cacheEpoch)
+        guard isCurrentPage,historyComplete || !messages.isEmpty else{return}
+        let snapshot=CachedChatMessages(messages:messages,months:loadedMonthNames,position:readingPosition.id,monthVersions:monthVersions)
+        ChatPageCache.shared.save(snapshot.openingWindow(),scope:cacheScope,name:cacheName+":opening-v1",epoch:cacheEpoch)
+        // A partially restored opening screen must never replace complete history.
+        if historyComplete {ChatPageCache.shared.save(snapshot,scope:cacheScope,name:cacheName,epoch:cacheEpoch)}
     }
 
+    private var isCurrentPage:Bool {
+        cacheEpoch==ChatPageCache.shared.epoch && cacheScope==ChatPageCache.scope(model.identity,generation:model.contentGeneration)
+    }
+    private func checkCurrentPage() throws {
+        try Task.checkCancellation()
+        guard isCurrentPage else{throw CancellationError()}
+    }
+
+    /// Compare history and determine stale height entries off the main thread.
+    /// The table receives a cheap revision instead of comparing every message.
+    private func publish(_ rows:[ChatMessage],position:Int?=nil) async throws {
+        let previous=messages
+        let update=try await ChatArchives.background(priority:previous.isEmpty ? .userInitiated:.utility) { () throws -> (Bool,Set<Int>) in
+            guard previous != rows else{return (false,[])}
+            guard !previous.isEmpty else{return (true,[])}
+            var oldRows:[Int:(ChatMessage,Date?)]=[:]
+            for (index,row) in previous.enumerated() {
+                try Task.checkCancellation()
+                oldRows[row.id]=(row,index>0 ? previous[index-1].time:nil)
+            }
+            var invalid=Set(oldRows.keys)
+            for (index,row) in rows.enumerated() {
+                try Task.checkCancellation()
+                if let old=oldRows[row.id],old.0==row,old.1==(index>0 ? rows[index-1].time:nil) {invalid.remove(row.id)}
+            }
+            return (true,invalid)
+        }
+        try checkCurrentPage()
+        if messages.isEmpty {readingPosition.id=position}
+        if update.0 {invalidatedHeightIDs=update.1;messages=rows;messageRevision &+= 1}
+    }
 
     private var currentChat: ChatSummary { avatarSource ?? chat }
     private var earlierMonth:String? {
+        guard historyComplete else{return nil}
         let oldest=loadedMonthNames.min()
         return currentChat.months.first {month in
             !loadedMonthNames.contains(month) && (oldest.map{month < $0} ?? true)
@@ -374,6 +422,8 @@ private struct ChatMessagePage: View {
     var body: some View {
         ChatMessageTable(
             messages: messages,
+            revision:messageRevision,
+            invalidatedHeightIDs:invalidatedHeightIDs,
             chat: currentChat,
             key: key,
             model: model,
@@ -391,6 +441,7 @@ private struct ChatMessagePage: View {
                 await refreshChat()
             }
         )
+        .equatable()
         .overlay { if loading && messages.isEmpty { ProgressView() } }
         .overlay(alignment: .top) {
             if let failure { Text(failure).foregroundStyle(.red).padding(8).background(canvas) }
@@ -407,28 +458,15 @@ private struct ChatMessagePage: View {
                     refreshedCover = ChatCoverRefresh(id: attachment.id)
                 }
         }
-        .task {
-            if !restored {
-                let saved = await ChatPageCache.shared.load(CachedChatMessages.self, scope: cacheScope, name: cacheName)
-                guard !Task.isCancelled else { return }
-                if let saved {
-                    let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
-                    readingPosition.id = saved.position
-                    messages = Self.visibleMessages(saved.messages, after: cutoff)
-                    loadedMonthNames = saved.months
-                }
-                restored = true
-            }
-            if loadedMonthNames.isEmpty { await refreshChat() }
-        }
+        .task {await openChat()}
         .background(canvas)
         .navigationTitle(chat.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {pageVisible=true}
-        .onDisappear {pageVisible=false;refreshTask?.cancel();earlierTask?.cancel();if restored {remember()}}
-        .onChange(of:scenePhase){_,phase in if phase != .active,restored {remember()}}
+        .onDisappear {pageVisible=false;refreshTask?.cancel();earlierTask?.cancel();remember()}
+        .onChange(of:scenePhase){_,phase in if phase != .active {remember()}}
         .task(id: "\(scenePhase):\(restored)") {
             guard scenePhase == .active,restored else { return }
             while !Task.isCancelled {
@@ -439,7 +477,7 @@ private struct ChatMessagePage: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { searching = true } label: { Label(L("Search"), systemImage: "magnifyingglass") }
+                    Button { searching = true } label: { Label(L("Search"), systemImage: "magnifyingglass") }.disabled(!restored)
                     NavigationLink {
                         ChatAttachmentsView(archives:[chat.archive],keys:[chat.archive.path:key],conversationID:chat.id)
                     } label: {
@@ -453,7 +491,7 @@ private struct ChatMessagePage: View {
 
     /// Load the months between the oldest one shown and the result's, then scroll to it.
     private func show(_ hit: ChatSearchHit) async {
-        if loadedMonthNames.isEmpty || (!loadedMonthNames.contains(hit.month) && hit.month > (loadedMonthNames.min() ?? "")) {
+        if !historyComplete || loadedMonthNames.isEmpty || (!loadedMonthNames.contains(hit.month) && hit.month > (loadedMonthNames.min() ?? "")) {
             await refreshChat()
         }
         while let oldest = loadedMonthNames.min(), hit.month < oldest, earlierMonth != nil {
@@ -465,9 +503,95 @@ private struct ChatMessagePage: View {
         jump = ChatJump(id: hit.message.id)
     }
 
-    private static func visibleMessages(_ rows: [ChatMessage], after cutoff: Int64) -> [ChatMessage] {
+    nonisolated private static func visibleMessages(_ rows: [ChatMessage], after cutoff: Int64) -> [ChatMessage] {
         guard cutoff > 0 else { return rows }
         return rows.filter { ($0.time?.timeIntervalSince1970 ?? 0) > Double(cutoff) }
+    }
+
+    private struct OpenedMonth:Sendable {let month:String;let version:String;let data:Data}
+    private func openNewestMonth() async throws -> OpenedMonth? {
+        guard let identity=model.identity,let month=currentChat.months.first else{return nil}
+        let client=DriveClient(identity:identity,backups:true)
+        let name=ChatArchives.monthName(currentChat,month:month)
+        guard let object=try await client.backupObject(at:chat.archive.path+"/"+name+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
+        let data=try await ChatArchives.open(object,name:name,key:key,with:client)
+        try checkCurrentPage()
+        return OpenedMonth(month:month,version:object.contentID,data:data)
+    }
+
+    private func openChat() async {
+        guard !restored else{return}
+        loading=true
+        defer{loading=false;restored=true}
+        let cutoff=ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
+        appliedCutoff=cutoff
+        do {
+            var preview=opening
+            var saved=initial
+            var newest:OpenedMonth?
+            if preview==nil {
+                preview=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName+":opening-v1")
+                try checkCurrentPage()
+                if let preview {
+                    loadedMonthNames=preview.months;monthVersions=preview.monthVersions
+                    try await publish(Self.visibleMessages(preview.messages,after:cutoff),position:preview.position)
+                    await Task.yield()
+                }
+            }
+            if preview==nil,initial==nil {
+                do {
+                    // Legacy caches must not block the first opening screen.
+                    newest=try await openNewestMonth()
+                    if let newest {
+                        let latest=try await ChatArchives.background {
+                            try Self.visibleMessages(ChatArchives.latestMessages(from:newest.data,startingAt:ChatArchives.messageBase(newest.month)),after:cutoff)
+                        }
+                        try await publish(latest)
+                        loadedMonthNames=[newest.month];monthVersions=[newest.month:newest.version]
+                        preview=CachedChatMessages(messages:latest,months:loadedMonthNames,position:readingPosition.id,monthVersions:monthVersions)
+                        remember()
+                        await Task.yield()
+                    }
+                } catch is CancellationError {throw CancellationError()}
+                catch {
+                    // Preserve offline access when upgrading from an older app
+                    // that only wrote the full history cache.
+                    saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName)
+                    try checkCurrentPage()
+                    guard saved != nil else{throw error}
+                }
+            }
+            if saved==nil {saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName,priority:messages.isEmpty ? .userInitiated:.utility)}
+            try checkCurrentPage()
+            let newestMatches=newest.map{!$0.version.isEmpty && saved?.monthVersions[$0.month]==$0.version} ?? false
+            if let saved,preview==nil || newestMatches || (preview?.months==saved.months && preview?.monthVersions==saved.monthVersions) {
+                let restored=try await ChatArchives.background(priority:.utility) {
+                    let names=Dictionary(saved.months.map{(ChatArchives.messageBase($0)/1_000_000,$0)},uniquingKeysWith:{first,_ in first})
+                    var pages:[String:[ChatMessage]]=[:]
+                    for row in saved.messages {
+                        try Task.checkCancellation()
+                        if let month=names[row.id/1_000_000] {pages[month,default:[]].append(row)}
+                    }
+                    return (Self.visibleMessages(saved.messages,after:cutoff),pages)
+                }
+                try await publish(restored.0,position:saved.position)
+                loadedMonthNames=saved.months;monthVersions=saved.monthVersions;monthPages=restored.1
+            } else {
+                let opened:OpenedMonth?
+                if let newest {opened=newest}else{opened=try await openNewestMonth()}
+                if let opened {
+                    let all=try await ChatArchives.background(priority:.utility) {
+                        try ChatArchives.messages(from:opened.data,startingAt:ChatArchives.messageBase(opened.month))
+                    }
+                    let visible=try await ChatArchives.background(priority:.utility) {Self.visibleMessages(all,after:cutoff)}
+                    try await publish(visible)
+                    loadedMonthNames=[opened.month];monthVersions=[opened.month:opened.version];monthPages=[opened.month:all]
+                } else {loadedMonthNames=[];monthVersions=[:];monthPages=[:]}
+            }
+            try checkCurrentPage()
+            historyComplete=true
+            remember()
+        } catch is CancellationError {} catch {failure=error.localizedDescription}
     }
 
     /// Revalidate both the month list and avatars before fetching newer messages.
@@ -476,20 +600,26 @@ private struct ChatMessagePage: View {
         let client = DriveClient(identity: identity, backups: true)
         let cutoffs = try await ChatDeletions.read(chat.archive.path, client: client)
         let cutoff = cutoffs[chat.id] ?? ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
-        let visible = Self.visibleMessages(messages, after: cutoff)
-        if messages != visible { messages = visible }
+        if cutoff != appliedCutoff {
+            let previous=messages
+            let visible=try await ChatArchives.background(priority:.utility) {Self.visibleMessages(previous,after:cutoff)}
+            try await publish(visible)
+            appliedCutoff=cutoff
+            remember()
+        }
         guard let index = try await client.backupObject(at: chat.archive.path + "/index.json.enc") else {throw HouseholdError(L("This file is not in the backup yet."))}
         guard index.contentID.isEmpty || index.contentID != (avatarSource ?? chat).archive.index.contentID else { return cutoff }
         let archive = ChatArchive(path: chat.archive.path, keyFile: chat.archive.keyFile, index: index)
         let data = try await ChatArchives.open(index,name:"index.json",key:key,with:client)
         let id = chat.id
         let updated = try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client).first { $0.id==id }
-        try Task.checkCancellation()
+        try checkCurrentPage()
         avatarSource = updated
-        return cutoff
+        return ChatDeletions.cached(chat.archive.path)[chat.id] ?? cutoff
     }
 
     private func refreshChat() async {
+        guard restored,isCurrentPage else{return}
         // Pull-to-refresh waits for an earlier-month read instead of silently
         // returning while it is busy. Simultaneous refreshes share one operation.
         if let refreshTask {await refreshTask.value;return}
@@ -505,8 +635,7 @@ private struct ChatMessagePage: View {
     }
 
     private func refreshContents() async {
-        guard !loading, let identity=model.identity, !currentChat.months.isEmpty else{return}
-        let generation=model.contentGeneration
+        guard !loading, let identity=model.identity else{return}
         loading=true
         defer{loading=false}
         do {
@@ -515,25 +644,36 @@ private struct ChatMessagePage: View {
             // Keep the oldest loaded month even when a new month appears.
             let oldest=loadedMonthNames.min() ?? currentChat.months.first ?? ""
             let months=currentChat.months.filter{$0 >= oldest}
-            var refreshed:[ChatMessage]=[]
+            var pages:[String:[ChatMessage]]=[:]
+            var versions:[String:String]=[:]
+            var changed = !historyComplete || loadedMonthNames != months || appliedCutoff != cutoff
             for month in months {
                 let name=ChatArchives.monthName(currentChat,month:month)
                 guard let object=try await client.backupObject(at:chat.archive.path+"/"+name+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
-                let data=try await ChatArchives.open(object,name:name,key:key,with:client)
-                let base=(Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
-                let rows=try await Task.detached(priority:.userInitiated){try ChatArchives.messages(from:data,startingAt:base)}.value
-                refreshed = Self.visibleMessages(rows, after: cutoff) + refreshed
+                if !object.contentID.isEmpty,monthVersions[month]==object.contentID,let cached=monthPages[month] {
+                    pages[month]=cached
+                } else {
+                    changed=true
+                    let data=try await ChatArchives.open(object,name:name,key:key,with:client)
+                    let base=ChatArchives.messageBase(month)
+                    pages[month]=try await ChatArchives.background(priority:.utility){try ChatArchives.messages(from:data,startingAt:base)}
+                }
+                versions[month]=object.contentID
             }
-            try Task.checkCancellation()
-            guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
-            if messages != refreshed { messages = refreshed }
-            if loadedMonthNames != months { loadedMonthNames = months }
+            try checkCurrentPage()
+            if changed {
+                let loaded=pages
+                let refreshed=try await ChatArchives.background(priority:.utility) {Self.visibleMessages(months.reversed().flatMap{loaded[$0] ?? []},after:cutoff)}
+                try await publish(refreshed)
+                monthPages=pages;monthVersions=versions;loadedMonthNames=months;appliedCutoff=cutoff;historyComplete=true
+                remember()
+            }
             failure = nil
-            remember()
         } catch is CancellationError {} catch {failure=error.localizedDescription}
     }
 
     private func loadMonth(waitForRefresh:Bool=false) async {
+        guard restored,historyComplete else{return}
         if let earlierTask {await earlierTask.value;return}
         let pendingRefresh=refreshTask
         guard waitForRefresh || pendingRefresh==nil else{return}
@@ -554,7 +694,6 @@ private struct ChatMessagePage: View {
         failure = nil
         do {
             guard let identity = model.identity else { return }
-            let generation=model.contentGeneration
             let cutoff = try await refreshIndex()
             guard let month=earlierMonth else{return}
             let name=ChatArchives.monthName(currentChat,month:month)
@@ -565,13 +704,14 @@ private struct ChatMessagePage: View {
             }
             let data = try await ChatArchives.open(object,name:name,key:key,with:client)
             // Earlier months go above; ids stay unique and ascending.
-            let base = (Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
-            let earlier = try await Task.detached(priority: .userInitiated) {
+            let base = ChatArchives.messageBase(month)
+            let earlier = try await ChatArchives.background {
                 try ChatArchives.messages(from: data, startingAt: base)
-            }.value
-            try Task.checkCancellation()
-            guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
-            messages = Self.visibleMessages(earlier, after: cutoff) + messages
+            }
+            let previous=messages
+            let combined=try await ChatArchives.background(priority:.utility) {Self.visibleMessages(earlier+previous,after:cutoff)}
+            try await publish(combined)
+            monthPages[month]=earlier;monthVersions[month]=object.contentID;appliedCutoff=cutoff
             loadedMonthNames.append(month)
             remember()
         } catch is CancellationError {} catch {
@@ -593,7 +733,7 @@ private struct ChatJump: Equatable {
     let token = UUID()
 }
 
-private struct ChatSearchHit: Identifiable {
+private struct ChatSearchHit: Identifiable, Sendable {
     let message: ChatMessage
     let month: String
     var id: Int { message.id }
@@ -672,12 +812,15 @@ private struct ChatSearchSheet: View {
                 }
                 let data = try await ChatArchives.open(object, name: name, key: key, with: client)
                 // The same ids the chat page gives these messages, so a result can be found there.
-                let base = (Int(month.replacingOccurrences(of: "-", with: "")) ?? 0) * 1_000_000
-                let rows = try await Task.detached(priority: .userInitiated) { try ChatArchives.messages(from: data, startingAt: base) }.value
+                let base=ChatArchives.messageBase(month)
+                let previous=searched
+                let rows=try await ChatArchives.background {
+                    try previous+ChatArchives.messages(from:data,startingAt:base).reversed()
+                        .filter{cutoff<=0 || ($0.time?.timeIntervalSince1970 ?? 0)>Double(cutoff)}
+                        .map{ChatSearchHit(message:$0,month:month)}
+                }
                 try Task.checkCancellation()
-                searched += rows.reversed()
-                    .filter { cutoff <= 0 || ($0.time?.timeIntervalSince1970 ?? 0) > Double(cutoff) }
-                    .map { ChatSearchHit(message: $0, month: month) }
+                searched=rows
                 checked += 1
             }
         } catch is CancellationError {} catch { failure = error.localizedDescription }
@@ -689,8 +832,10 @@ private struct ChatCoverRefresh: Equatable {
     let revision = UUID()
 }
 
-private struct ChatMessageTable: UIViewControllerRepresentable {
+private struct ChatMessageTable: UIViewControllerRepresentable, Equatable {
     let messages: [ChatMessage]
+    let revision:UInt64
+    let invalidatedHeightIDs:Set<Int>
     let chat: ChatSummary
     let key: SymmetricKey
     let model: AppModel
@@ -702,6 +847,13 @@ private struct ChatMessageTable: UIViewControllerRepresentable {
     let onAttachment: (ChatAttachment) -> Void
     let onEarlier: () async -> Void
     let onNewer: () async -> Void
+
+    nonisolated static func == (lhs:Self,rhs:Self)->Bool {
+        lhs.revision==rhs.revision && lhs.chat.archive.index.contentID==rhs.chat.archive.index.contentID &&
+        lhs.chat.name==rhs.chat.name && lhs.chat.isRoom==rhs.chat.isRoom &&
+        lhs.canLoadEarlier==rhs.canLoadEarlier && lhs.loading==rhs.loading &&
+        lhs.refreshedCover==rhs.refreshedCover && lhs.jump==rhs.jump
+    }
 
     func makeUIViewController(context: Context) -> ChatMessageTableController {
         ChatMessageTableController(style: .plain)
@@ -787,7 +939,7 @@ private final class ChatMessageTableController: UITableViewController {
         loadViewIfNeeded()
         let previous = content
         let oldMessages = previous?.messages ?? []
-        let changed = oldMessages != next.messages ||
+        let changed = previous == nil || previous?.revision != next.revision ||
             previous?.chat.archive.index.contentID != next.chat.archive.index.contentID
         let headerChanged = (tableView.tableHeaderView != nil) != next.canLoadEarlier
         let jumped = next.jump != nil && next.jump != previous?.jump
@@ -818,13 +970,9 @@ private final class ChatMessageTableController: UITableViewController {
         // A search result sits a little below the top, clear of the bar.
         if jumped, let id = next.jump?.id { pendingAnchor = .message(id, 80) }
         if changed {
-            // Message IDs are ordinal within a month. Discard a height if a
-            // refreshed month put different text or media in that position.
-            if !heights.isEmpty {
-                let previousRows = Dictionary(oldMessages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                let newRows = Dictionary(next.messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                heights = heights.filter { id, _ in newRows[id] != nil && previousRows[id] == newRows[id] }
-            }
+            // The page computes content/timestamp changes in the background.
+            // Touch only cached row heights here, not the complete history.
+            if !heights.isEmpty {heights=heights.filter{!next.invalidatedHeightIDs.contains($0.key)}}
             tableView.reloadData()
         }
         view.setNeedsLayout()
@@ -847,7 +995,9 @@ private final class ChatMessageTableController: UITableViewController {
             tableView.layoutIfNeeded()
             tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: bottomOffset), animated: false)
         case .message(let id, let offset):
-            let row = messages.firstIndex { $0.id == id } ?? messages.firstIndex { $0.id > id } ?? messages.count - 1
+            var low=0,high=messages.count
+            while low<high {let middle=(low+high)/2;if messages[middle].id<id {low=middle+1}else{high=middle}}
+            let row=min(low,messages.count-1)
             let path = IndexPath(row: row, section: 0)
             tableView.scrollToRow(at: path, at: .top, animated: false)
             tableView.layoutIfNeeded()

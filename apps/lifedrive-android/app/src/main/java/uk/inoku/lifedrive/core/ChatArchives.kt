@@ -4,9 +4,13 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONObject
 import org.json.JSONArray
 import java.security.KeyStore
+import java.io.ByteArrayInputStream
+import java.io.InputStreamReader
 import java.time.OffsetDateTime
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -42,7 +46,7 @@ data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, va
 }
 
 data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String,
-                       val senderId: String = "", val attachment: ChatAttachment? = null) {
+                       val senderId: String = "", val attachment: ChatAttachment? = null, val id: String = "") {
     fun bubbleText(inGroup:Boolean):String {
         if(!inGroup || type!=1 || !text.contains('\n'))return display
         val line=text.substringBefore('\n').trimEnd('\r')
@@ -113,15 +117,35 @@ object ChatArchives {
     }
 
     suspend fun loadSummaries(json:ByteArray,archive:ChatArchive,key:ByteArray,client:DriveClient):List<ChatSummary>{
-        val reference=JSONObject(json.toString(Charsets.UTF_8))
-        val file=reference.optString("avatars_file")
+        val (file,tag)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
+            // The index can contain thousands of conversations and embedded
+            // avatars. Read only its reference fields here, without a full
+            // JSONObject allocation on the caller's UI thread.
+            JsonReader(InputStreamReader(ByteArrayInputStream(json),Charsets.UTF_8)).use{reader->
+                var file="";var tag=""
+                reader.beginObject()
+                while(reader.hasNext()){
+                    val name=reader.nextName()
+                    if(reader.peek()==JsonToken.NULL){reader.skipValue();continue}
+                    when(name){
+                        "avatars_file"->file=reader.nextString()
+                        "avatars_tag"->tag=reader.nextString()
+                        else->reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                file to tag
+            }
+        }
         val images=if(file.isNotEmpty()){
             check(file=="avatars.json"){L("Unsupported backup format")}
             val item=client.backupObject(archive.path+"/"+file+".enc")?:error(L("This file is not in the backup yet."))
-            open(client,item,file,key,reference.optString("avatars_tag").takeIf{it.isNotEmpty()})
+            open(client,item,file,key,tag.takeIf{it.isNotEmpty()})
         }else null
         val cutoffs=ChatDeletions.read(client,client.context,archive.path)
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){summaries(json,archive,images)}.filter{row->val cutoff=cutoffs[row.id]?:0;cutoff==0L||(row.lastTime?.toEpochSecond()?:0)>cutoff}
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
+            summaries(json,archive,images).filter{row->val cutoff=cutoffs[row.id]?:0;cutoff==0L||(row.lastTime?.toEpochSecond()?:0)>cutoff}
+        }
     }
 
     /**
@@ -171,16 +195,82 @@ object ChatArchives {
     /** The month file's path relative to its archive, which is also its associated data. */
     fun monthName(chat: ChatSummary, month: String) = "chats/${chat.id}/$month.json"
 
-    fun messages(json: ByteArray): List<ChatMessage> {
-        val list = JSONObject(json.toString(Charsets.UTF_8)).getJSONArray("messages")
-        return (0 until list.length()).map { i ->
-            val m = list.getJSONObject(i)
-            ChatMessage(date(m.optString("time")), m.optBoolean("from_me"), m.optString("sender"), m.optInt("type", 1), m.optString("text"),
-                m.optString("sender_id"),m.optJSONObject("attachment")?.let(ChatAttachment::from)?.let{a->
-                    val title=m.optString("text").replace('\\','/').substringAfterLast('/')
-                    if(m.optInt("type")==49 && a.kind=="file" && title.substringAfterLast('.',"").isNotEmpty() && a.originalName.isEmpty())a.copy(name=title,originalName=title,originalExtension=title.substringAfterLast('.').lowercase()) else a
-                })
+    fun messages(json: ByteArray, source: String = "cached"): List<ChatMessage> = messagePage(json, source, 0).first
+
+    /** Count with skipValue, then decode only the screenful at the end. Earlier
+     * rows allocate no message, attachment, date, or intermediate JSON objects. */
+    fun latestMessages(json: ByteArray, source: String, limit: Int): List<ChatMessage> {
+        require(limit > 0)
+        val count = messagePage(json, source, Int.MAX_VALUE).second
+        return messagePage(json, source, (count - limit).coerceAtLeast(0)).first
+    }
+
+    private fun messagePage(json: ByteArray, source: String, start: Int): Pair<List<ChatMessage>, Int> =
+        JsonReader(InputStreamReader(ByteArrayInputStream(json), Charsets.UTF_8)).use { reader ->
+            val result = mutableListOf<ChatMessage>()
+            var count = 0
+            var found = false
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() != "messages") { reader.skipValue(); continue }
+                check(!found) { L("Unsupported backup format") }
+                found = true
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    if (count < start) reader.skipValue() else result += message(reader, "$source:$count")
+                    count++
+                }
+                reader.endArray()
+            }
+            reader.endObject()
+            check(found && reader.peek() == JsonToken.END_DOCUMENT) { L("Unsupported backup format") }
+            result to count
         }
+
+    private fun message(reader: JsonReader, fallbackID: String): ChatMessage {
+        var time = ""; var fromMe = false; var sender = ""; var type = 1
+        var text = ""; var senderID = ""; var id = fallbackID; var attachment: ChatAttachment? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val name = reader.nextName()
+            if (reader.peek() == JsonToken.NULL) { reader.skipValue(); continue }
+            when (name) {
+                "time" -> time = reader.nextString()
+                "from_me" -> fromMe = reader.nextBoolean()
+                "sender" -> sender = reader.nextString()
+                "type" -> type = reader.nextInt()
+                "text" -> text = reader.nextString()
+                "sender_id" -> senderID = reader.nextString()
+                "cache_id" -> id = reader.nextString().ifEmpty { fallbackID }
+                "attachment" -> attachment = ChatAttachment.from(jsonValue(reader) as JSONObject)
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        val title = text.replace('\\', '/').substringAfterLast('/')
+        val file = attachment?.let { a ->
+            if (type == 49 && a.kind == "file" && title.substringAfterLast('.', "").isNotEmpty() && a.originalName.isEmpty())
+                a.copy(name = title, originalName = title, originalExtension = title.substringAfterLast('.').lowercase()) else a
+        }
+        return ChatMessage(date(time), fromMe, sender, type, text, senderID, file, id)
+    }
+
+    private fun jsonValue(reader: JsonReader): Any = when (reader.peek()) {
+        JsonToken.BEGIN_OBJECT -> JSONObject().also { objectValue ->
+            reader.beginObject()
+            while (reader.hasNext()) objectValue.put(reader.nextName(), jsonValue(reader))
+            reader.endObject()
+        }
+        JsonToken.BEGIN_ARRAY -> JSONArray().also { array ->
+            reader.beginArray()
+            while (reader.hasNext()) array.put(jsonValue(reader))
+            reader.endArray()
+        }
+        JsonToken.BOOLEAN -> reader.nextBoolean()
+        JsonToken.NUMBER -> reader.nextString().let { it.toLongOrNull() ?: it.toDouble() }
+        JsonToken.STRING -> reader.nextString()
+        JsonToken.NULL -> { reader.nextNull(); JSONObject.NULL }
+        else -> error(L("Unsupported backup format"))
     }
 
     private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
@@ -342,9 +432,11 @@ object ChatDeletions {
         val value=JSONObject(context.getSharedPreferences(scope(identity,context),Context.MODE_PRIVATE).getString(archive,"{}")?:"{}")
         value.keys().asSequence().associateWith{value.optLong(it)}
     }
-    private fun save(client:DriveClient,context:Context,archive:String,values:Map<String,Long>){
-        check(context.getSharedPreferences(scope(client.identity,context),Context.MODE_PRIVATE).edit().putString(archive,JSONObject(values).toString()).commit())
-        memory[cacheKey(client.identity,context,archive)]=values
+    private suspend fun save(client:DriveClient,context:Context,archive:String,values:Map<String,Long>)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+        if(client.household.contentGeneration!=ContentReset.generation(context,client.identity))throw ContentResetException()
+        val name=scope(client.identity,context)
+        check(context.getSharedPreferences(name,Context.MODE_PRIVATE).edit().putString(archive,JSONObject(values).toString()).commit())
+        memory["$name:$archive"]=values
     }
     // Account-level calls, as on iOS: the reply names no storage area, so the
     // backup client's storage-area check would reject it.

@@ -27,6 +27,35 @@ the original downloads. The indicator changes to “Rendering…” during decod
 and disappears when the image is ready. Streaming media uses an activity bar
 while preparing or buffering. Closing the viewer or a failure ends the indicator.
 
+## Opening chats
+
+The reader first shows a small, separately encrypted cache of up to 30 messages
+around the saved reading position. It restores the complete cached history in the
+background. On an uncached open, it resolves the newest month directly, decodes
+only its last 30 messages for the first screen, then decodes the rest off the UI
+thread. Index, deletion and avatar revalidation follow the opening screen.
+
+Message keys and the visible-row anchor keep the reading position when background
+history arrives. Earlier months still load on demand. Refresh checks month content
+IDs and reuses unchanged parsed months instead of repeatedly decrypting, decoding
+and rewriting the same history. A partial opening snapshot never replaces the
+complete history cache.
+
+The existing archive encrypts an entire month as one authenticated AES-GCM file.
+The first uncached open must download and authenticate that file before showing
+messages; smaller network reads need a separately encrypted page format from the
+backup writer. No plaintext chat content or keys are sent to the node for paging.
+
+The Mate30 ANR on November 20, 2026 at 14:06 was an input-dispatch timeout
+(5,004 ms), not a recorded out-of-memory exit. Its main-thread stack was
+`ChatScreen.refreshChat → ChatDeletions.allows → ContentReset.generation →
+Credential.scope → hex → String.format → Android ICU`. The reader now snapshots
+the deletion cutoff once and filters bulk messages off the UI thread. Hex encoding
+uses direct ASCII digit lookup, and identity scopes reuse the hash while their
+input IDs are unchanged (pairing can still change those IDs). Opening a chat also
+reuses archive discovery instead of rescanning the backup listing on every
+recomposition.
+
 ## Build and install
 
 Open this directory in Android Studio, select the `app` configuration, and use

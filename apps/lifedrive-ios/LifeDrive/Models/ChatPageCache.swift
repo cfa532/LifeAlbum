@@ -64,6 +64,29 @@ struct CachedChatMessages:Codable,Sendable {
     let messages:[ChatMessage]
     let months:[String]
     var position:Int?
+    let monthVersions:[String:String]
+    init(messages:[ChatMessage],months:[String],position:Int?,monthVersions:[String:String]=[:]) {
+        self.messages=messages;self.months=months;self.position=position;self.monthVersions=monthVersions
+    }
+    private enum CodingKeys:String,CodingKey {case messages,months,position,monthVersions}
+    init(from decoder:Decoder) throws {
+        let values=try decoder.container(keyedBy:CodingKeys.self)
+        messages=try values.decode([ChatMessage].self,forKey:.messages)
+        months=try values.decode([String].self,forKey:.months)
+        position=try values.decodeIfPresent(Int.self,forKey:.position)
+        monthVersions=try values.decodeIfPresent([String:String].self,forKey:.monthVersions) ?? [:]
+    }
+    func openingWindow(limit:Int=30)->Self {
+        guard messages.count>limit else{return self}
+        // IDs are ascending month ordinals. Locate the saved row without
+        // scanning the entire history on the main thread.
+        var low=0,high=messages.count
+        if let position {
+            while low<high {let middle=(low+high)/2;if messages[middle].id<position {low=middle+1}else{high=middle}}
+        }else{low=messages.count-1}
+        let start=min(max(0,low-limit/3),messages.count-limit)
+        return Self(messages:Array(messages[start..<start+limit]),months:months,position:position,monthVersions:monthVersions)
+    }
 }
 
 struct ChatGalleryItem:Identifiable,Sendable {
@@ -155,10 +178,11 @@ final class ChatPageCache {
     private let memory:NSCache<NSString,Box> = {let cache=NSCache<NSString,Box>();cache.countLimit=48;return cache}()
     private(set) var epoch:UInt64=0
     private var revision:UInt64=0
+    private var pageRevisions:[NSString:UInt64]=[:]
     nonisolated static let wrappingAccount="view-cache-wrapping-key-v1"
 
     nonisolated static func keyTag(_ key:SymmetricKey)->String {
-        key.withUnsafeBytes{SHA256.hash(data:Data($0)).map{String(format:"%02x",$0)}.joined()}
+        key.withUnsafeBytes{ChatArchives.hex(SHA256.hash(data:Data($0)))}
     }
     static func scope(_ identity:DeviceIdentity?,generation:UInt64)->String {
         (identity?.cacheIdentity ?? "unpaired")+".g\(generation)"
@@ -166,21 +190,28 @@ final class ChatPageCache {
     private func identifier(_ scope:String,_ name:String)->NSString {"\(epoch):\(scope):\(name)" as NSString}
     func peek<T>(_ type:T.Type,scope:String,name:String)->T? {memory.object(forKey:identifier(scope,name))?.value as? T}
 
-    func load<T:Codable & Sendable>(_ type:T.Type,scope:String,name:String) async->T? {
+    func load<T:Codable & Sendable>(_ type:T.Type,scope:String,name:String,priority:TaskPriority = .userInitiated) async->T? {
         if let value=peek(type,scope:scope,name:name){return value}
         let expected=epoch
-        guard let value=await ChatPageFiles.shared.read(type,scope:scope,name:name,epoch:expected),
-              expected==epoch,!Task.isCancelled else{return nil}
-        memory.setObject(Box(value),forKey:identifier(scope,name));return value
+        let id=identifier(scope,name)
+        let started=pageRevisions[id]
+        let value=await ChatPageFiles.shared.read(type,scope:scope,name:name,epoch:expected,priority:priority)
+        guard expected==epoch,!Task.isCancelled else{return nil}
+        // A save may finish while the disk snapshot decodes. Never overwrite
+        // that newer memory value with the older disk read.
+        if let newer=peek(type,scope:scope,name:name){return newer}
+        guard pageRevisions[id]==started,let value else{return nil}
+        memory.setObject(Box(value),forKey:id);return value
     }
     func save<T:Codable & Sendable>(_ value:T,scope:String,name:String,epoch expected:UInt64) {
         guard expected==epoch else{return}
         memory.setObject(Box(value),forKey:identifier(scope,name))
         revision &+= 1
         let savedRevision=revision
+        pageRevisions[identifier(scope,name)]=savedRevision
         Task {await ChatPageFiles.shared.write(value,scope:scope,name:name,epoch:expected,revision:savedRevision)}
     }
-    func invalidate()->UInt64 {epoch &+= 1;memory.removeAllObjects();ChatAvatarImages.clear();return epoch}
+    func invalidate()->UInt64 {epoch &+= 1;memory.removeAllObjects();pageRevisions.removeAll();ChatAvatarImages.clear();return epoch}
     func clearFiles(epoch:UInt64) async throws {try await ChatPageFiles.shared.clear(epoch:epoch)}
 }
 
@@ -191,18 +222,23 @@ private actor ChatPageFiles {
     private let root=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("lifedrive-chat-pages-v1",isDirectory:true)
     private func aad(_ scope:String,_ name:String)->Data {Data("chat-pages-v1:\(scope):\(name)".utf8)}
     private func file(_ scope:String,_ name:String)->URL {
-        let hash=SHA256.hash(data:aad(scope,name)).map{String(format:"%02x",$0)}.joined()
+        let hash=ChatArchives.hex(SHA256.hash(data:aad(scope,name)))
         return root.appendingPathComponent(hash+".bin")
     }
-    func read<T:Decodable & Sendable>(_ type:T.Type,scope:String,name:String,epoch expected:UInt64)->T? {
-        guard epoch==expected,let key=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount) else{return nil}
+    func read<T:Decodable & Sendable>(_ type:T.Type,scope:String,name:String,epoch expected:UInt64,priority:TaskPriority) async->T? {
+        guard epoch==expected else{return nil}
         let url=file(scope,name)
-        guard !CacheRetention.expired(url),let data=try? Data(contentsOf:url),
-              let box=try? AES.GCM.SealedBox(combined:data),
-              let plain=try? AES.GCM.open(box,using:key,authenticating:aad(scope,name)),
-              let value=try? JSONDecoder().decode(type,from:plain) else{return nil}
-        CacheRetention.touch(url)
-        if let list=value as? CachedChatList {return list.preparedAvatars() as? T}
+        let associatedData=aad(scope,name)
+        let value:T?=try? await ChatArchives.background(priority:priority) {
+            guard !CacheRetention.expired(url),let key=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount),
+                  let data=try? Data(contentsOf:url),let box=try? AES.GCM.SealedBox(combined:data),
+                  let plain=try? AES.GCM.open(box,using:key,authenticating:associatedData),
+                  let value=try? JSONDecoder().decode(type,from:plain) else{return nil}
+            CacheRetention.touch(url)
+            if let list=value as? CachedChatList {return list.preparedAvatars() as? T}
+            return value
+        }
+        guard epoch==expected,!Task.isCancelled else{return nil}
         return value
     }
     func write<T:Encodable & Sendable>(_ value:T,scope:String,name:String,epoch expected:UInt64,revision:UInt64) async {
@@ -214,8 +250,14 @@ private actor ChatPageFiles {
             let key:SymmetricKey
             if let saved=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount){key=saved}
             else {key=SymmetricKey(size:.bits256);ChatKeyStore.save(key,salt:ChatPageCache.wrappingAccount)}
-            let plain=try JSONEncoder().encode(value)
-            let data=try AES.GCM.seal(plain,using:key,authenticating:aad(scope,name)).combined!
+            let associatedData=aad(scope,name)
+            let data=try await ChatArchives.background(priority:.utility) {
+                let plain=try JSONEncoder().encode(value)
+                return try AES.GCM.seal(plain,using:key,authenticating:associatedData).combined!
+            }
+            // A newer write or cache clear can run while encoding. Only the
+            // latest revision may publish, and a cleared cache stays cleared.
+            guard epoch==expected,revisions[url.lastPathComponent]==revision else{return}
             try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
             try data.write(to:url,options:[.atomic,.completeFileProtection])
             await MediaCachePolicy.shared.wrote(Int64(data.count))

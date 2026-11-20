@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
@@ -275,14 +274,13 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
             val colors = MaterialTheme.colorScheme
             val surface = colors.surfaceContainer
             val url = createdURL
-            val content = url?.let { if (createdPassword.isEmpty()) it else "$it\n${L("Password: {0}", createdPassword)}" }
             Scaffold(modifier = Modifier.fillMaxSize().imePadding(), containerColor = surface,
                 topBar = {
                     Column {
                         TopAppBar(title = {
                             Text(if (url != null) L("Share") else if (upload) L("Request files") else L("Create share link"),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.titleMedium)
                         }, navigationIcon = {
                             IconButton(onClick = dismiss, enabled = !creating) {
                                 Icon(if (url == null) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Close,
@@ -291,41 +289,21 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
                         }, colors = TopAppBarDefaults.topAppBarColors(containerColor = surface))
                         if (NodeConnection.offline) ShareComposerNotice(L("Offline"), icon = Icons.Outlined.WifiOff)
                     }
-                }, bottomBar = {
-                    if (content != null) Surface(color = surface) {
-                        Column(Modifier.navigationBarsPadding()) {
-                            HorizontalDivider(color = colors.outlineVariant)
-                            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(onClick = {
-                                    model.context.getSystemService(android.content.ClipboardManager::class.java)
-                                        .setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), content))
-                                    copied = true
-                                }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(28.dp)) {
-                                    Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(if (copied) L("Copied") else L("Copy link"))
-                                }
-                                OutlinedButton(onClick = { shareText(model.context, content) },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(28.dp)) {
-                                    Icon(Icons.Outlined.Share, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(L("Share"))
-                                }
-                            }
-                        }
-                    }
                 }) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = if (url == null) 24.dp else 16.dp)) {
                     if (item != null) {
                         val origin = if (item.network) L("Network drives") else if (item.area == "backups") L("Synced") else L("Files")
                         val parent = parentOf(item.path).trim('/')
-                        ShareComposerItem(item.name, if (parent.isEmpty()) origin else "$origin / $parent", item.folder)
+                        ShareComposerItem(item.name, if (parent.isEmpty()) origin else "$origin / $parent", item.folder, compact = url != null)
+                    } else if (url != null) {
+                        ShareComposerItem(if (destination == "/") L("Drive root") else destination.substringAfterLast('/'),
+                            if (destination == "/") L("Files land in") else destination, folder = true, compact = true)
                     } else {
                         Text(L("Files land in"), style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(12.dp))
                         Box {
-                            OutlinedButton(onClick = { choosingFolder = true }, enabled = !creating && url == null,
+                            OutlinedButton(onClick = { choosingFolder = true }, enabled = !creating,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp), shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(16.dp)) {
                                 Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp))
@@ -345,27 +323,47 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
                             }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(if (url == null) 24.dp else 16.dp))
                     HorizontalDivider(color = colors.outlineVariant)
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(if (url == null) 24.dp else 16.dp))
                     if (url != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Outlined.CheckCircle, null, Modifier.size(28.dp), tint = colors.primary)
-                            Text(L("Share link created"), style = MaterialTheme.typography.titleLarge,
+                        val content = if (createdPassword.isEmpty()) url else "$url\n${L("Password: {0}", createdPassword)}"
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.CheckCircle, null, Modifier.size(20.dp), tint = colors.primary)
+                            Text(L("Share link created"), style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }
                         createdShare?.let {
                             Spacer(Modifier.height(12.dp))
-                            Text(linkDetail(it), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            Text(linkDetail(it), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(16.dp))
                         OutlinedTextField(url, {}, modifier = Modifier.fillMaxWidth(), readOnly = true,
                             label = { Text(L("LifeDrive link")) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                             shape = RoundedCornerShape(8.dp))
                         if (createdPassword.isNotEmpty()) {
                             Spacer(Modifier.height(16.dp))
                             OutlinedTextField(createdPassword, {}, modifier = Modifier.fillMaxWidth(), readOnly = true,
-                                label = { Text(L("Password")) }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                                label = { Text(L("Password")) }, textStyle = MaterialTheme.typography.bodyMedium,
+                                singleLine = true, shape = RoundedCornerShape(8.dp))
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = {
+                                model.context.getSystemService(android.content.ClipboardManager::class.java)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), content))
+                                copied = true
+                            }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
+                                Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (copied) L("Copied") else L("Copy link"))
+                            }
+                            OutlinedButton(onClick = { shareText(model.context, content) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(24.dp)) {
+                                Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L("Share"))
+                            }
                         }
                     } else {
                         ShareValueField(L("Expires after"), days, { days = it }, !creating,
@@ -437,17 +435,18 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     }
 }
 
-@Composable private fun ShareComposerItem(name: String, location: String, folder: Boolean) {
+@Composable private fun ShareComposerItem(name: String, location: String, folder: Boolean, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Surface(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+        Surface(Modifier.size(if (compact) 40.dp else 56.dp), color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(if (compact) 12.dp else 16.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(if (folder) Icons.Outlined.Folder else Icons.Outlined.Description, null,
-                    Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+                    Modifier.size(if (compact) 24.dp else 30.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(location, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(location, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -40,10 +40,12 @@ password icon; upload links require a password and also offer a destination
 picker, file-size limit and automatic approval switch.
 
 Creating a link disables editing and shows a spinner in the Create link button until
-the node confirms publication or reports an inline error. The confirmation shows
-selectable link and password fields, fixed Copy link and Share buttons, and a
-Close icon in the app bar; protected links include their password in the copied
-or shared text. The form uses the app's existing blue palette in light and dark
+the node confirms publication or reports an inline error. Both pages use compact
+app-bar and item titles. The confirmation shows a small success indicator,
+selectable link and password fields, and Copy link and Share buttons side by side
+directly below the content, scrolling with it. Its app bar has a Close icon;
+protected links include their password in the copied or shared text.
+The form uses the app's existing blue palette in light and dark
 mode and is localized in all four supported languages.
 
 Files and Synced submit `share_create` with `async=1` and poll the owner-only

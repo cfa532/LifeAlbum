@@ -84,11 +84,13 @@ fields, a left-aligned app bar, a file/folder summary, a password switch, and
 matching copy/share controls after creation. The section headings and access
 explanations were removed; expiry and download-limit hints remain. **Create link**
 sits immediately below the controls, aligned with the fields and scrolling with
-the form.
+the form. Both share pages use smaller app-bar and item titles. The confirmation
+uses a compact success indicator and presents Copy link and Share side by side
+below the link/password content, scrolling with it.
 
 The final device-only direct release APK is
-`/private/tmp/lepan-mate30-share-ui.PshejU/LePan-direct-0.1.38-41-share-ui-v3.apk`,
-SHA-256 `14087f1407c30befa4b05c8a6a52b8a410c4ad974b70d797e42617667e2a6eb5`.
+`/private/tmp/lepan-mate30-share-ui.PshejU/LePan-direct-0.1.38-41-share-ui-v4.apk`,
+SHA-256 `fd259d019ac1274899257ee3a48a67b208fc15a0f3b7c6f3eb4f0926ddde6239`.
 It retains version **0.1.38 (41)** and the existing development certificate.
 The direct release build, signature, alignment, localization and whitespace
 checks passed. It was installed in place on Mate30 and opened successfully;

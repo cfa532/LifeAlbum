@@ -29,7 +29,58 @@ data class CachedChatList(val archives:List<ChatArchive>,val accounts:List<Cache
     fun lockedAccounts(store:ChatKeyStore)=locked+accounts.filter{it.key(store)==null}.map{CachedLockedChat(it.archive,it.keyFile)}
 }
 data class CachedChatMessages(val messages:List<ChatMessage>,val months:List<String>,val position:Int,val offset:Int)
-data class ChatGalleryItem(val attachment:ChatAttachment,val archive:ChatArchive){val id get()=archive.path+"/"+attachment.id}
+data class ChatGalleryItem(val attachment: ChatAttachment, val archive: ChatArchive) {
+    val id get() = archive.path + "/" + attachment.id
+
+    private val variant: Pair<String, Int> get() {
+        if (!archive.isWeChat) return id to 0
+        val path = attachment.relativePath.ifEmpty {
+            val conversation = attachment.conversationId.ifEmpty { attachment.conversations.firstOrNull { it.isNotEmpty() }.orEmpty() }
+            if (conversation.isEmpty()) return id to 0
+            "legacy/$conversation/${attachment.name}"
+        }
+        if (attachment.kind == "image" && attachment.format == "wechat-dat") {
+            for ((suffix, rank) in listOf("_h.dat" to 0, "_t.dat" to 2, ".dat" to 1)) {
+                if (path.endsWith(suffix)) return archive.path + "/image/" + path.removeSuffix(suffix) to rank
+            }
+        }
+        if (attachment.kind == "video") {
+            val ext = path.substringAfterLast('/').substringAfterLast('.', "")
+            val suffix = if (ext.isEmpty()) "" else ".$ext"
+            val base = path.removeSuffix(suffix)
+            if (base.endsWith("_raw")) return archive.path + "/video/" + base.removeSuffix("_raw") + suffix to 0
+            return archive.path + "/video/" + path to 1
+        }
+        return id to 0
+    }
+
+    companion object {
+        /** Filter the conversation and deletions first; search filenames afterwards. */
+        fun preferringOriginals(items: List<ChatGalleryItem>): List<ChatGalleryItem> {
+            val candidates = items.filter { it.attachment.kind != "preview" }
+            val preferred = mutableMapOf<String, ChatGalleryItem>()
+            val previews = mutableSetOf<String>()
+            for (item in candidates) {
+                val previous = preferred[item.variant.first]
+                if (previous == null || compareValuesBy(item, previous,
+                        { it.attachment.userFile == null }, { it.variant.second }) < 0) {
+                    preferred[item.variant.first] = item
+                }
+                item.attachment.userFile?.let { original ->
+                    for (preview in listOfNotNull(item.attachment.preview, item.attachment.thumbnail)) {
+                        if (preview.id != original.id) previews += item.archive.path + "/" + preview.id
+                    }
+                }
+            }
+            val seen = mutableSetOf<String>()
+            return candidates.filter { item ->
+                preferred[item.variant.first]?.id == item.id && item.id !in previews &&
+                    item.archive.path + "/" + (item.attachment.userFile?.id ?: item.attachment.id) !in previews &&
+                    seen.add(item.id)
+            }
+        }
+    }
+}
 data class CachedGalleryAccount(val archive:ChatArchive,val attachments:List<ChatAttachment>)
 data class CachedChatGallery(val accounts:List<CachedGalleryAccount>) {
     val items=accounts.flatMap{account->account.attachments.map{ChatGalleryItem(it,account.archive)}}.sortedByDescending{it.attachment.time}

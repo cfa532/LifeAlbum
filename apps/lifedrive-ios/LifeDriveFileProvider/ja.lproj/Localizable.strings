@@ -6,8 +6,8 @@
 " {0} could not be read." = "{0}個のファイルを読み取れませんでした。";
 " · administrator" = " · 管理者";
 " · password" = " · パスワードあり";
-"0 means no limit" = "0 で無制限";
 "0 means never expires" = "0 で無期限";
+"0 means no limit" = "0 で無制限";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · iPhoneで録音";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4～64文字";
@@ -192,6 +192,7 @@
 "Choose profile picture" = "プロフィール画像を選択";
 "Choose the file again to restart its upload." = "ファイルを選び直してアップロードを再開してください。";
 "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "受信したファイルを保存するフォルダを選びます。元のリクエストリンクがなくなったため、保存先を指定する必要があります。";
+"Choose the node’s local address." = "ノードのローカルアドレスを選択してください。";
 "Choose this folder again to restore access." = "このフォルダを選び直してアクセスを復元してください。";
 "Choose when the link stops working and how many times the item can be downloaded." = "リンクの有効期限とダウンロードできる回数を指定します。";
 "Chrome" = "Chrome";
@@ -263,6 +264,7 @@
 "Copy to My files could not be completed." = "マイファイルへのコピーを完了できませんでした。";
 "Copy upgrade command" = "更新コマンドをコピー";
 "Copy {0}" = "{0} をコピー";
+"Copying in the backend." = "バックグラウンドでコピーしています。";
 "Copying in the background. View progress in Share & receive." = "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。";
 "Copying was interrupted. Try Copy to Files again." = "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。";
 "Copying {0} to {1}…" = "{0} を {1} にコピー中…";
@@ -352,6 +354,7 @@
 "Double-click an item or choose Details from its three-dot menu." = "項目をダブルクリックするか、三点メニューから「詳細」を選びます。";
 "Download" = "ダウンロード";
 "Download ZIP" = "ZIP をダウンロード";
+"Download ZIP over LAN" = "LAN 経由で ZIP をダウンロード";
 "Download cancelled." = "ダウンロードをキャンセルしました。";
 "Download file" = "ファイルをダウンロード";
 "Download limit" = "ダウンロード回数の上限";
@@ -684,6 +687,7 @@
 "Next file" = "次のファイル";
 "Next item" = "次の項目";
 "Next page" = "次のページ";
+"No LAN download address is available." = "LAN ダウンロード用のアドレスがありません。";
 "No WeChat backup yet." = "WeChatのバックアップはまだありません。";
 "No app can open this file. Save or share it instead." = "このファイルを開けるアプリがありません。保存または共有してください。";
 "No attachments in this backup yet" = "このバックアップにはまだ添付ファイルがありません";
@@ -703,6 +707,7 @@
 "No matching files" = "一致するファイルがありません";
 "No messages match “{0}”." = "「{0}」に一致するメッセージはありません。";
 "No network drives linked yet." = "ネットワークドライブはまだ接続されていません。";
+"No public download address is available." = "公開ダウンロード用のアドレスがありません。";
 "No readable files or folders were dropped." = "ドロップされた内容に読み取り可能なファイルやフォルダがありません。";
 "No request links. Use Request files to make one." = "受取リンクはありません。「ファイルをリクエスト」で作成できます。";
 "No results" = "結果がありません";
@@ -762,6 +767,7 @@
 "Open shared file" = "共有ファイルを開く";
 "Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive." = "ブラウザでアドレスを開き、ここでQRコードを読み取って承認します。ブラウザには独立した、解除可能なセッションが発行されます。";
 "Open the secure address shown in the invitation, then import it there." = "招待に記載された安全なアドレスを開き、そこで読み込んでください。";
+"Open the sender’s upload page" = "送信者のアップロードページを開く";
 "Open this address on a computer connected to the same network." = "同じネットワークのコンピュータでこのアドレスを開いてください。";
 "Open this file with a compatible app on your phone." = "スマートフォンの対応アプリでこのファイルを開いてください。";
 "Open this household’s secure address before importing its invitation." = "招待を読み込む前に、このノードの安全なアドレスを開いてください。";
@@ -858,6 +864,7 @@
 "Playback closed" = "再生を閉じました";
 "Playback could not start" = "再生を開始できません";
 "Playback failed ({0}, {1})" = "再生できませんでした（{0}, {1}）";
+"Playback position" = "再生位置";
 "Point this at the code on the LifeDrive sign-in page." = "LePanのサインイン画面のコードに向けてください。";
 "Preparing background backup…" = "バックグラウンドバックアップを準備中…";
 "Preparing backup…" = "バックアップを準備中…";
@@ -1009,6 +1016,8 @@
 "Scan with your phone" = "スマートフォンでスキャン";
 "Scanned from a family album." = "家族のアルバムからスキャン。";
 "Scanned letters and certificates." = "スキャンした手紙や証明書。";
+"Scroll to bottom" = "末尾へスクロール";
+"Scroll to top" = "先頭へスクロール";
 "Search" = "検索";
 "Search again" = "再検索";
 "Search backup filenames" = "バックアップのファイル名を検索";
@@ -1034,6 +1043,7 @@
 "Select page" = "このページを選択";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "選択したチャットアプリは、バックアップ済みのチャットとともに「同期済み」ページに表示されます。";
 "Send" = "送信";
+"Send a copy" = "コピーを送信";
 "Send files in your browser" = "ブラウザでファイルを送信";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "このLePanにファイルを送信します。ファイルを追加できますが、既存の内容は見られません。";
 "Send invitation" = "招待を送信";
@@ -1041,6 +1051,7 @@
 "Sending" = "送信中";
 "Sending the pass…" = "認証情報を送信中…";
 "Sending to LifeDrive" = "LePanに送信中";
+"Sending · {0} of {1}" = "送信中 · {1} 中 {0}";
 "Sending · {0}%" = "送信中 · {0}%";
 "Sending…" = "送信中…";
 "Sent as {0}." = "{0} として送信しました。";
@@ -1054,6 +1065,7 @@
 "Settings" = "設定";
 "Setup Instructions" = "セットアップ手順";
 "Share" = "共有";
+"Share a link" = "リンクを共有";
 "Share browser URL" = "ブラウザ用URLを共有";
 "Share link" = "共有リンク";
 "Share link created" = "共有リンクを作成しました";
@@ -1348,6 +1360,7 @@
 "This video could not be loaded from your node." = "ノードからこの動画を読み込めませんでした。";
 "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player." = "ノードから動画を読み込めません。接続を確認するか、ダウンロードして対応プレーヤーで開いてください。";
 "This video could not be played. Try again or download it to open in another app." = "この動画を再生できませんでした。再試行するか、ダウンロードして別のアプリで開いてください。";
+"This video could not be played. Try again or download it to open it in another app." = "この動画を再生できませんでした。もう一度試すか、ダウンロードして別のアプリで開いてください。";
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "このiPhoneでは、この動画形式のストリーミング再生にまだ対応していません。MP4とMOVは全体をダウンロードせずに再生できます。";
 "This video's contents have changed." = "この動画の内容が変更されました。";
 "Those items could not be read from your photo library." = "写真ライブラリからこれらの項目を読み取れませんでした。";
@@ -1426,6 +1439,7 @@
 "Uploading {0} · {1}%" = "{0} をアップロード中 · {1}%";
 "Uploads" = "アップロード";
 "Uploads can continue when you lock the screen or switch apps." = "画面をロックしたり、ほかのアプリに切り替えたりしてもアップロードを続行できます。";
+"Uploads go directly to the sender’s node over HTTP. Enter the share password again there." = "ファイルは HTTP で送信者のノードへ直接アップロードされます。移動先で共有パスワードをもう一度入力してください。";
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "アップロードを一時停止しました。進行状況は保存されています。「アップロードを再開」をタップして続行してください。";
 "Uploads queued. You can leave the app." = "アップロードをキューに追加しました。アプリを閉じてもかまいません。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "アップロードを停止しました。次回LePanを開くと再試行します。{0}";

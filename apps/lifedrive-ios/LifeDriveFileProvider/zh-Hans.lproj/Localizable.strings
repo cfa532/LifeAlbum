@@ -6,8 +6,8 @@
 " {0} could not be read." = " {0} 个文件无法读取。";
 " · administrator" = " · 管理员";
 " · password" = " · 需要密码";
-"0 means no limit" = "0 表示不限次数";
 "0 means never expires" = "0 表示永不过期";
+"0 means no limit" = "0 表示不限次数";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · 使用 iPhone 录制";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4–64 个字符";
@@ -192,6 +192,7 @@
 "Choose profile picture" = "选择头像";
 "Choose the file again to restart its upload." = "请重新选择文件以重新上传。";
 "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "选择保留此传入文件时的保存文件夹。由于原来的文件请求链接已不存在，需要重新选择文件夹。";
+"Choose the node’s local address." = "选择节点的局域网地址。";
 "Choose this folder again to restore access." = "请重新选择此文件夹以恢复访问。";
 "Choose when the link stops working and how many times the item can be downloaded." = "设置链接有效期和项目可下载的次数。";
 "Chrome" = "Chrome";
@@ -263,6 +264,7 @@
 "Copy to My files could not be completed." = "无法完成复制到我的文件。";
 "Copy upgrade command" = "复制升级命令";
 "Copy {0}" = "复制 {0}";
+"Copying in the backend." = "正在后台复制。";
 "Copying in the background. View progress in Share & receive." = "正在后台复制。可在“分享与接收”中查看进度。";
 "Copying was interrupted. Try Copy to Files again." = "复制已中断，请重试“复制到文件”。";
 "Copying {0} to {1}…" = "正在将 {0} 复制到 {1}…";
@@ -352,6 +354,7 @@
 "Double-click an item or choose Details from its three-dot menu." = "双击项目，或在三点菜单中选择“详情”。";
 "Download" = "下载";
 "Download ZIP" = "下载 ZIP";
+"Download ZIP over LAN" = "通过局域网下载 ZIP";
 "Download cancelled." = "下载已取消。";
 "Download file" = "下载文件";
 "Download limit" = "下载次数上限";
@@ -684,6 +687,7 @@
 "Next file" = "下一个文件";
 "Next item" = "下一个项目";
 "Next page" = "下一页";
+"No LAN download address is available." = "没有可用的局域网下载地址。";
 "No WeChat backup yet." = "尚无微信备份。";
 "No app can open this file. Save or share it instead." = "没有可打开此文件的应用，请保存或分享。";
 "No attachments in this backup yet" = "此备份中还没有附件";
@@ -703,6 +707,7 @@
 "No matching files" = "没有匹配的文件";
 "No messages match “{0}”." = "没有与“{0}”匹配的消息。";
 "No network drives linked yet." = "尚未连接网络驱动器。";
+"No public download address is available." = "没有可用的公网下载地址。";
 "No readable files or folders were dropped." = "拖入的内容没有可读取的文件或文件夹。";
 "No request links. Use Request files to make one." = "没有收件链接。使用“请求文件”创建一个。";
 "No results" = "没有结果";
@@ -762,6 +767,7 @@
 "Open shared file" = "打开分享文件";
 "Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive." = "在浏览器中打开地址，然后在此扫描二维码并批准。浏览器会获得独立且可撤销的个人网盘会话。";
 "Open the secure address shown in the invitation, then import it there." = "打开邀请中显示的安全地址，然后在那里导入。";
+"Open the sender’s upload page" = "打开分享者的上传页面";
 "Open this address on a computer connected to the same network." = "在同一网络的电脑上打开此地址。";
 "Open this file with a compatible app on your phone." = "使用手机上的兼容应用打开此文件。";
 "Open this household’s secure address before importing its invitation." = "导入邀请前，请先打开此节点的安全地址。";
@@ -858,6 +864,7 @@
 "Playback closed" = "播放已关闭";
 "Playback could not start" = "无法开始播放";
 "Playback failed ({0}, {1})" = "播放失败（{0}，{1}）";
+"Playback position" = "播放位置";
 "Point this at the code on the LifeDrive sign-in page." = "对准乐盘登录页面上的配对码。";
 "Preparing background backup…" = "正在准备后台备份…";
 "Preparing backup…" = "正在准备备份…";
@@ -1009,6 +1016,8 @@
 "Scan with your phone" = "使用手机扫描";
 "Scanned from a family album." = "从家庭相册扫描。";
 "Scanned letters and certificates." = "扫描的信件和证书。";
+"Scroll to bottom" = "滚动到底部";
+"Scroll to top" = "滚动到顶部";
 "Search" = "搜索";
 "Search again" = "重新搜索";
 "Search backup filenames" = "搜索备份文件名";
@@ -1034,6 +1043,7 @@
 "Select page" = "选择此页";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "选中的聊天应用会和已备份的聊天记录一起显示在“已同步”页面。";
 "Send" = "发送";
+"Send a copy" = "发送副本";
 "Send files in your browser" = "在浏览器中发送文件";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "向此乐盘发送文件。你可以添加文件，但无法查看已有内容。";
 "Send invitation" = "发送邀请";
@@ -1041,6 +1051,7 @@
 "Sending" = "正在发送";
 "Sending the pass…" = "正在发送通行凭证…";
 "Sending to LifeDrive" = "正在发送到乐盘";
+"Sending · {0} of {1}" = "正在发送 · {0} / {1}";
 "Sending · {0}%" = "正在发送 · {0}%";
 "Sending…" = "正在发送…";
 "Sent as {0}." = "已发送为 {0}。";
@@ -1054,6 +1065,7 @@
 "Settings" = "设置";
 "Setup Instructions" = "设置说明";
 "Share" = "分享";
+"Share a link" = "分享链接";
 "Share browser URL" = "分享浏览器网址";
 "Share link" = "分享链接";
 "Share link created" = "分享链接已创建";
@@ -1348,6 +1360,7 @@
 "This video could not be loaded from your node." = "无法从节点加载此视频。";
 "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player." = "无法从节点加载此视频。请检查连接，或下载后用兼容播放器打开。";
 "This video could not be played. Try again or download it to open in another app." = "无法播放此视频。请重试，或下载后用其他应用打开。";
+"This video could not be played. Try again or download it to open it in another app." = "无法播放此视频。请重试，或下载后用其他应用打开。";
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "此 iPhone 暂不支持流式播放该视频格式。MP4 和 MOV 视频无需完整下载即可播放。";
 "This video's contents have changed." = "此视频内容已更改。";
 "Those items could not be read from your photo library." = "无法从照片图库读取这些项目。";
@@ -1426,6 +1439,7 @@
 "Uploading {0} · {1}%" = "正在上传 {0} · {1}%";
 "Uploads" = "上传";
 "Uploads can continue when you lock the screen or switch apps." = "锁定屏幕或切换应用后，上传仍可继续。";
+"Uploads go directly to the sender’s node over HTTP. Enter the share password again there." = "文件将通过 HTTP 直接上传到分享者的节点。请在该页面重新输入分享密码。";
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "上传已暂停，进度已保存。轻点“继续上传”即可继续。";
 "Uploads queued. You can leave the app." = "上传已加入队列，可以离开应用。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上传已停止，下次打开乐盘时会重试。{0}";

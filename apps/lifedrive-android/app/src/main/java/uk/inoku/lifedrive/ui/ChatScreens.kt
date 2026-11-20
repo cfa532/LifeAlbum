@@ -6,17 +6,22 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -34,7 +39,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -306,12 +310,19 @@ import java.time.format.FormatStyle
     val dark = isSystemInDarkTheme()
     val canvas = if (dark) Color(0xFF111111) else Color(0xFFEDEDED)
     var menu by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
     var attachments by remember{mutableStateOf(false)}
     var searching by remember{mutableStateOf(false)}
     var positionedInitial by remember(pageID){mutableStateOf(initial?.messages?.isNotEmpty()==true)}
     fun rememberMessages(){
         ChatPageCache.save(model.context,pageScope,pageName,CachedChatMessages(messages,loadedMonthNames,list.firstVisibleItemIndex,list.firstVisibleItemScrollOffset),ChatPageCache.messages,cacheEpoch)
+    }
+    suspend fun scrollToBottom() {
+        if (messages.isEmpty()) return
+        list.scrollToItem(messages.size)
+        val layout = list.layoutInfo
+        val last = layout.visibleItemsInfo.lastOrNull() ?: return
+        val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+        if (remaining > 0) list.scrollBy(remaining.toFloat())
     }
     LaunchedEffect(pageID){
         if(!restored){
@@ -415,7 +426,7 @@ import java.time.format.FormatStyle
     val pullNewer=rememberUpdatedState<()->Unit>({
         if(!loadingNewerByPull && !loadingHistoryByPull)scope.launch {
             loadingNewerByPull=true
-            try{refreshChat();if(!list.canScrollForward && messages.isNotEmpty())list.scrollToItem(messages.size)}finally{loadingNewerByPull=false}
+            try{refreshChat();if(!list.canScrollForward)scrollToBottom()}finally{loadingNewerByPull=false}
         }
     })
     val pullThreshold=with(LocalDensity.current){60.dp.toPx()}
@@ -447,7 +458,7 @@ import java.time.format.FormatStyle
     }
     LaunchedEffect(messages.size){
         if(!positionedInitial && messages.isNotEmpty()){
-            list.scrollToItem(messages.size);positionedInitial=true
+            scrollToBottom();positionedInitial=true
         }
     }
     DisposableEffect(lifecycleOwner,pageID,restored) {
@@ -467,10 +478,8 @@ import java.time.format.FormatStyle
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text={Text(L("Search"))},onClick={menu=false;searching=true})
                     DropdownMenuItem(text={Text(L("Refresh"))},enabled=!loading,onClick={menu=false;scope.launch{refreshChat()}})
-                    DropdownMenuItem(text={Text(L("Attachments"))},onClick={menu=false;attachments=true})
-                    DropdownMenuItem(text = { Text(L("Copy")) }, onClick = { clipboard.setText(AnnotatedString(chat.name)); menu = false })
-                    DropdownMenuItem(text = { Text(L("Load earlier messages")) }, enabled = !loading && (earlierMonth()!=null),
-                        onClick = { menu = false; scope.launch { loadMonth() } })
+                    DropdownMenuItem(text={Text(L("Attachments"))},onClick={menu=false;attachments=true},
+                        leadingIcon={Icon(Icons.Outlined.AttachFile,null)})
                 }
             }
         })
@@ -497,6 +506,30 @@ import java.time.format.FormatStyle
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                     ChatBubble(message, avatarSource,model,key)
+                }
+            }
+            if (messages.isNotEmpty()) {
+                Column(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
+                ) {
+                    val colors = IconButtonDefaults.iconButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                    )
+                    val arrow = Modifier.size(30.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape)
+                        .padding(7.dp)
+                    if (list.canScrollBackward) {
+                        IconButton(
+                            onClick = { scope.launch { list.scrollToItem(0) } },
+                            modifier = Modifier.size(48.dp), colors = colors
+                        ) { Icon(Icons.Outlined.ArrowUpward, L("Scroll to top"), arrow) }
+                    }
+                    if (list.canScrollForward) {
+                        IconButton(
+                            onClick = { scope.launch { scrollToBottom() } },
+                            modifier = Modifier.size(48.dp), colors = colors
+                        ) { Icon(Icons.Outlined.ArrowDownward, L("Scroll to bottom"), arrow) }
+                    }
                 }
             }
             if(loadingNewerByPull)CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(12.dp).size(24.dp),strokeWidth=2.dp)
@@ -632,6 +665,7 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
     var failure by remember{mutableStateOf<String?>(null)}
     var query by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<ChatGalleryItem?>(null)}
+    var gridView by remember(pageID, conversation) { mutableStateOf(true) }
     LaunchedEffect(pageID,archives.map{it.path+it.index.cid}){
         if(!restored){
             val saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.gallery)
@@ -671,27 +705,89 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
         }finally{loading=false}
     }
 
-    val shown=items.filter{item->
+    val visible=items.filter{item->
         (model.identity?.let{ChatDeletions.allows(it,model.context,item.archive.path,item.attachment,conversation)}?:false)&&
-        (conversation==null || item.attachment.conversationId==conversation || conversation in item.attachment.conversations)&&
-        (query.isBlank()||item.attachment.userName.contains(query,true))
+        (conversation==null || item.attachment.conversationId==conversation || conversation in item.attachment.conversations)
+    }
+    val shown=ChatGalleryItem.preferringOriginals(visible).filter{item->
+        query.isBlank()||item.attachment.userName.contains(query,true)
     }
     Column(Modifier.fillMaxSize()){
-        PageBar(L("Attachments"),back)
+        PageBar(L("Attachments"), back, actions = {
+            IconButton(onClick = { gridView = !gridView }) {
+                Icon(if (gridView) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
+                    if (gridView) L("List view") else L("Grid view"))
+            }
+        })
         OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,placeholder={Text(L("Search"))})
         failure?.let{Note(it,error=true)}
         if(loading && items.isEmpty())Box(Modifier.fillMaxWidth().padding(32.dp),contentAlignment=Alignment.Center){CircularProgressIndicator()}
         else if(shown.isEmpty())EmptyState(L("No attachments in this backup yet"),"",Icons.Outlined.AttachFile)
+        else if (gridView) LazyVerticalGrid(
+            columns = GridCells.Adaptive(104.dp), modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(shown, key = { it.id }) { item ->
+                Column(Modifier.fillMaxWidth().clickable { selected = item }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChatGalleryPreview(model, item, keys[item.archive.path], Modifier.fillMaxWidth().aspectRatio(1f))
+                    Text(item.attachment.userName, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(attachmentDetails(model.context, item.attachment), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         else LazyColumn(Modifier.weight(1f)){
             items(shown,key={it.id}){item->
                 ListItem(headlineContent={Text(item.attachment.userName,maxLines=2,overflow=TextOverflow.Ellipsis)},
                     supportingContent={Text(attachmentDetails(model.context,item.attachment))},
-                    leadingContent={Icon(when(item.attachment.kind){"image"->Icons.Outlined.Photo;"video"->Icons.Outlined.VideoFile;"audio"->Icons.Outlined.GraphicEq;else->Icons.Outlined.Description},null)},
+                    leadingContent={ChatGalleryPreview(model,item,keys[item.archive.path],Modifier.size(48.dp))},
                     modifier=Modifier.clickable{selected=item})
             }
         }
     }
     selected?.let{item->keys[item.archive.path]?.let{key->ChatAttachmentViewer(model,item.attachment,item.archive,key){selected=null}}}
+}
+
+@Composable private fun ChatGalleryPreview(model: AppModel, item: ChatGalleryItem, key: ByteArray?, modifier: Modifier) {
+    val attachment = item.attachment
+    val preview = if (item.archive.isWeChat) attachment.weChatThumbnail else attachment.preview
+    val identity = model.identity
+    var image by remember(identity?.scope, item.id, attachment.sha256, preview?.sha256) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(identity?.scope, item.id) { mutableStateOf(false) }
+    LaunchedEffect(identity?.scope, item.id, attachment.sha256, preview?.sha256) {
+        if (identity == null || key == null) return@LaunchedEffect
+        val original = attachment.userFile?.takeIf { it.isImage }
+        if (original == null && preview?.isImage != true) return@LaunchedEffect
+        loading = true
+        try {
+            val cached = original?.let { ChatAttachmentFiles.cachedFile(model.context, identity, it, item.archive, key) }
+            val file = cached ?: preview?.takeIf { it.isImage }?.let {
+                ChatAttachmentFiles.file(model.context, identity, it, item.archive, key)
+            }
+            val decoded = file?.let { withContext(Dispatchers.Default) { chatAttachmentBitmap(it, 540) } }
+            currentCoroutineContext().ensureActive()
+            if (model.identity?.scope == identity.scope) image = decoded
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { image = null }
+        finally { loading = false }
+    }
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        val bitmap = image
+        when {
+            bitmap != null -> Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            loading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else -> Icon(when (attachment.kind) {
+                "image" -> Icons.Outlined.Photo
+                "video" -> Icons.Outlined.VideoFile
+                "audio" -> Icons.Outlined.GraphicEq
+                else -> Icons.Outlined.Description
+            }, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (attachment.kind == "video" && bitmap != null) {
+            Icon(Icons.Outlined.PlayCircle, null, Modifier.size(28.dp), tint = Color.White)
+        }
+    }
 }
 
 private fun attachmentDetails(context:android.content.Context,attachment:ChatAttachment):String {

@@ -70,6 +70,61 @@ struct ChatGalleryItem:Identifiable,Sendable {
     let attachment:ChatAttachment
     let archive:ChatArchive
     var id:String {archive.path+"/"+attachment.id}
+
+    private var variant: (family: String, rank: Int) {
+        guard archive.isWeChat else { return (id, 0) }
+        var path = attachment.relative_path ?? ""
+        if path.isEmpty {
+            let conversations = [attachment.conversation_id ?? ""] + (attachment.conversation_ids ?? [])
+            guard let conversation = conversations.first(where: { !$0.isEmpty }) else { return (id, 0) }
+            path = "legacy/" + conversation + "/" + attachment.name
+        }
+        if attachment.kind == "image", attachment.format == "wechat-dat" {
+            for (suffix, rank) in [("_h.dat", 0), ("_t.dat", 2), (".dat", 1)] {
+                if path.hasSuffix(suffix) {
+                    return (archive.path + "/image/" + String(path.dropLast(suffix.count)), rank)
+                }
+            }
+        }
+        if attachment.kind == "video" {
+            let ext = (path as NSString).pathExtension
+            let suffix = ext.isEmpty ? "" : "." + ext
+            let base = String(path.dropLast(suffix.count))
+            if base.hasSuffix("_raw") {
+                return (archive.path + "/video/" + String(base.dropLast(4)) + suffix, 0)
+            }
+            return (archive.path + "/video/" + path, 1)
+        }
+        return (id, 0)
+    }
+
+    /// Apply after conversation/deletion filtering, before searching filenames.
+    static func preferringOriginals(_ items: [ChatGalleryItem]) -> [ChatGalleryItem] {
+        let candidates = items.filter { $0.attachment.kind != "preview" }
+        var preferred: [String: (id: String, priority: (Int, Int))] = [:]
+        var previews = Set<String>()
+        for item in candidates {
+            let variant = item.variant
+            // A usable thumbnail wins over an original that could not be decoded.
+            let priority = (item.attachment.userFile == nil ? 1 : 0, variant.rank)
+            if preferred[variant.family].map({ $0.priority <= priority }) != true {
+                preferred[variant.family] = (item.id, priority)
+            }
+            if let original = item.attachment.userFile {
+                for preview in [item.attachment.preview, item.attachment.thumbnail].compactMap({ $0 })
+                    where preview.id != original.id {
+                    previews.insert(item.archive.path + "/" + preview.id)
+                }
+            }
+        }
+        var seen = Set<String>()
+        return candidates.filter { item in
+            preferred[item.variant.family]?.id == item.id &&
+            !previews.contains(item.id) &&
+            !previews.contains(item.archive.path + "/" + (item.attachment.userFile?.id ?? item.attachment.id)) &&
+            seen.insert(item.id).inserted
+        }
+    }
 }
 
 struct CachedGalleryAccount:Codable,Sendable {

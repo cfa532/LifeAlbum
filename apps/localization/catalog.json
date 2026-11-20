@@ -1638,7 +1638,17 @@
     "Unlimited opens": "Unlimited opens",
     "Expires {0}": "Expires {0}",
     "{0} downloads": "{0} downloads",
-    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there."
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.",
+    "Scroll to top": "Scroll to top",
+    "Scroll to bottom": "Scroll to bottom",
+    "Sending · {0} of {1}": "Sending · {0} of {1}",
+    "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.",
+    "Open the sender’s upload page": "Open the sender’s upload page",
+    "This video could not be played. Try again or download it to open it in another app.": "This video could not be played. Try again or download it to open it in another app.",
+    "Share a link": "Share a link",
+    "Send a copy": "Send a copy",
+    "Playback position": "Playback position",
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "Copies your devices saved to this node. Turn on Auto sync on your phone to add more."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3279,7 +3289,17 @@
     "Unlimited opens": "不限打开次数",
     "Expires {0}": "{0} 到期",
     "{0} downloads": "{0} 次下载",
-    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未启用 HTTPS 时，网络驱动器中的文件夹只能以不超过 4 GB 的 ZIP 下载。如需取消此限制，请在路由器上设置端口转发，将 TCP 端口 {0} 转发到此节点；乐盘会在几分钟内自动设置 HTTPS。也可以将文件夹复制到“文件”后再分享。"
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未启用 HTTPS 时，网络驱动器中的文件夹只能以不超过 4 GB 的 ZIP 下载。如需取消此限制，请在路由器上设置端口转发，将 TCP 端口 {0} 转发到此节点；乐盘会在几分钟内自动设置 HTTPS。也可以将文件夹复制到“文件”后再分享。",
+    "Scroll to top": "滚动到顶部",
+    "Scroll to bottom": "滚动到底部",
+    "Sending · {0} of {1}": "正在发送 · {0} / {1}",
+    "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "文件将通过 HTTP 直接上传到分享者的节点。请在该页面重新输入分享密码。",
+    "Open the sender’s upload page": "打开分享者的上传页面",
+    "This video could not be played. Try again or download it to open it in another app.": "无法播放此视频。请重试，或下载后用其他应用打开。",
+    "Share a link": "分享链接",
+    "Send a copy": "发送副本",
+    "Playback position": "播放位置",
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "设备保存到此节点的副本。在手机上开启自动同步以添加更多内容。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4920,7 +4940,17 @@
     "Unlimited opens": "不限開啟次數",
     "Expires {0}": "{0} 到期",
     "{0} downloads": "{0} 次下載",
-    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。"
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。",
+    "Scroll to top": "捲動至頂部",
+    "Scroll to bottom": "捲動至底部",
+    "Sending · {0} of {1}": "正在傳送 · {0} / {1}",
+    "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "檔案將透過 HTTP 直接上傳到分享者的節點。請在該頁面重新輸入分享密碼。",
+    "Open the sender’s upload page": "開啟分享者的上傳頁面",
+    "This video could not be played. Try again or download it to open it in another app.": "無法播放此影片。請重試，或下載後用其他 App 開啟。",
+    "Share a link": "分享連結",
+    "Send a copy": "傳送副本",
+    "Playback position": "播放位置",
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "裝置儲存到此節點的副本。在手機上開啟自動同步以新增更多內容。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6561,6 +6591,16 @@
     "Unlimited opens": "利用回数無制限",
     "Expires {0}": "{0}に期限切れ",
     "{0} downloads": "ダウンロード{0}回",
-    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "HTTPS がない場合、ネットワークドライブのフォルダは最大 4 GB の ZIP としてダウンロードされます。この制限をなくすには、ルーターで TCP ポート {0} をこのノードに転送してください。数分で LePan が HTTPS を設定します。フォルダを「ファイル」にコピーしてから共有することもできます。"
+    "Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.": "HTTPS がない場合、ネットワークドライブのフォルダは最大 4 GB の ZIP としてダウンロードされます。この制限をなくすには、ルーターで TCP ポート {0} をこのノードに転送してください。数分で LePan が HTTPS を設定します。フォルダを「ファイル」にコピーしてから共有することもできます。",
+    "Scroll to top": "先頭へスクロール",
+    "Scroll to bottom": "末尾へスクロール",
+    "Sending · {0} of {1}": "送信中 · {1} 中 {0}",
+    "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.": "ファイルは HTTP で送信者のノードへ直接アップロードされます。移動先で共有パスワードをもう一度入力してください。",
+    "Open the sender’s upload page": "送信者のアップロードページを開く",
+    "This video could not be played. Try again or download it to open it in another app.": "この動画を再生できませんでした。もう一度試すか、ダウンロードして別のアプリで開いてください。",
+    "Share a link": "リンクを共有",
+    "Send a copy": "コピーを送信",
+    "Playback position": "再生位置",
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。"
   }
 }

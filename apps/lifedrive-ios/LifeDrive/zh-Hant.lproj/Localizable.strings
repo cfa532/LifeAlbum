@@ -6,6 +6,8 @@
 " {0} could not be read." = " {0} 個檔案無法讀取。";
 " · administrator" = " · 管理員";
 " · password" = " · 需要密碼";
+"0 means never expires" = "0 表示永不過期";
+"0 means no limit" = "0 表示不限次數";
 "12 min 48 sec · Recorded on iPhone" = "12分48秒 · 使用 iPhone 錄製";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4–64 個字元";
@@ -190,6 +192,7 @@
 "Choose profile picture" = "選擇大頭貼";
 "Choose the file again to restart its upload." = "請重新選擇檔案以重新上傳。";
 "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "選擇保留此傳入檔案時的儲存資料夾。由於原來的檔案請求連結已不存在，需要重新選擇資料夾。";
+"Choose the node’s local address." = "選擇節點的區域網路位址。";
 "Choose this folder again to restore access." = "請重新選擇此資料夾以恢復存取。";
 "Choose when the link stops working and how many times the item can be downloaded." = "設定連結有效期和項目可下載的次數。";
 "Chrome" = "Chrome";
@@ -351,6 +354,7 @@
 "Double-click an item or choose Details from its three-dot menu." = "按兩下項目，或在三點選單中選擇「詳細資訊」。";
 "Download" = "下載";
 "Download ZIP" = "下載 ZIP";
+"Download ZIP over LAN" = "透過區域網路下載 ZIP";
 "Download cancelled." = "下載已取消。";
 "Download file" = "下載檔案";
 "Download limit" = "下載次數上限";
@@ -412,6 +416,7 @@
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "此手機在這裡備份的所有內容將移入備份垃圾桶。下次自動同步會重新開始備份此資料夾。清空垃圾桶才會釋放節點空間。";
 "Expires in days" = "有效天數";
 "Expires in {0} days · {1} {2}" = "{0} 天後到期 · {1} {2}";
+"Expires {0}" = "{0} 到期";
 "Expires {0} · {1} downloads" = "{0} 到期 · {1} 次下載";
 "Expires {0} · {1} {2}" = "{0} 到期 · {1} {2}";
 "Expiry date" = "到期日期";
@@ -622,7 +627,6 @@
 "Loading this backup folder…" = "正在載入此備份資料夾…";
 "Loading this folder…" = "正在載入此資料夾…";
 "Loading video" = "正在載入影片";
-"Playback position" = "播放位置";
 "Loading was interrupted. Try again." = "載入已中斷，請重試。";
 "Loading your backups…" = "正在載入備份…";
 "Loading…" = "正在載入…";
@@ -675,6 +679,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "目前無法探索網路。您仍可手動輸入伺服器。";
 "Network drive connection" = "網路磁碟連線";
 "Network drives" = "網路磁碟機";
+"Never expires" = "永不過期";
 "New connection" = "新增連線";
 "New device" = "新裝置";
 "New folder" = "新增資料夾";
@@ -682,6 +687,7 @@
 "Next file" = "下一個檔案";
 "Next item" = "下一個項目";
 "Next page" = "下一頁";
+"No LAN download address is available." = "沒有可用的區域網路下載位址。";
 "No WeChat backup yet." = "尚無微信備份。";
 "No app can open this file. Save or share it instead." = "沒有可開啟此檔案的應用程式，請儲存或分享。";
 "No attachments in this backup yet" = "此備份中還沒有附件";
@@ -689,6 +695,7 @@
 "No backups listed" = "沒有備份";
 "No chats match “{0}”." = "沒有與「{0}」相符的聊天。";
 "No completed uploads in this browser." = "此瀏覽器中沒有已完成的上傳。";
+"No download limit" = "不限下載次數";
 "No downloads yet" = "尚無下載";
 "No file ticket returned" = "未傳回檔案存取票證";
 "No files" = "沒有檔案";
@@ -700,6 +707,7 @@
 "No matching files" = "沒有符合的檔案";
 "No messages match “{0}”." = "沒有與「{0}」相符的訊息。";
 "No network drives linked yet." = "尚未連結網路磁碟機。";
+"No public download address is available." = "沒有可用的公網下載位址。";
 "No readable files or folders were dropped." = "拖入的內容沒有可讀取的檔案或資料夾。";
 "No request links. Use Request files to make one." = "沒有收件連結。使用「請求檔案」建立一個。";
 "No results" = "沒有結果";
@@ -759,6 +767,7 @@
 "Open shared file" = "開啟分享檔案";
 "Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive." = "在瀏覽器中開啟位址，然後在此掃描 QR Code 並核准。瀏覽器會獲得獨立且可撤銷的個人雲端硬碟工作階段。";
 "Open the secure address shown in the invitation, then import it there." = "開啟邀請中顯示的安全位址，然後在那裡匯入。";
+"Open the sender’s upload page" = "開啟分享者的上傳頁面";
 "Open this address on a computer connected to the same network." = "在同一網路的電腦上開啟此位址。";
 "Open this file with a compatible app on your phone." = "使用手機上的相容 App 開啟此檔案。";
 "Open this household’s secure address before importing its invitation." = "匯入邀請前，請先開啟此節點的安全位址。";
@@ -855,6 +864,7 @@
 "Playback closed" = "播放已關閉";
 "Playback could not start" = "無法開始播放";
 "Playback failed ({0}, {1})" = "播放失敗（{0}，{1}）";
+"Playback position" = "播放位置";
 "Point this at the code on the LifeDrive sign-in page." = "對準樂盤登入頁面上的配對碼。";
 "Preparing background backup…" = "正在準備背景備份…";
 "Preparing backup…" = "正在準備備份…";
@@ -1006,6 +1016,8 @@
 "Scan with your phone" = "使用手機掃描";
 "Scanned from a family album." = "從家庭相簿掃描。";
 "Scanned letters and certificates." = "掃描的信件和證書。";
+"Scroll to bottom" = "捲動至底部";
+"Scroll to top" = "捲動至頂部";
 "Search" = "搜尋";
 "Search again" = "重新搜尋";
 "Search backup filenames" = "搜尋備份檔案名稱";
@@ -1039,6 +1051,7 @@
 "Sending" = "正在傳送";
 "Sending the pass…" = "正在傳送通行憑證…";
 "Sending to LifeDrive" = "正在傳送到樂盤";
+"Sending · {0} of {1}" = "正在傳送 · {0} / {1}";
 "Sending · {0}%" = "正在傳送 · {0}%";
 "Sending…" = "正在傳送…";
 "Sent as {0}." = "已傳送為 {0}。";
@@ -1347,6 +1360,7 @@
 "This video could not be loaded from your node." = "無法從節點載入此影片。";
 "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player." = "無法從節點載入此影片。請檢查連接，或下載後用相容播放器開啟。";
 "This video could not be played. Try again or download it to open in another app." = "無法播放此影片。請再試一次，或下載後使用其他應用程式開啟。";
+"This video could not be played. Try again or download it to open it in another app." = "無法播放此影片。請重試，或下載後用其他 App 開啟。";
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "此 iPhone 暫不支援串流播放此影片格式。MP4 和 MOV 影片無需完整下載即可播放。";
 "This video's contents have changed." = "此影片內容已變更。";
 "Those items could not be read from your photo library." = "無法從照片圖庫讀取這些項目。";
@@ -1379,6 +1393,7 @@
 "Unavailable" = "無法使用";
 "Unchecked" = "未勾選";
 "Unknown storage area." = "未知儲存區域。";
+"Unlimited opens" = "不限開啟次數";
 "Unlock" = "解鎖";
 "Unlock the phone and open LePan to restore photo backup access." = "請解鎖手機並開啟樂盤，以恢復照片備份存取。";
 "Unreachable" = "無法連接";
@@ -1424,6 +1439,7 @@
 "Uploading {0} · {1}%" = "正在上傳 {0} · {1}%";
 "Uploads" = "上傳";
 "Uploads can continue when you lock the screen or switch apps." = "鎖定螢幕或切換 App 後，上傳仍可繼續。";
+"Uploads go directly to the sender’s node over HTTP. Enter the share password again there." = "檔案將透過 HTTP 直接上傳到分享者的節點。請在該頁面重新輸入分享密碼。";
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "上傳已暫停，進度已儲存。點一下「繼續上傳」即可繼續。";
 "Uploads queued. You can leave the app." = "上傳已加入佇列，可以離開 App。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上傳已停止，下次開啟樂盤時會重試。{0}";
@@ -1470,6 +1486,7 @@
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
+"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";
@@ -1554,6 +1571,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "已檢查 {0} 個副本，{1} 個無法同步。點一下「立即同步」重試。";
 "{0} created on LifeDrive." = "已在樂盤上建立 {0}。";
 "{0} downloaded as a ZIP file." = "已將 {0} 下載為 ZIP 檔案。";
+"{0} downloads" = "{0} 次下載";
 "{0} files could not be searched by contents." = "{0} 個檔案無法搜尋內容。";
 "{0} files delivered · {1} failed. You can retry the failed files." = "已傳送 {0} 個檔案 · {1} 個失敗。你可以重試失敗的檔案。";
 "{0} files delivered. Completed files are skipped when you retry." = "已確認送達 {0} 個檔案。重試時會跳過已完成的檔案。";
@@ -1630,11 +1648,3 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
-"Never expires" = "永不過期";
-"0 means no limit" = "0 表示不限次數";
-"0 means never expires" = "0 表示永不過期";
-"No download limit" = "不限下載次數";
-"Unlimited opens" = "不限開啟次數";
-"Expires {0}" = "{0} 到期";
-"{0} downloads" = "{0} 次下載";
-"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。";

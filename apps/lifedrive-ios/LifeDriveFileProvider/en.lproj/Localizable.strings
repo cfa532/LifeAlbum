@@ -6,8 +6,8 @@
 " {0} could not be read." = " {0} could not be read.";
 " · administrator" = " · administrator";
 " · password" = " · password";
-"0 means no limit" = "0 means no limit";
 "0 means never expires" = "0 means never expires";
+"0 means no limit" = "0 means no limit";
 "12 min 48 sec · Recorded on iPhone" = "12 min 48 sec · Recorded on iPhone";
 "1998 — Summer in Hangzhou.jpg" = "1998 — Summer in Hangzhou.jpg";
 "4-64 characters" = "4-64 characters";
@@ -192,6 +192,7 @@
 "Choose profile picture" = "Choose profile picture";
 "Choose the file again to restart its upload." = "Choose the file again to restart its upload.";
 "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists.";
+"Choose the node’s local address." = "Choose the node’s local address.";
 "Choose this folder again to restore access." = "Choose this folder again to restore access.";
 "Choose when the link stops working and how many times the item can be downloaded." = "Choose when the link stops working and how many times the item can be downloaded.";
 "Chrome" = "Chrome";
@@ -263,6 +264,7 @@
 "Copy to My files could not be completed." = "Copy to My files could not be completed.";
 "Copy upgrade command" = "Copy upgrade command";
 "Copy {0}" = "Copy {0}";
+"Copying in the backend." = "Copying in the backend.";
 "Copying in the background. View progress in Share & receive." = "Copying in the background. View progress in Share & receive.";
 "Copying was interrupted. Try Copy to Files again." = "Copying was interrupted. Try Copy to Files again.";
 "Copying {0} to {1}…" = "Copying {0} to {1}…";
@@ -352,6 +354,7 @@
 "Double-click an item or choose Details from its three-dot menu." = "Double-click an item or choose Details from its three-dot menu.";
 "Download" = "Download";
 "Download ZIP" = "Download ZIP";
+"Download ZIP over LAN" = "Download ZIP over LAN";
 "Download cancelled." = "Download cancelled.";
 "Download file" = "Download file";
 "Download limit" = "Download limit";
@@ -684,6 +687,7 @@
 "Next file" = "Next file";
 "Next item" = "Next item";
 "Next page" = "Next page";
+"No LAN download address is available." = "No LAN download address is available.";
 "No WeChat backup yet." = "No WeChat backup yet.";
 "No app can open this file. Save or share it instead." = "No app can open this file. Save or share it instead.";
 "No attachments in this backup yet" = "No attachments in this backup yet";
@@ -703,6 +707,7 @@
 "No matching files" = "No matching files";
 "No messages match “{0}”." = "No messages match “{0}”.";
 "No network drives linked yet." = "No network drives linked yet.";
+"No public download address is available." = "No public download address is available.";
 "No readable files or folders were dropped." = "No readable files or folders were dropped.";
 "No request links. Use Request files to make one." = "No request links. Use Request files to make one.";
 "No results" = "No results";
@@ -762,6 +767,7 @@
 "Open shared file" = "Open shared file";
 "Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive." = "Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive.";
 "Open the secure address shown in the invitation, then import it there." = "Open the secure address shown in the invitation, then import it there.";
+"Open the sender’s upload page" = "Open the sender’s upload page";
 "Open this address on a computer connected to the same network." = "Open this address on a computer connected to the same network.";
 "Open this file with a compatible app on your phone." = "Open this file with a compatible app on your phone.";
 "Open this household’s secure address before importing its invitation." = "Open this household’s secure address before importing its invitation.";
@@ -858,6 +864,7 @@
 "Playback closed" = "Playback closed";
 "Playback could not start" = "Playback could not start";
 "Playback failed ({0}, {1})" = "Playback failed ({0}, {1})";
+"Playback position" = "Playback position";
 "Point this at the code on the LifeDrive sign-in page." = "Point this at the code on the LePan sign-in page.";
 "Preparing background backup…" = "Preparing background backup…";
 "Preparing backup…" = "Preparing backup…";
@@ -1009,6 +1016,8 @@
 "Scan with your phone" = "Scan with your phone";
 "Scanned from a family album." = "Scanned from a family album.";
 "Scanned letters and certificates." = "Scanned letters and certificates.";
+"Scroll to bottom" = "Scroll to bottom";
+"Scroll to top" = "Scroll to top";
 "Search" = "Search";
 "Search again" = "Search again";
 "Search backup filenames" = "Search backup filenames";
@@ -1034,6 +1043,7 @@
 "Select page" = "Select page";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "Selected chat apps appear on the Synced page with their backed-up chats.";
 "Send" = "Send";
+"Send a copy" = "Send a copy";
 "Send files in your browser" = "Send files in your browser";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "Send files to this LePan. You can add files here; you cannot see what the drive already holds.";
 "Send invitation" = "Send invitation";
@@ -1041,6 +1051,7 @@
 "Sending" = "Sending";
 "Sending the pass…" = "Sending the pass…";
 "Sending to LifeDrive" = "Sending to LePan";
+"Sending · {0} of {1}" = "Sending · {0} of {1}";
 "Sending · {0}%" = "Sending · {0}%";
 "Sending…" = "Sending…";
 "Sent as {0}." = "Sent as {0}.";
@@ -1054,6 +1065,7 @@
 "Settings" = "Settings";
 "Setup Instructions" = "Setup Instructions";
 "Share" = "Share";
+"Share a link" = "Share a link";
 "Share browser URL" = "Share browser URL";
 "Share link" = "Share link";
 "Share link created" = "Share link created";
@@ -1348,6 +1360,7 @@
 "This video could not be loaded from your node." = "This video could not be loaded from your node.";
 "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player." = "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.";
 "This video could not be played. Try again or download it to open in another app." = "This video could not be played. Try again or download it to open in another app.";
+"This video could not be played. Try again or download it to open it in another app." = "This video could not be played. Try again or download it to open it in another app.";
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.";
 "This video's contents have changed." = "This video's contents have changed.";
 "Those items could not be read from your photo library." = "Those items could not be read from your photo library.";
@@ -1426,6 +1439,7 @@
 "Uploading {0} · {1}%" = "Uploading {0} · {1}%";
 "Uploads" = "Uploads";
 "Uploads can continue when you lock the screen or switch apps." = "Uploads can continue when you lock the screen or switch apps.";
+"Uploads go directly to the sender’s node over HTTP. Enter the share password again there." = "Uploads go directly to the sender’s node over HTTP. Enter the share password again there.";
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "Uploads paused. Progress is saved; tap Resume uploads to continue.";
 "Uploads queued. You can leave the app." = "Uploads queued. You can leave the app.";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "Uploads stopped. They retry when you next open LePan. {0}";

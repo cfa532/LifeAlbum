@@ -440,10 +440,11 @@ private struct ChatMessagePage: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { searching = true } label: { Label(L("Search"), systemImage: "magnifyingglass") }
-                    NavigationLink(L("Attachments")) { ChatAttachmentsView(archives:[chat.archive],keys:[chat.archive.path:key],conversationID:chat.id) }
-                    Button { UIPasteboard.general.string = chat.name } label: { Label(L("Copy"), systemImage: "doc.on.doc") }
-                    Button(L("Load earlier messages")) { Task { await loadMonth() } }
-                        .disabled(loading || !hasEarlier)
+                    NavigationLink {
+                        ChatAttachmentsView(archives:[chat.archive],keys:[chat.archive.path:key],conversationID:chat.id)
+                    } label: {
+                        Label(L("Attachments"), systemImage: "paperclip")
+                    }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.primary) }
                 .accessibilityLabel(L("More actions for {0}", chat.name))
             }
@@ -713,6 +714,7 @@ private struct ChatMessageTable: UIViewControllerRepresentable {
 
 private final class ChatMessageTableController: UITableViewController {
     private enum ScrollAnchor {
+        case top
         case message(Int, CGFloat)
         case bottom
     }
@@ -722,6 +724,10 @@ private final class ChatMessageTableController: UITableViewController {
     private var heights: [Int: CGFloat] = [:]
     private var pullStart: CGPoint?
     private let earlierButton = UIButton(type: .system)
+    private let scrollButtons = UIStackView()
+    private let topButton = UIButton(type: .system)
+    private let bottomButton = UIButton(type: .system)
+    private var scrollButtonsCenter: NSLayoutConstraint?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -739,6 +745,42 @@ private final class ChatMessageTableController: UITableViewController {
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(loadEarlier), for: .valueChanged)
         refreshControl = refresh
+
+        scrollButtons.axis = .vertical
+        scrollButtons.spacing = 0
+        scrollButtons.translatesAutoresizingMaskIntoConstraints = false
+        for (button, image, label, action) in [
+            (topButton, "arrow.up", L("Scroll to top"), #selector(scrollToTop)),
+            (bottomButton, "arrow.down", L("Scroll to bottom"), #selector(scrollToBottom))
+        ] {
+            var configuration = UIButton.Configuration.plain()
+            configuration.image = UIImage(systemName: image)
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            configuration.baseForegroundColor = UIColor.tintColor.withAlphaComponent(0.8)
+            configuration.background.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.6)
+            configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 7)
+            configuration.background.cornerRadius = 15
+            configuration.cornerStyle = .fixed
+            button.configuration = configuration
+            button.accessibilityLabel = label
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.isHidden = true
+            button.translatesAutoresizingMaskIntoConstraints = false
+            scrollButtons.addArrangedSubview(button)
+            let height = button.heightAnchor.constraint(equalToConstant: 44)
+            height.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 44),
+                height
+            ])
+        }
+        tableView.addSubview(scrollButtons)
+        let center = scrollButtons.centerYAnchor.constraint(equalTo: tableView.frameLayoutGuide.centerYAnchor)
+        scrollButtonsCenter = center
+        NSLayoutConstraint.activate([
+            scrollButtons.trailingAnchor.constraint(equalTo: tableView.frameLayoutGuide.trailingAnchor, constant: -6),
+            center
+        ])
     }
 
     func update(_ next: ChatMessageTable) {
@@ -790,13 +832,20 @@ private final class ChatMessageTableController: UITableViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        scrollButtonsCenter?.constant = (tableView.adjustedContentInset.top - tableView.adjustedContentInset.bottom) / 2
+        tableView.bringSubviewToFront(scrollButtons)
+        defer { updateScrollButtons() }
         guard tableView.bounds.height > 0, let pendingAnchor, let messages = content?.messages,
               !messages.isEmpty else { return }
         self.pendingAnchor = nil
         tableView.layoutIfNeeded()
         switch pendingAnchor {
+        case .top:
+            tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: -tableView.adjustedContentInset.top), animated: false)
         case .bottom:
             tableView.scrollToRow(at: IndexPath(row: messages.count - 1, section: 0), at: .bottom, animated: false)
+            tableView.layoutIfNeeded()
+            tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: bottomOffset), animated: false)
         case .message(let id, let offset):
             let row = messages.firstIndex { $0.id == id } ?? messages.firstIndex { $0.id > id } ?? messages.count - 1
             let path = IndexPath(row: row, section: 0)
@@ -829,7 +878,27 @@ private final class ChatMessageTableController: UITableViewController {
         content.readingPosition.id = content.messages[first.row].id
     }
 
-    override func scrollViewDidScroll(_ scrollView: UIScrollView) { rememberPosition() }
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        rememberPosition()
+        updateScrollButtons()
+    }
+
+    private func updateScrollButtons() {
+        let top = -tableView.adjustedContentInset.top
+        let canScroll = content?.messages.isEmpty == false && bottomOffset > top + 1
+        topButton.isHidden = !canScroll || tableView.contentOffset.y <= top + 1
+        bottomButton.isHidden = !canScroll || tableView.contentOffset.y >= bottomOffset - 1
+    }
+
+    @objc private func scrollToTop() {
+        pendingAnchor = .top
+        view.setNeedsLayout()
+    }
+
+    @objc private func scrollToBottom() {
+        pendingAnchor = .bottom
+        view.setNeedsLayout()
+    }
 
     @objc private func loadEarlier() {
         guard let content else { return }
@@ -997,6 +1066,7 @@ private struct ChatAttachmentsPage: View {
     @State private var failure: String?
     @State private var query=""
     @State private var selected: ChatGalleryItem?
+    @State private var gridView = true
     let cacheScope:String
     let cacheName:String
     let cacheEpoch:UInt64
@@ -1011,26 +1081,33 @@ private struct ChatAttachmentsPage: View {
     }
 
     private var shown:[ChatGalleryItem] {
-        items.filter { item in
+        let visible = items.filter { item in
             ChatDeletions.allows(item.attachment,archive:item.archive.path,conversation:conversationID) &&
-            (conversationID==nil || item.attachment.conversation_id==conversationID || item.attachment.conversation_ids?.contains(conversationID ?? "")==true) &&
-            (query.isEmpty || item.attachment.userName.localizedCaseInsensitiveContains(query))
+            (conversationID==nil || item.attachment.conversation_id==conversationID || item.attachment.conversation_ids?.contains(conversationID ?? "")==true)
+        }
+        return ChatGalleryItem.preferringOriginals(visible).filter { item in
+            query.isEmpty || item.attachment.userName.localizedCaseInsensitiveContains(query)
         }
     }
     var body: some View {
-        List {
+        VStack(spacing: 0) {
             if let failure { Text(failure).foregroundStyle(.red) }
-            ForEach(shown) { item in
-                Button { selected=item } label: {
-                    HStack(spacing:12) {
-                        Image(systemName:item.attachment.kind=="image" ? "photo" : item.attachment.kind=="video" ? "video" : item.attachment.kind=="audio" ? "waveform" : "doc")
-                            .font(.title2).frame(width:32)
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(item.attachment.userName).foregroundStyle(.primary).lineLimit(2)
-                            Text(item.attachment.userDetails).font(.caption).foregroundStyle(.secondary)
+            if gridView {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)], spacing: 16) {
+                        ForEach(shown) { item in
+                            attachmentButton(item, grid: true)
                         }
                     }
+                    .padding(16)
                 }
+            } else {
+                List {
+                    ForEach(shown) { item in
+                        attachmentButton(item, grid: false)
+                    }
+                }
+                .listStyle(.plain)
             }
         }
         .overlay {
@@ -1039,6 +1116,14 @@ private struct ChatAttachmentsPage: View {
         }
         .navigationTitle(L("Attachments")).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:L("Search"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { gridView.toggle() } label: {
+                    Label(gridView ? L("List view") : L("Grid view"),
+                          systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                }
+            }
+        }
         .task {
             if !restored {
                 if let saved=await ChatPageCache.shared.load(CachedChatGallery.self,scope:cacheScope,name:cacheName) {cachedGallery=saved;items=saved.items;loading=false}
@@ -1048,6 +1133,34 @@ private struct ChatAttachmentsPage: View {
         }.refreshable { if restored {await load()} }
         .sheet(item:$selected) { item in if let key=keys[item.archive.path] { ChatAttachmentViewer(attachment:item.attachment,archive:item.archive,key:key) } }
     }
+
+    private func attachmentButton(_ item: ChatGalleryItem, grid: Bool) -> some View {
+        Button { selected = item } label: {
+            if grid {
+                VStack(alignment: .leading, spacing: 6) {
+                    ChatGalleryPreview(attachment: item.attachment, archive: item.archive, key: keys[item.archive.path])
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Text(item.attachment.userName).font(.subheadline).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(item.attachment.userDetails).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    ChatGalleryPreview(attachment: item.attachment, archive: item.archive, key: keys[item.archive.path])
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.attachment.userName).lineLimit(2)
+                        Text(item.attachment.userDetails).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
     private func load() async {
         guard let identity=model.identity else{return}
         loading=true;defer{loading=false};failure=nil
@@ -1077,6 +1190,48 @@ private struct ChatAttachmentsPage: View {
         guard !Task.isCancelled,cacheEpoch==ChatPageCache.shared.epoch else{return}
         cachedGallery=snapshot;items=snapshot.items
         ChatPageCache.shared.save(snapshot,scope:cacheScope,name:cacheName,epoch:cacheEpoch)
+    }
+}
+
+private struct ChatGalleryPreview: View {
+    let attachment: ChatAttachment
+    let archive: ChatArchive
+    let key: SymmetricKey?
+    @EnvironmentObject private var model: AppModel
+    @State private var image: UIImage?
+    @State private var loading = false
+
+    var body: some View {
+        Color(.secondarySystemFill)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if loading {
+                    ProgressView()
+                } else {
+                    Image(systemName: attachment.kind == "image" ? "photo" : attachment.kind == "video" ? "video" : attachment.kind == "audio" ? "waveform" : "doc")
+                        .font(.title2).foregroundStyle(.secondary)
+                }
+            }
+            .clipped()
+            .overlay {
+                if attachment.kind == "video", image != nil {
+                    Image(systemName: "play.circle.fill").font(.title2)
+                        .foregroundStyle(.white, .black.opacity(0.35))
+                }
+            }
+            .accessibilityHidden(true)
+            .task(id: "\(attachment.sha256):\(attachment.preview?.sha256 ?? ""):\(attachment.weChatThumbnail?.sha256 ?? "")") {
+                guard let key, let identity = model.identity else { return }
+                loading = true
+                defer { loading = false }
+                do {
+                    let client = DriveClient(identity: identity, backups: true)
+                    let cover = try await ChatAttachmentFiles.shared.cover(attachment, archive: archive, key: key, client: client)
+                    guard !Task.isCancelled, identity.cacheIdentity == model.identity?.cacheIdentity else { return }
+                    image = cover
+                } catch is CancellationError {} catch { image = nil }
+            }
     }
 }
 

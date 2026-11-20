@@ -117,6 +117,43 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
         }
         return result
     }
+
+    /** A folder snapshot can take minutes. Submit once and poll its receipt;
+     *  never repeat publication after the bridge loses its response. */
+    suspend fun createShare(values: Map<String, String>): JSONObject {
+        if (identity.transport == "legacy" || values["kind"] == "upload") return call("share_create", values)
+        val token = values.getValue("token")
+        val statusValues = mapOf("token" to token)
+        val completed = withTimeoutOrNull(15 * 60_000L) {
+            var legacyRecovery = false
+            var result = try { call("share_create", values + mapOf("async" to "1")) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!NodeConnection.connectionFailure(e) && !e.message.orEmpty().contains("household service: context deadline exceeded")) throw e
+                try { call("share_status", statusValues) }
+                catch (statusError: CancellationException) { throw statusError }
+                catch (statusError: Exception) {
+                    // Older nodes continue the original request after the bridge's
+                    // deadline. Its completed journal entry is the receipt.
+                    if (!statusError.message.orEmpty().contains("operation share_status is not available")) throw statusError
+                    legacyRecovery = true
+                    JSONObject().put("status", "creating")
+                }
+            }
+            while (result.optString("status") == "creating") {
+                delay(2000)
+                result = if (legacyRecovery) {
+                    val share = call("share_list").rows("shares").firstOrNull { it.optString("token") == token }
+                    if (share == null) JSONObject().put("status", "creating") else JSONObject().put("share", share)
+                } else call("share_status", statusValues)
+            }
+            if (result.optString("status") == "failed") error(result.optString("error").ifEmpty { L("The node did not confirm that the share link was created.") })
+            check(result.optJSONObject("share")?.optString("token") == token) { L("The node did not confirm that the share link was created.") }
+            result
+        }
+        return checkNotNull(completed) { L("The node did not confirm that the share link was created.") }
+    }
+
     suspend fun prepareBackupUploads() {
         check(area == "backups" && identity.transport != "legacy") { L("Pair a household node to use separate backup storage.") }
         check(call("health").optInt("node_staging") == 1) { L("Update your LifeDrive node to enable upload-first backups.") }

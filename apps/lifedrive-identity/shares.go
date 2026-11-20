@@ -110,6 +110,16 @@ func (r *managedShare) view() map[string]any {
 // Called with s.mu held. The drive gate protects publication against file
 // mutations and concurrent share operations; Leither calls release s.mu.
 func (s *service) shareEntry(u *user, d *device, request request) (map[string]any, error) {
+	if request.Op == "share_status" {
+		area, err := storageArea(request.Values["storage_area"])
+		if err != nil {
+			return nil, err
+		}
+		return s.shareCreationStatus(u, area, request.Values["token"])
+	}
+	if request.Op == "share_create" && request.Values["async"] == "1" && request.Values["kind"] != "upload" {
+		return s.beginShareCreation(u, d, request)
+	}
 	// Listing reads only the share journal under mu. Waiting for the drive
 	// gate here also stalls public requests queued behind this MApp call.
 	if request.Op != "share_list" {

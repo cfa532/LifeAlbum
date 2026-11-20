@@ -9,18 +9,29 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -195,73 +206,176 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
 private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
 
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, initialDestination: String = "/", dismiss: () -> Unit) {
-    var destination by remember { mutableStateOf(item?.path ?: initialDestination) }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
-    var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf("10") }; var maxMB by remember { mutableStateOf("100") }
+    val upload = item == null
+    var destination by remember { mutableStateOf(item?.path ?: initialDestination) }
+    var passwordEnabled by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf(if (upload) newSharePassword() else "") }
+    var days by remember { mutableStateOf("7") }
+    var viewers by remember { mutableStateOf("10") }
+    var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
-    LaunchedEffect(item?.network) { if (item?.network == true) model.refreshStorage() }
+    var choosingFolder by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var createdURL by remember { mutableStateOf<String?>(null) }
-    if (createdURL != null) {
-        AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share link created")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(item?.name ?: destination)
-            val neverExpires = item != null && days.toLongOrNull() == 0L
-            Text(if (item != null && (neverExpires || viewers == "0")) listOf(
-                    if (neverExpires) L("Never expires") else L("Expires {0}", Instant.now().plusSeconds((days.toLongOrNull() ?: 0) * 86400).toString().take(10)),
-                    if (viewers == "0") L("No download limit") else L("{0} downloads", viewers)).joinToString(" · ")
-                else L("Expires in {0} days · {1} {2}", days, viewers, if (item == null) L("files") else L("downloads")))
-            Text(createdURL!!, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), createdURL)) }) { Text(L("Copy link")) }
-            if (password.isNotEmpty()) {
-                Text(L("Password: {0}", password))
-                TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive password"), password)) }) { Text(L("Copy password")) }
-            }
-            SettingsHelp(L("Share link"), L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", if (password.isNotEmpty()) L(" and password") else ""))
-        } }, confirmButton = { TextButton(onClick = { shareText(model.context, createdURL!!) }) { Text(L("Share link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Done")) } })
-        return
-    }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(if (item == null) L("Create upload link") else L("Share {0}", item.name)) }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (item == null) OutlinedTextField(destination, { destination = it }, label = { Text(L("Destination folder")) }, singleLine = true)
-        SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
-        OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true,
-            visualTransformation = if (item == null) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation())
-        OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true,
-            supportingText = if (item == null) null else ({ Text(L("0 means never expires")) }))
-        // A network-drive share without HTTPS downloads folders as a ZIP of up to 4 GB; say so, and how to lift it.
-        val storage = model.storage
-        if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0)
-            Text(style = MaterialTheme.typography.bodySmall, text = L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", storage.optLong("https_download_port")))
-        OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true,
-            supportingText = if (item == null) null else ({ Text(L("0 means no limit")) }))
-        if (item == null) OutlinedTextField(maxMB, { maxMB = it }, label = { Text(L("Maximum upload size in MB")) }, singleLine = true)
-        if (item == null) {
-            Row(Modifier.fillMaxWidth().clickable { autoApprove = !autoApprove }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(autoApprove, { autoApprove = it }); Text(L("Approve files automatically"))
-            }
-            if (autoApprove) SettingsHelp(L("Approve files automatically"), L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set."))
-        }
-    } }, confirmButton = { TextButton(onClick = {
+    var createdShare by remember { mutableStateOf<JSONObject?>(null) }
+    var createdPassword by remember { mutableStateOf("") }
+    var copied by remember { mutableStateOf(false) }
+    val needsPassword = upload || passwordEnabled
+    val duration = days.toLongOrNull()
+    val limit = viewers.toIntOrNull()
+    val sizeMB = maxMB.toLongOrNull()
+    val settingsValid = duration != null && duration >= (if (upload) 1L else 0L) &&
+        limit != null && limit in (if (upload) 1 else 0)..10000 &&
+        (!needsPassword || password.length in 4..64) &&
+        (!upload || sizeMB != null && sizeMB in 1L..REQUEST_FILE_SIZE_LIMIT_MB)
+    val focus = LocalFocusManager.current
+    LaunchedEffect(item?.network) { if (item?.network == true) model.refreshStorage() }
+
+    fun create() {
+        if (model.busy || creating || !settingsValid) return
+        focus.clearFocus()
+        creating = true
+        failure = null
+        val linkPassword = if (needsPassword) password else ""
         model.exclusive {
-            // A file or folder share may never expire (0 days) and may have no limit (0); an upload link always has both.
-            val duration = days.toLongOrNull()?.takeIf { it >= if (item == null) 1 else 0 } ?: error(L("Enter a number of days"))
-            val never = duration == 0L
-            val limit = viewers.toIntOrNull() ?: error(L("Enter an opening limit"))
-            if (item == null) check(limit in 1..10000) { L("Choose an opening limit from 1 to 10000.") } else check(limit in 0..10000) { L("0 means no limit") }
-            val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit"))
-            check(mb in 1L..REQUEST_FILE_SIZE_LIMIT_MB) { L("Choose a size limit between 1 MB and {0} MB.", REQUEST_FILE_SIZE_LIMIT_MB) }
-            val bytes = mb * 1024 * 1024
-            if (item == null || password.isNotEmpty()) check(password.length in 4..64) { L("Use a password from 4 to 64 characters.") }
-            val token = b64(randomBytes(24))
-            val values = mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
-                "expires_at" to if (never) "" else Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(),
-                "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString()) +
-                if (item == null && autoApprove) mapOf("auto_approve" to "1") else emptyMap()
-            withContext(Dispatchers.IO) {
-                if (item?.network == true) model.client().household.call("network.share_create", values + mapOf("id" to item.driveID))
-                else model.client(item?.area ?: "files").call("share_create", values)
-            }
-            createdURL = "https://lepan.org/share/$token?n=${model.identity?.node}"
-            model.loadSharing()
+            try {
+                val token = b64(randomBytes(24))
+                val values = mapOf("token" to token, "path" to destination,
+                    "kind" to if (upload) "upload" else if (item.folder) "folder" else "file",
+                    "expires_at" to if (duration == 0L) "" else Instant.now().plusSeconds(duration * 86400).toString(),
+                    "max_viewers" to limit.toString(),
+                    "password_hash" to if (linkPassword.isEmpty()) "" else hex(sha("$token:$linkPassword".toByteArray())),
+                    "max_bytes" to if (upload) (sizeMB!! * 1024 * 1024).toString() else "0") +
+                    if (upload && autoApprove) mapOf("auto_approve" to "1") else emptyMap()
+                val result = withContext(Dispatchers.IO) {
+                    if (item?.network == true) model.client().household.call("network.share_create", values + mapOf("id" to item.driveID))
+                    else model.client(item?.area ?: "files").createShare(values)
+                }
+                val record = result.optJSONObject("share")
+                check(record?.optString("token") == token) { L("The node did not confirm that the share link was created.") }
+                createdShare = record
+                createdPassword = linkPassword
+                createdURL = "https://lepan.org/share/$token?n=${model.identity?.node}"
+                model.loadSharing()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failure = e.message ?: L("The request could not be completed.") }
+            finally { creating = false }
         }
-    }, enabled = !model.busy) { Text(L("Create link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
+    }
+
+    Dialog(onDismissRequest = { if (!creating) dismiss() }, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        dismissOnBackPress = !creating, dismissOnClickOutside = false)) {
+        Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+            PageBar(if (upload) L("Request files") else L("Share"), leading = {
+                TextButton(onClick = dismiss, enabled = !creating) { Text(if (createdURL == null) L("Cancel") else L("Close")) }
+            })
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+                val url = createdURL
+                if (url != null) {
+                    Group {
+                        SettingsListRow(L("Share link created"), icon = Icons.Outlined.CheckCircle)
+                        SettingsListRow(item?.name ?: destination)
+                        createdShare?.let { Note(linkDetail(it)) }
+                    }
+                    Group {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            if (createdPassword.isNotEmpty()) Text(L("Password: {0}", createdPassword), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        val content = if (createdPassword.isEmpty()) url else "$url\n${L("Password: {0}", createdPassword)}"
+                        ActionRow(if (copied) L("Copied") else L("Copy"), Icons.Outlined.ContentCopy) {
+                            model.context.getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), content))
+                            copied = true
+                        }
+                        ActionRow(L("Share"), Icons.Outlined.Share) { shareText(model.context, content) }
+                    }
+                } else {
+                    if (item != null) Group {
+                        SettingsListRow(item.name, icon = if (item.folder) Icons.Outlined.Folder else Icons.Outlined.Description)
+                    } else {
+                        Group(L("Files land in")) {
+                            Box {
+                                SettingsListRow(L("Folder"), if (destination == "/") L("Drive root") else destination,
+                                    enabled = !creating, action = { choosingFolder = true })
+                                DropdownMenu(choosingFolder, { choosingFolder = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                                    val folders = (listOf("/", destination) + model.objects.filter { it.folder && it.area == "files" && !it.network }.map { it.path }).distinct().sorted()
+                                    folders.forEach { folder ->
+                                        DropdownMenuItem(text = { Text(if (folder == "/") L("Drive root") else folder) }, onClick = {
+                                            destination = folder
+                                            choosingFolder = false
+                                        })
+                                    }
+                                }
+                            }
+                            ShareValueField(L("Maximum file size (MB)"), maxMB, { maxMB = it }, !creating)
+                        }
+                        Group(footer = if (autoApprove) L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.") else "") {
+                            ToggleRow(L("Approve files automatically"), autoApprove, enabled = !creating) { autoApprove = it }
+                        }
+                    }
+                    Group(footer = if (upload) "" else L("0 means never expires") + "\n" + L("0 means no limit")) {
+                        ShareValueField(L("Expires in days"), days, { days = it }, !creating)
+                        ShareValueField(if (upload) L("File limit") else L("Download limit"), viewers, { viewers = it }, !creating)
+                    }
+                    val storage = model.storage
+                    if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0) Group {
+                        Note(L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", storage.optLong("https_download_port")))
+                    }
+                    Group {
+                        if (!upload) ToggleRow(L("Require a password"), passwordEnabled, enabled = !creating) { enabled ->
+                            passwordEnabled = enabled
+                            if (enabled && password.isEmpty()) password = newSharePassword()
+                        }
+                        if (needsPassword) {
+                            ShareValueField(if (upload) L("Password (required)") else L("Password (optional)"), password,
+                                { password = it }, !creating, KeyboardType.Text)
+                            ActionRow(L("Generate password"), Icons.Outlined.Refresh, enabled = !creating) { password = newSharePassword() }
+                        }
+                    }
+                    failure?.let { Group { Note(it, error = true) } }
+                    Group {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(enabled = !creating && !model.busy && settingsValid && model.identity != null, role = Role.Button, onClick = ::create)
+                            .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (creating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(if (creating) L("Creating share link…") else L("Create share link"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (creating || settingsValid && !model.busy && model.identity != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Plain labels and trailing editable values, matching SwiftUI's LabeledContent. */
+@Composable private fun ShareValueField(title: String, value: String, change: (String) -> Unit, enabled: Boolean, keyboard: KeyboardType = KeyboardType.Number) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val color = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+        Text(title, Modifier.weight(1.5f), style = MaterialTheme.typography.bodyLarge, color = color)
+        BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = title }, enabled = enabled,
+            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.End, color = color),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                keyboardType = keyboard, imeAction = ImeAction.Done),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+    }
+}
+
+private fun newSharePassword(): String {
+    val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    val lower = "abcdefghijkmnopqrstuvwxyz"
+    val digits = "23456789"
+    val all = upper + lower + digits
+    val random = java.security.SecureRandom()
+    return listOf(upper[random.nextInt(upper.length)], lower[random.nextInt(lower.length)],
+        digits[random.nextInt(digits.length)], all[random.nextInt(all.length)]).shuffled(random).joinToString("")
 }
 
 /**

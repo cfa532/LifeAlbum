@@ -27,6 +27,25 @@ the original downloads. The indicator changes to “Rendering…” during decod
 and disappears when the image is ready. Streaming media uses an activity bar
 while preparing or buffering. Closing the viewer or a failure ends the indicator.
 
+## Creating shared links
+
+The share composer uses the iOS form's grouped rows: the selected item, expiry
+and download limit, an optional password toggle and Generate password action.
+Upload links also offer a destination picker, file-size limit and automatic
+approval switch. The password section has no heading or information icon.
+Creating a link shows a spinner in the existing Create share link row until the
+node confirms publication or reports an inline error. The confirmation offers
+Copy and Share, with Close in the navigation bar; protected links include their
+password in the copied or shared text.
+
+Files and Synced submit `share_create` with `async=1` and poll the owner-only
+`share_status` receipt by token. Older nodes ignore that option: if their
+60-second bridge expires while the snapshot is still publishing, Android looks
+for the same token in `share_list` instead of publishing it again. Waiting is
+bounded to 15 minutes. Closing the app does not cancel node-side publication;
+completed links remain in Share & receive. Network-drive and upload links keep
+their existing creation operations.
+
 ## Opening chats
 
 The reader first shows a small, separately encrypted cache of up to 30 messages

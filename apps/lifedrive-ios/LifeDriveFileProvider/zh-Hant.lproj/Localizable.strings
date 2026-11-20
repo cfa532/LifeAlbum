@@ -811,6 +811,7 @@
 "Pairing browser…" = "正在配對瀏覽器…";
 "Password" = "密碼";
 "Password (4–64 characters)" = "密碼（4–64 個字元）";
+"Password (optional)" = "密碼（選填）";
 "Password (required)" = "密碼（必填）";
 "Password, if required" = "密碼（如需要）";
 "Password: {0}" = "密碼：{0}";

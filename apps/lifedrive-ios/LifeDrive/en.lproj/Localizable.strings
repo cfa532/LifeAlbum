@@ -811,6 +811,7 @@
 "Pairing browser…" = "Pairing browser…";
 "Password" = "Password";
 "Password (4–64 characters)" = "Password (4–64 characters)";
+"Password (optional)" = "Password (optional)";
 "Password (required)" = "Password (required)";
 "Password, if required" = "Password, if required";
 "Password: {0}" = "Password: {0}";

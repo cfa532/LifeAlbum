@@ -86,6 +86,7 @@ struct ShareComposerView: View {
             }
         }
         .navigationTitle(isUploadLink ? L("Request files") : L("Share"))
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if let destination { chosenDestination = destination }
             if isUploadLink && password.isEmpty { generatePassword() }
@@ -102,11 +103,11 @@ struct ShareComposerView: View {
     private var settings: some View {
         Group {
             if let object {
-                Section(L("Sharing")) {
+                Section {
                     Label(object.displayName, systemImage: object.isFolder ? "folder" : "doc")
                 }
             } else if let network {
-                Section(L("Sharing")) {
+                Section {
                     Label(network.entry.name, systemImage: network.entry.folder ? "folder" : "doc")
                 }
             } else {
@@ -163,8 +164,6 @@ struct ShareComposerView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button(L("Generate password"), systemImage: "arrow.clockwise") { generatePassword() }
                 }
-            } header: {
-                SettingsInfoHeader(title: L("Password"), message: L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
             }
         }
     }

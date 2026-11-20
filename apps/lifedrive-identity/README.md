@@ -462,6 +462,18 @@ only the isolated share locator and CID. As in the existing viewer-token
 protocol, repeated opens by the same viewer do not consume another slot; the
 limit is not a count of transferred file bytes or individual people.
 
+Clients can send `share_create` with `async=1` for files and folders. It returns
+`status: creating` immediately, and the existing publisher runs outside the
+MApp request. Authenticated `share_status` requests with the same token return
+`creating`, `complete` (with the saved share), or `failed` (with its error).
+Status checks only the owner's journal and never waits for the drive gate.
+There is at most one active creation per user and eight per node. Device
+authority is checked again by the worker; publication keeps its normal drive
+gate, validation and cleanup. Completed shares survive restarts; an interrupted
+job is reported without replaying publication. Clients without `async=1` keep
+the synchronous behavior. Android also recovers a timed-out synchronous call
+on older nodes by finding its original token in `share_list`.
+
 Expiry stops token resolution immediately. A cleanup worker removes expired,
 revoked, or interrupted published copies and retries failed deletions every
 minute. Revocation is persisted before deleting the published version. These

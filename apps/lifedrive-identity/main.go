@@ -90,14 +90,15 @@ type service struct {
 	linkUploadAdmissions int
 	lastIngress          time.Time
 	// commitWake wakes the catalog worker when there is work for it.
-	commitWake            chan struct{}
-	migrating             map[string]bool
-	networkBusy           int
-	networkShareBusy      int
-	networkDownloads      map[string]*networkDownload
+	commitWake       chan struct{}
+	migrating        map[string]bool
+	networkBusy      int
+	networkShareBusy int
+	networkDownloads map[string]*networkDownload
 	// Whole-tree network-drive copies the node runs on its own; see
 	// network_folder_job.go.
-	importJobs map[string]*importJob
+	importJobs            map[string]*importJob
+	shareJobs             map[string]*shareCreation // guarded by mu; see share_creation.go
 	driveDownloads        map[string]*driveDownload // Files and Backups ZIPs; see drive_downloads.go
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
@@ -454,7 +455,7 @@ func volatileReadRequest(op string) bool {
 		"file_read", "file_get_info", "file.ticket", "access_check",
 		"drive_list", "drive_search", "trash_list", "thumbnails", "video_poster",
 		"identity.get", "profile_get", "content.state", "storage_get",
-		"upload_status", "share_list", "pending_list", "devices.list", "household.members":
+		"upload_status", "share_list", "share_status", "pending_list", "devices.list", "household.members":
 		return true
 	}
 	return false
@@ -1309,7 +1310,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		return s.chatDeletion(u, d, r)
 	case r.Op == "pending_list" || r.Op == "pending_accept" || r.Op == "pending_reject":
 		return s.pendingEntry(u, d, r)
-	case r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke":
+	case r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_status" || r.Op == "share_revoke":
 		result, err := s.shareEntry(u, d, r)
 		if result != nil {
 			result["storage_area"] = area

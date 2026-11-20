@@ -46,8 +46,6 @@ struct SharingView: View {
                 links
             }
         }
-        .navigationTitle(L("Sharing"))
-        .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
         // Keyed to the identity, as Android is: at launch this screen can appear before

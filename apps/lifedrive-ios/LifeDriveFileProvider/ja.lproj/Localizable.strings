@@ -811,6 +811,7 @@
 "Pairing browser…" = "ブラウザをペアリング中…";
 "Password" = "パスワード";
 "Password (4–64 characters)" = "パスワード（4～64文字）";
+"Password (optional)" = "パスワード（任意）";
 "Password (required)" = "パスワード（必須）";
 "Password, if required" = "パスワード（必要な場合）";
 "Password: {0}" = "パスワード：{0}";

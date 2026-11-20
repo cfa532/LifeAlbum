@@ -392,6 +392,7 @@
 "Enable photo sync?" = "Enable photo sync?";
 "Enter a browser name of up to 80 characters." = "Enter a browser name of up to 80 characters.";
 "Enter a name, server and share." = "Enter a name, server and share.";
+"Enter a number from {0} to {1}." = "Enter a number from {0} to {1}.";
 "Enter a number of days" = "Enter a number of days";
 "Enter a shorter device name on one line." = "Enter a shorter device name on one line.";
 "Enter a shorter, valid alias." = "Enter a shorter, valid alias.";
@@ -401,6 +402,7 @@
 "Enter a valid filename without slashes." = "Enter a valid filename without slashes.";
 "Enter a whole number from 1 to 9223372036 GB." = "Enter a whole number from 1 to 9223372036 GB.";
 "Enter a whole number from 1 to {0} GB." = "Enter a whole number from 1 to {0} GB.";
+"Enter a whole number of at least {0}." = "Enter a whole number of at least {0}.";
 "Enter a whole number of gigabytes greater than zero." = "Enter a whole number of gigabytes greater than zero.";
 "Enter an opening limit" = "Enter an opening limit";
 "Enter share manually" = "Enter share manually";
@@ -414,6 +416,7 @@
 "Everything" = "Everything";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node.";
+"Expires after" = "Expires after";
 "Expires in days" = "Expires in days";
 "Expires in {0} days · {1} {2}" = "Expires in {0} days · {1} {2}";
 "Expires {0}" = "Expires {0}";
@@ -1444,6 +1447,8 @@
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "Uploads paused. Progress is saved; tap Resume uploads to continue.";
 "Uploads queued. You can leave the app." = "Uploads queued. You can leave the app.";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "Uploads stopped. They retry when you next open LePan. {0}";
+"Use 0 for no expiry" = "Use 0 for no expiry";
+"Use 0 for unlimited downloads" = "Use 0 for unlimited downloads";
 "Use Add my device in the mobile app to create this invitation." = "Use Add my device in the mobile app to create this invitation.";
 "Use Search or press ⌘K / Ctrl+K." = "Use Search or press ⌘K / Ctrl+K.";
 "Use Terminal on the device running LifeDrive, or connect to that device with SSH." = "Use Terminal on the device running LePan, or connect to that device with SSH.";
@@ -1532,6 +1537,7 @@
 "browser" = "browser";
 "copied" = "copied";
 "copied to Files" = "copied to Files";
+"days" = "days";
 "downloads" = "downloads";
 "e.g. Childhood stories" = "e.g. Childhood stories";
 "expired" = "expired";

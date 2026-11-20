@@ -392,6 +392,7 @@
 "Enable photo sync?" = "写真同期を有効にしますか？";
 "Enter a browser name of up to 80 characters." = "ブラウザ名を80文字以内で入力してください。";
 "Enter a name, server and share." = "名前、サーバー、共有名を入力してください。";
+"Enter a number from {0} to {1}." = "{0}から{1}までの整数を入力してください。";
 "Enter a number of days" = "日数を入力";
 "Enter a shorter device name on one line." = "デバイス名を短く、1行で入力してください。";
 "Enter a shorter, valid alias." = "短い有効な表示名を入力してください。";
@@ -401,6 +402,7 @@
 "Enter a valid filename without slashes." = "スラッシュを含まない有効なファイル名を入力してください。";
 "Enter a whole number from 1 to 9223372036 GB." = "1～9223372036 GBの整数を入力してください。";
 "Enter a whole number from 1 to {0} GB." = "1～{0} GBの整数を入力してください。";
+"Enter a whole number of at least {0}." = "{0}以上の整数を入力してください。";
 "Enter a whole number of gigabytes greater than zero." = "0より大きい整数のGB数を入力してください。";
 "Enter an opening limit" = "開く回数の上限を入力";
 "Enter share manually" = "共有名を手動で入力";
@@ -414,6 +416,7 @@
 "Everything" = "すべて";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "中のすべての項目をバックアップのゴミ箱に移動します。ノードの空き容量は、ゴミ箱を空にすると解放されます。";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "このスマートフォンがここに保存したバックアップをゴミ箱に移動します。次回の自動同期でフォルダを作り直します。空き容量はゴミ箱を空にすると解放されます。";
+"Expires after" = "有効期間";
 "Expires in days" = "有効日数";
 "Expires in {0} days · {1} {2}" = "{0}日後に期限切れ · {1} {2}";
 "Expires {0}" = "{0}に期限切れ";
@@ -1444,6 +1447,8 @@
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "アップロードを一時停止しました。進行状況は保存されています。「アップロードを再開」をタップして続行してください。";
 "Uploads queued. You can leave the app." = "アップロードをキューに追加しました。アプリを閉じてもかまいません。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "アップロードを停止しました。次回LePanを開くと再試行します。{0}";
+"Use 0 for no expiry" = "0で有効期限なし";
+"Use 0 for unlimited downloads" = "0でダウンロード回数の制限なし";
 "Use Add my device in the mobile app to create this invitation." = "モバイルアプリの「デバイスを追加」でこの招待を作成してください。";
 "Use Search or press ⌘K / Ctrl+K." = "検索を使うか、⌘K / Ctrl+Kを押してください。";
 "Use Terminal on the device running LifeDrive, or connect to that device with SSH." = "LePanを実行しているデバイスでターミナルを開くか、SSHで接続してください。";
@@ -1532,6 +1537,7 @@
 "browser" = "ブラウザ";
 "copied" = "コピーしました";
 "copied to Files" = "ファイルにコピーしました";
+"days" = "日";
 "downloads" = "回ダウンロード";
 "e.g. Childhood stories" = "例：子どもの頃の思い出";
 "expired" = "期限切れ";

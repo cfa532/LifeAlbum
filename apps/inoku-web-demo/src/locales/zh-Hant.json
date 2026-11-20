@@ -1648,5 +1648,11 @@
   "Share a link": "分享連結",
   "Send a copy": "傳送副本",
   "Playback position": "播放位置",
-  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "裝置儲存到此節點的副本。在手機上開啟自動同步以新增更多內容。"
+  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "裝置儲存到此節點的副本。在手機上開啟自動同步以新增更多內容。",
+  "Expires after": "有效期限",
+  "days": "天",
+  "Enter a whole number of at least {0}.": "請輸入不小於 {0} 的整數。",
+  "Enter a number from {0} to {1}.": "請輸入 {0} 到 {1} 之間的整數。",
+  "Use 0 for no expiry": "填入 0 表示永不過期",
+  "Use 0 for unlimited downloads": "填入 0 表示不限下載次數"
 }

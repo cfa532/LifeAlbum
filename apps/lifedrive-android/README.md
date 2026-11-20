@@ -29,14 +29,22 @@ while preparing or buffering. Closing the viewer or a failure ends the indicator
 
 ## Creating shared links
 
-The share composer uses the iOS form's grouped rows: the selected item, expiry
-and download limit, an optional password toggle and Generate password action.
-Upload links also offer a destination picker, file-size limit and automatic
-approval switch. The password section has no heading or information icon.
-Creating a link shows a spinner in the existing Create share link row until the
-node confirms publication or reports an inline error. The confirmation offers
-Copy and Share, with Close in the navigation bar; protected links include their
-password in the copied or shared text.
+The share composer uses a native Material 3 form with a left-aligned app bar,
+selected-item summary, outlined expiry and download-limit fields, and a password
+switch. The form omits section headings, the password-switch explanation, and
+the link-access note above the button. The expiry and download-limit hints remain.
+A full-width **Create link** button follows the form controls with the same
+horizontal alignment and scrolls with them. Zero still means no expiry or no
+download limit. Password protection reveals an editable password with a Generate
+password icon; upload links require a password and also offer a destination
+picker, file-size limit and automatic approval switch.
+
+Creating a link disables editing and shows a spinner in the Create link button until
+the node confirms publication or reports an inline error. The confirmation shows
+selectable link and password fields, fixed Copy link and Share buttons, and a
+Close icon in the app bar; protected links include their password in the copied
+or shared text. The form uses the app's existing blue palette in light and dark
+mode and is localized in all four supported languages.
 
 Files and Synced submit `share_create` with `async=1` and poll the owner-only
 `share_status` receipt by token. Older nodes ignore that option: if their

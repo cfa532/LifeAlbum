@@ -9,15 +9,18 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,13 +28,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -267,85 +270,165 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     Dialog(onDismissRequest = { if (!creating) dismiss() }, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         dismissOnBackPress = !creating, dismissOnClickOutside = false)) {
-        Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
-            PageBar(if (upload) L("Request files") else L("Share"), leading = {
-                TextButton(onClick = dismiss, enabled = !creating) { Text(if (createdURL == null) L("Cancel") else L("Close")) }
-            })
-        }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
-                val url = createdURL
-                if (url != null) {
-                    Group {
-                        SettingsListRow(L("Share link created"), icon = Icons.Outlined.CheckCircle)
-                        SettingsListRow(item?.name ?: destination)
-                        createdShare?.let { Note(linkDetail(it)) }
+        // Use Android's Material type scale here without changing the rest of the app.
+        MaterialTheme(typography = Typography()) {
+            val colors = MaterialTheme.colorScheme
+            val surface = colors.surfaceContainer
+            val url = createdURL
+            val content = url?.let { if (createdPassword.isEmpty()) it else "$it\n${L("Password: {0}", createdPassword)}" }
+            Scaffold(modifier = Modifier.fillMaxSize().imePadding(), containerColor = surface,
+                topBar = {
+                    Column {
+                        TopAppBar(title = {
+                            Text(if (url != null) L("Share") else if (upload) L("Request files") else L("Create share link"),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        }, navigationIcon = {
+                            IconButton(onClick = dismiss, enabled = !creating) {
+                                Icon(if (url == null) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Close,
+                                    if (url == null) L("Back") else L("Close"))
+                            }
+                        }, colors = TopAppBarDefaults.topAppBarColors(containerColor = surface))
+                        if (NodeConnection.offline) ShareComposerNotice(L("Offline"), icon = Icons.Outlined.WifiOff)
                     }
-                    Group {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                            if (createdPassword.isNotEmpty()) Text(L("Password: {0}", createdPassword), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        val content = if (createdPassword.isEmpty()) url else "$url\n${L("Password: {0}", createdPassword)}"
-                        ActionRow(if (copied) L("Copied") else L("Copy"), Icons.Outlined.ContentCopy) {
-                            model.context.getSystemService(android.content.ClipboardManager::class.java)
-                                .setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), content))
-                            copied = true
-                        }
-                        ActionRow(L("Share"), Icons.Outlined.Share) { shareText(model.context, content) }
-                    }
-                } else {
-                    if (item != null) Group {
-                        SettingsListRow(item.name, icon = if (item.folder) Icons.Outlined.Folder else Icons.Outlined.Description)
-                    } else {
-                        Group(L("Files land in")) {
-                            Box {
-                                SettingsListRow(L("Folder"), if (destination == "/") L("Drive root") else destination,
-                                    enabled = !creating, action = { choosingFolder = true })
-                                DropdownMenu(choosingFolder, { choosingFolder = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-                                    val folders = (listOf("/", destination) + model.objects.filter { it.folder && it.area == "files" && !it.network }.map { it.path }).distinct().sorted()
-                                    folders.forEach { folder ->
-                                        DropdownMenuItem(text = { Text(if (folder == "/") L("Drive root") else folder) }, onClick = {
-                                            destination = folder
-                                            choosingFolder = false
-                                        })
-                                    }
+                }, bottomBar = {
+                    if (content != null) Surface(color = surface) {
+                        Column(Modifier.navigationBarsPadding()) {
+                            HorizontalDivider(color = colors.outlineVariant)
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Button(onClick = {
+                                    model.context.getSystemService(android.content.ClipboardManager::class.java)
+                                        .setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), content))
+                                    copied = true
+                                }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(28.dp)) {
+                                    Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(if (copied) L("Copied") else L("Copy link"))
+                                }
+                                OutlinedButton(onClick = { shareText(model.context, content) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(28.dp)) {
+                                    Icon(Icons.Outlined.Share, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(L("Share"))
                                 }
                             }
-                            ShareValueField(L("Maximum file size (MB)"), maxMB, { maxMB = it }, !creating)
-                        }
-                        Group(footer = if (autoApprove) L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.") else "") {
-                            ToggleRow(L("Approve files automatically"), autoApprove, enabled = !creating) { autoApprove = it }
                         }
                     }
-                    Group(footer = if (upload) "" else L("0 means never expires") + "\n" + L("0 means no limit")) {
-                        ShareValueField(L("Expires in days"), days, { days = it }, !creating)
-                        ShareValueField(if (upload) L("File limit") else L("Download limit"), viewers, { viewers = it }, !creating)
+                }) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
+                    if (item != null) {
+                        val origin = if (item.network) L("Network drives") else if (item.area == "backups") L("Synced") else L("Files")
+                        val parent = parentOf(item.path).trim('/')
+                        ShareComposerItem(item.name, if (parent.isEmpty()) origin else "$origin / $parent", item.folder)
+                    } else {
+                        Text(L("Files land in"), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Box {
+                            OutlinedButton(onClick = { choosingFolder = true }, enabled = !creating && url == null,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp), shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(16.dp)) {
+                                Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text(if (destination == "/") L("Drive root") else destination, Modifier.weight(1f),
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                                Icon(Icons.Outlined.ExpandMore, null)
+                            }
+                            DropdownMenu(choosingFolder, { choosingFolder = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                                val folders = (listOf("/", destination) + model.objects.filter { it.folder && it.area == "files" && !it.network }.map { it.path }).distinct().sorted()
+                                folders.forEach { folder ->
+                                    DropdownMenuItem(text = { Text(if (folder == "/") L("Drive root") else folder) }, onClick = {
+                                        destination = folder
+                                        choosingFolder = false
+                                    })
+                                }
+                            }
+                        }
                     }
-                    val storage = model.storage
-                    if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0) Group {
-                        Note(L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", storage.optLong("https_download_port")))
-                    }
-                    Group {
-                        if (!upload) ToggleRow(L("Require a password"), passwordEnabled, enabled = !creating) { enabled ->
+                    Spacer(Modifier.height(24.dp))
+                    HorizontalDivider(color = colors.outlineVariant)
+                    Spacer(Modifier.height(24.dp))
+                    if (url != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Outlined.CheckCircle, null, Modifier.size(28.dp), tint = colors.primary)
+                            Text(L("Share link created"), style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                        createdShare?.let {
+                            Spacer(Modifier.height(12.dp))
+                            Text(linkDetail(it), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        OutlinedTextField(url, {}, modifier = Modifier.fillMaxWidth(), readOnly = true,
+                            label = { Text(L("LifeDrive link")) }, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                            shape = RoundedCornerShape(8.dp))
+                        if (createdPassword.isNotEmpty()) {
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedTextField(createdPassword, {}, modifier = Modifier.fillMaxWidth(), readOnly = true,
+                                label = { Text(L("Password")) }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                        }
+                    } else {
+                        ShareValueField(L("Expires after"), days, { days = it }, !creating,
+                            suffix = L("days"), supporting = if (upload) L("Enter a whole number of at least {0}.", 1) else L("Use 0 for no expiry"),
+                            error = days.isNotEmpty() && (duration == null || duration < if (upload) 1L else 0L))
+                        Spacer(Modifier.height(16.dp))
+                        ShareValueField(if (upload) L("File limit") else L("Download limit"), viewers, { viewers = it }, !creating,
+                            suffix = if (upload) L("files") else L("downloads"),
+                            supporting = if (upload || limit == null || limit !in 0..10000) L("Enter a number from {0} to {1}.", if (upload) 1 else 0, 10000)
+                                else L("Use 0 for unlimited downloads"),
+                            error = viewers.isNotEmpty() && (limit == null || limit !in (if (upload) 1 else 0)..10000))
+                        if (upload) {
+                            Spacer(Modifier.height(16.dp))
+                            ShareValueField(L("Maximum file size (MB)"), maxMB, { maxMB = it }, !creating,
+                                supporting = L("Enter a number from {0} to {1}.", 1, REQUEST_FILE_SIZE_LIMIT_MB),
+                                error = maxMB.isNotEmpty() && (sizeMB == null || sizeMB !in 1L..REQUEST_FILE_SIZE_LIMIT_MB))
+                            Spacer(Modifier.height(24.dp))
+                            ShareComposerToggle(L("Approve files automatically"), autoApprove, !creating,
+                                if (autoApprove) L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.")
+                                else L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")) { autoApprove = it }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        if (!upload) ShareComposerToggle(L("Require a password"), passwordEnabled, !creating) { enabled ->
                             passwordEnabled = enabled
                             if (enabled && password.isEmpty()) password = newSharePassword()
                         }
                         if (needsPassword) {
-                            ShareValueField(if (upload) L("Password (required)") else L("Password (optional)"), password,
-                                { password = it }, !creating, KeyboardType.Text)
-                            ActionRow(L("Generate password"), Icons.Outlined.Refresh, enabled = !creating) { password = newSharePassword() }
+                            if (!upload) Spacer(Modifier.height(16.dp))
+                            OutlinedTextField(password, { password = it }, modifier = Modifier.fillMaxWidth(), enabled = !creating,
+                                label = { Text(if (upload) L("Password (required)") else L("Password")) },
+                                supportingText = { Text(L("4-64 characters")) },
+                                isError = password.length !in 4..64, singleLine = true, shape = RoundedCornerShape(8.dp),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                                trailingIcon = {
+                                    IconButton(onClick = { password = newSharePassword() }, enabled = !creating) {
+                                        Icon(Icons.Outlined.Refresh, L("Generate password"))
+                                    }
+                                })
                         }
-                    }
-                    failure?.let { Group { Note(it, error = true) } }
-                    Group {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(enabled = !creating && !model.busy && settingsValid && model.identity != null, role = Role.Button, onClick = ::create)
-                            .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (creating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(if (creating) L("Creating share link…") else L("Create share link"),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (creating || settingsValid && !model.busy && model.identity != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                        val storage = model.storage
+                        if (item?.network == true && storage != null && storage.has("https_downloads") && !storage.optBoolean("https_downloads") && storage.optLong("https_download_port") > 0) {
+                            Spacer(Modifier.height(24.dp))
+                            ShareComposerNotice(L("Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there.", storage.optLong("https_download_port")), inset = false)
+                        }
+                        failure?.let {
+                            Spacer(Modifier.height(24.dp))
+                            Surface(color = colors.errorContainer, shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Icon(Icons.Outlined.ErrorOutline, null, tint = colors.onErrorContainer)
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onErrorContainer)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        Button(onClick = ::create, enabled = !creating && !model.busy && settingsValid && model.identity != null,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(28.dp)) {
+                            if (creating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Outlined.Link, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(if (creating) L("Creating share link…") else L("Create link"))
                         }
                     }
                 }
@@ -354,17 +437,51 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
     }
 }
 
-/** Plain labels and trailing editable values, matching SwiftUI's LabeledContent. */
-@Composable private fun ShareValueField(title: String, value: String, change: (String) -> Unit, enabled: Boolean, keyboard: KeyboardType = KeyboardType.Number) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        val color = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
-        Text(title, Modifier.weight(1.5f), style = MaterialTheme.typography.bodyLarge, color = color)
-        BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = title }, enabled = enabled,
-            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.End, color = color),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
-                keyboardType = keyboard, imeAction = ImeAction.Done),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+@Composable private fun ShareComposerItem(name: String, location: String, folder: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Surface(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(if (folder) Icons.Outlined.Folder else Icons.Outlined.Description, null,
+                    Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(location, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Material fields keep their label and constraints visible while editing. */
+@Composable private fun ShareValueField(title: String, value: String, change: (String) -> Unit, enabled: Boolean,
+    suffix: String = "", supporting: String = "", error: Boolean = false) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(value, change, modifier = Modifier.fillMaxWidth(), enabled = enabled,
+        label = { Text(title) }, singleLine = true, isError = error, shape = RoundedCornerShape(8.dp),
+        suffix = if (suffix.isEmpty()) null else ({ Text(suffix) }),
+        supportingText = if (supporting.isEmpty()) null else ({ Text(supporting) }),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+}
+
+@Composable private fun ShareComposerToggle(title: String, checked: Boolean, enabled: Boolean, supporting: String = "", change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change)
+        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (supporting.isNotEmpty()) Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable private fun ShareComposerNotice(text: String, inset: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Info) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (inset) 20.dp else 0.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

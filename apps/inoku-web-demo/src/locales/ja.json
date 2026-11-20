@@ -1648,5 +1648,11 @@
   "Share a link": "リンクを共有",
   "Send a copy": "コピーを送信",
   "Playback position": "再生位置",
-  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。"
+  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。",
+  "Expires after": "有効期間",
+  "days": "日",
+  "Enter a whole number of at least {0}.": "{0}以上の整数を入力してください。",
+  "Enter a number from {0} to {1}.": "{0}から{1}までの整数を入力してください。",
+  "Use 0 for no expiry": "0で有効期限なし",
+  "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし"
 }

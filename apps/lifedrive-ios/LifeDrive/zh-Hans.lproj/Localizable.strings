@@ -392,6 +392,7 @@
 "Enable photo sync?" = "启用照片同步？";
 "Enter a browser name of up to 80 characters." = "请输入不超过 80 个字符的浏览器名称。";
 "Enter a name, server and share." = "请输入名称、服务器和共享名称。";
+"Enter a number from {0} to {1}." = "请输入 {0} 到 {1} 之间的整数。";
 "Enter a number of days" = "输入天数";
 "Enter a shorter device name on one line." = "请输入更短的单行设备名称。";
 "Enter a shorter, valid alias." = "请输入更短的有效别名。";
@@ -401,6 +402,7 @@
 "Enter a valid filename without slashes." = "请输入不含斜杠的有效文件名。";
 "Enter a whole number from 1 to 9223372036 GB." = "请输入 1 至 9223372036 GB 的整数。";
 "Enter a whole number from 1 to {0} GB." = "请输入 1 至 {0} GB 的整数。";
+"Enter a whole number of at least {0}." = "请输入不小于 {0} 的整数。";
 "Enter a whole number of gigabytes greater than zero." = "请输入大于零的整数 GB。";
 "Enter an opening limit" = "输入打开次数上限";
 "Enter share manually" = "手动输入共享名称";
@@ -414,6 +416,7 @@
 "Everything" = "全部";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "其中所有内容将移入备份回收站。清空该回收站才会释放节点空间。";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "此手机在这里备份的所有内容将移入备份回收站。下次自动同步会重新开始备份此文件夹。清空回收站才会释放节点空间。";
+"Expires after" = "有效期";
 "Expires in days" = "有效天数";
 "Expires in {0} days · {1} {2}" = "{0} 天后到期 · {1} {2}";
 "Expires {0}" = "{0} 到期";
@@ -1444,6 +1447,8 @@
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "上传已暂停，进度已保存。轻点“继续上传”即可继续。";
 "Uploads queued. You can leave the app." = "上传已加入队列，可以离开应用。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上传已停止，下次打开乐盘时会重试。{0}";
+"Use 0 for no expiry" = "填 0 表示永不过期";
+"Use 0 for unlimited downloads" = "填 0 表示不限下载次数";
 "Use Add my device in the mobile app to create this invitation." = "请在移动应用中使用“添加我的设备”创建此邀请。";
 "Use Search or press ⌘K / Ctrl+K." = "使用搜索，或按 ⌘K / Ctrl+K。";
 "Use Terminal on the device running LifeDrive, or connect to that device with SSH." = "在运行乐盘的设备上打开终端，或通过 SSH 连接该设备。";
@@ -1532,6 +1537,7 @@
 "browser" = "浏览器";
 "copied" = "已复制";
 "copied to Files" = "已复制到文件";
+"days" = "天";
 "downloads" = "次下载";
 "e.g. Childhood stories" = "例如：童年故事";
 "expired" = "已过期";

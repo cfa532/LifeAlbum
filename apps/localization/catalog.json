@@ -1649,7 +1649,13 @@
     "Share a link": "Share a link",
     "Send a copy": "Send a copy",
     "Playback position": "Playback position",
-    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "Copies your devices saved to this node. Turn on Auto sync on your phone to add more."
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.",
+    "Expires after": "Expires after",
+    "days": "days",
+    "Enter a whole number of at least {0}.": "Enter a whole number of at least {0}.",
+    "Enter a number from {0} to {1}.": "Enter a number from {0} to {1}.",
+    "Use 0 for no expiry": "Use 0 for no expiry",
+    "Use 0 for unlimited downloads": "Use 0 for unlimited downloads"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3301,7 +3307,13 @@
     "Share a link": "分享链接",
     "Send a copy": "发送副本",
     "Playback position": "播放位置",
-    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "设备保存到此节点的副本。在手机上开启自动同步以添加更多内容。"
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "设备保存到此节点的副本。在手机上开启自动同步以添加更多内容。",
+    "Expires after": "有效期",
+    "days": "天",
+    "Enter a whole number of at least {0}.": "请输入不小于 {0} 的整数。",
+    "Enter a number from {0} to {1}.": "请输入 {0} 到 {1} 之间的整数。",
+    "Use 0 for no expiry": "填 0 表示永不过期",
+    "Use 0 for unlimited downloads": "填 0 表示不限下载次数"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4953,7 +4965,13 @@
     "Share a link": "分享連結",
     "Send a copy": "傳送副本",
     "Playback position": "播放位置",
-    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "裝置儲存到此節點的副本。在手機上開啟自動同步以新增更多內容。"
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "裝置儲存到此節點的副本。在手機上開啟自動同步以新增更多內容。",
+    "Expires after": "有效期限",
+    "days": "天",
+    "Enter a whole number of at least {0}.": "請輸入不小於 {0} 的整數。",
+    "Enter a number from {0} to {1}.": "請輸入 {0} 到 {1} 之間的整數。",
+    "Use 0 for no expiry": "填入 0 表示永不過期",
+    "Use 0 for unlimited downloads": "填入 0 表示不限下載次數"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6605,6 +6623,12 @@
     "Share a link": "リンクを共有",
     "Send a copy": "コピーを送信",
     "Playback position": "再生位置",
-    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。"
+    "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "デバイスからこのノードに保存されたコピーです。スマートフォンで自動同期を有効にすると追加できます。",
+    "Expires after": "有効期間",
+    "days": "日",
+    "Enter a whole number of at least {0}.": "{0}以上の整数を入力してください。",
+    "Enter a number from {0} to {1}.": "{0}から{1}までの整数を入力してください。",
+    "Use 0 for no expiry": "0で有効期限なし",
+    "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし"
   }
 }

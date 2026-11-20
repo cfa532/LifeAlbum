@@ -392,6 +392,7 @@
 "Enable photo sync?" = "啟用照片同步？";
 "Enter a browser name of up to 80 characters." = "請輸入不超過 80 個字元的瀏覽器名稱。";
 "Enter a name, server and share." = "請輸入名稱、伺服器和共享名稱。";
+"Enter a number from {0} to {1}." = "請輸入 {0} 到 {1} 之間的整數。";
 "Enter a number of days" = "輸入天數";
 "Enter a shorter device name on one line." = "請輸入更短的單行裝置名稱。";
 "Enter a shorter, valid alias." = "請輸入較短的有效別名。";
@@ -401,6 +402,7 @@
 "Enter a valid filename without slashes." = "請輸入不含斜線的有效檔案名稱。";
 "Enter a whole number from 1 to 9223372036 GB." = "請輸入 1 至 9223372036 GB 的整數。";
 "Enter a whole number from 1 to {0} GB." = "請輸入 1 至 {0} GB 的整數。";
+"Enter a whole number of at least {0}." = "請輸入不小於 {0} 的整數。";
 "Enter a whole number of gigabytes greater than zero." = "請輸入大於零的整數 GB。";
 "Enter an opening limit" = "輸入開啟次數上限";
 "Enter share manually" = "手動輸入共享名稱";
@@ -414,6 +416,7 @@
 "Everything" = "全部";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "其中所有內容將移入備份垃圾桶。清空該垃圾桶才會釋放節點空間。";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "此手機在這裡備份的所有內容將移入備份垃圾桶。下次自動同步會重新開始備份此資料夾。清空垃圾桶才會釋放節點空間。";
+"Expires after" = "有效期限";
 "Expires in days" = "有效天數";
 "Expires in {0} days · {1} {2}" = "{0} 天後到期 · {1} {2}";
 "Expires {0}" = "{0} 到期";
@@ -1444,6 +1447,8 @@
 "Uploads paused. Progress is saved; tap Resume uploads to continue." = "上傳已暫停，進度已儲存。點一下「繼續上傳」即可繼續。";
 "Uploads queued. You can leave the app." = "上傳已加入佇列，可以離開 App。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上傳已停止，下次開啟樂盤時會重試。{0}";
+"Use 0 for no expiry" = "填入 0 表示永不過期";
+"Use 0 for unlimited downloads" = "填入 0 表示不限下載次數";
 "Use Add my device in the mobile app to create this invitation." = "請在行動 App 中使用「新增我的裝置」建立此邀請。";
 "Use Search or press ⌘K / Ctrl+K." = "使用搜尋，或按 ⌘K / Ctrl+K。";
 "Use Terminal on the device running LifeDrive, or connect to that device with SSH." = "在執行樂盤的裝置上開啟終端機，或透過 SSH 連接該裝置。";
@@ -1532,6 +1537,7 @@
 "browser" = "瀏覽器";
 "copied" = "已複製";
 "copied to Files" = "已複製到檔案";
+"days" = "天";
 "downloads" = "次下載";
 "e.g. Childhood stories" = "例如：童年故事";
 "expired" = "已到期";

@@ -1648,5 +1648,11 @@
   "Share a link": "Share a link",
   "Send a copy": "Send a copy",
   "Playback position": "Playback position",
-  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "Copies your devices saved to this node. Turn on Auto sync on your phone to add more."
+  "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.": "Copies your devices saved to this node. Turn on Auto sync on your phone to add more.",
+  "Expires after": "Expires after",
+  "days": "days",
+  "Enter a whole number of at least {0}.": "Enter a whole number of at least {0}.",
+  "Enter a number from {0} to {1}.": "Enter a number from {0} to {1}.",
+  "Use 0 for no expiry": "Use 0 for no expiry",
+  "Use 0 for unlimited downloads": "Use 0 for unlimited downloads"
 }

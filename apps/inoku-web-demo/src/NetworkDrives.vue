@@ -2,7 +2,7 @@
 // Read-only browsing of the SMB drives linked to this household. The node is the SMB client, so
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
@@ -246,8 +246,12 @@ async function download(entry: NetworkEntry) {
 function dismissOutsideMenu(event: Event) {
   if (!(event.target instanceof Element) || !event.target.closest(".item-action-menu,.card-menu,.row-more")) menuPath.value=null;
 }
-onMounted(()=>{void loadDrives();window.addEventListener("keydown",previewKeydown);document.addEventListener("click",dismissOutsideMenu,true)});
-onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);document.removeEventListener("click",dismissOutsideMenu,true);window.removeEventListener("keydown",previewKeydown);run++; closePreview(); forgetKept(); });
+// App.vue keeps this view alive while another view is shown, so the open drive and folder are
+// still there on return. Its page listeners and an open preview belong only to the shown view.
+onMounted(()=>{void loadDrives()});
+onActivated(()=>{window.addEventListener("keydown",previewKeydown);document.addEventListener("click",dismissOutsideMenu,true)});
+onDeactivated(()=>{document.removeEventListener("click",dismissOutsideMenu,true);window.removeEventListener("keydown",previewKeydown);menuPath.value=null;closePreview()});
+onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; closePreview(); forgetKept(); });
 </script>
 
 <template>

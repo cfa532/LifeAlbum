@@ -115,7 +115,7 @@ const trashThumbs=ref<Record<string,string>>({}),trashThumbSources=new Map<strin
 // Delete forever on it wait for the answer.
 const trashInFlight=ref(new Set<string>());
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
-const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false);
+const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false),syncedPage=ref(1),syncedPageSize=ref(50);
 const backupPreviewItems=computed(()=>{
   const key=syncedSortBy.value,direction=syncedSortAscending.value?1:-1;
   return [...syncedObjects.value].filter(object=>object.kind!=="folder").sort((a,b)=>{
@@ -304,8 +304,10 @@ watch([activeView,folderId],([view],[previousView])=>{
 watch(modal,value=>{if(value==="move"||value==="batchMove")void loadFolderChoices()});
 function closeFloatingMenus(){filesContextMenu.value=null;menuId.value=null;transferMenuId.value=null;addMenu.value=false}
 function clearSelection(){selectionMode.value=false;selectedIds.value=new Set()}
-// The sidebar is the way back from an open network drive: each visit starts at the drive list.
-function go(view:View){activeView.value=view;if(view==="network")networkVisit.value++;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced")showSyncedApps();if(view==="sharing"){void loadShares();void loadPendingDeliveries()}}
+// Each view keeps where it was while another view is shown, like a native tab bar. Choosing the
+// view that is already shown returns it to its top level: the Files home, the synced device list
+// and the network drive list (a remount, since an open network drive has no other way back).
+function go(view:View){const previous=activeView.value;activeView.value=view;if(view==="network"&&previous==="network")networkVisit.value++;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced"){if(previous==="synced")showSyncedApps();else if(!syncedPath.value){void loadSynced();void loadDevices()}}if(view==="sharing"){void loadShares();void loadPendingDeliveries()}}
 function goHome(){clearSelection();requestedFilePage.value=1;folderId.value=null;go("files")}
 function accent(kind:Kind){return kind==="folder"?"folder-new":kind==="image"?"memory-garden":kind==="audio"?"memory-audio":"memory-document"}
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
@@ -1931,11 +1933,25 @@ async function searchFileContents(){
   }finally{if(run===contentSearchRun)contentSearching.value=false}
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
+let internalPasteTimer:ReturnType<typeof setTimeout>|undefined;
+// Files pasted on the Files page (copied in Finder or Explorer, or a copied screenshot) upload to the open folder.
+function pasteFiles(e:ClipboardEvent){
+  const editing=(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]");
+  const files=[...(e.clipboardData?.files??[])];
+  if(editing||modal.value||activeView.value!=="files"||authState.value!=="authenticated"||!files.length)return;
+  e.preventDefault();clearTimeout(internalPasteTimer);
+  if(uploadRunning.value){notify(t("An upload is already running. Paste these files again when it finishes."),5200);return}
+  const parentPath=folderPath(currentFolder.value),parentId=folderId.value;
+  void runUploads(files.map(file=>({file,parentPath,parentId})));
+}
 function keydown(e:KeyboardEvent){
   const editing=(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]");
   if(!editing&&!modal.value&&activeView.value==="files"&&(e.metaKey||e.ctrlKey)&&!e.altKey){
     if(e.key.toLowerCase()==="c"&&!window.getSelection()?.toString()&&(selectedItems.value.length||selected.value)){e.preventDefault();selectedItems.value.length?copySelected():copyItem(selected.value!);return}
-    if(e.key.toLowerCase()==="v"&&canPaste.value){e.preventDefault();void pasteClipboard();return}
+    // Not prevented, so the browser still fires its paste event: files on the system clipboard
+    // (pasteFiles below) win over items copied inside LifeDrive. Safari fires no paste event
+    // outside a text field, and there the in-app paste runs alone.
+    if(e.key.toLowerCase()==="v"&&canPaste.value){clearTimeout(internalPasteTimer);internalPasteTimer=setTimeout(()=>void pasteClipboard());return}
   }
 
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
@@ -1955,16 +1971,16 @@ function refreshCurrentListing(){
 onMounted(()=>{
   addEventListener("lifedrive-node-recovered",nodeRecovered);
   addEventListener("lifedrive-content-reset",contentResetEvent);
-  addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
+  addEventListener("keydown",keydown);addEventListener("paste",pasteFiles);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
+});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("paste",pasteFiles);clearTimeout(internalPasteTimer);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
 provide("lifedrive-app", {
   Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, approveAllDeliveries, requestAutoApprove, folderTask, cancelFolderTask, activeProfile, activeTransfers,
-  approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, backupTrash, batchDestinationUnchanged,
+  approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, syncedPage, syncedPageSize, backupTrash, batchDestinationUnchanged,
   batchMoveFolders, cancelUpload, chooseFiles, chooseProfileAvatar, clearCompleted, completeTransfers,
   connectionState, contentSearching, copyBackup, copyItem, copyLink, copyRequestPassword, copyShareLink,
   copySharePassword, copyUpdateCommand, createFolder, createRequestLink, createShareLink, createdShare,
@@ -2117,7 +2133,7 @@ provide("lifedrive-app", {
   <div v-else class="app-shell" @click="closeFloatingMenus">
     <aside class="sidebar" :class="{'sidebar-open':mobileMenu}">
       <div class="brand-row"><button class="brand-mark" :aria-label="t(&quot;Inoku home&quot;)" @click="goHome"><img :src="brandIcon" alt="" width="34" height="34" /></button><button class="brand-name" @click="goHome">{{ t("Inoku") }}</button><button class="icon-button sidebar-close" :aria-label="t(&quot;Close menu&quot;)" @click="mobileMenu=false"><X :size="20"/></button></div>
-      <nav class="primary-nav" :aria-label="t(&quot;Primary navigation&quot;)"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
+      <nav class="primary-nav" :aria-label="t(&quot;Primary navigation&quot;)"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'&&activeView==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
       <div class="sidebar-spacer"></div><section v-if="storageSettings" class="storage-card"><div class="storage-title"><span>{{ t("Storage") }}</span><span>{{ Math.round(storageUsagePercent) }}%</span></div><div class="storage-track"><span :style="{width:`${storageUsagePercent}%`}"></span></div></section>
       <div v-if="currentVersionLabel" class="sidebar-version">v{{currentVersionLabel}}</div>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
@@ -2151,17 +2167,19 @@ provide("lifedrive-app", {
         </section>
         <SearchView v-else-if="activeView==='search'"/>
         <TransfersView v-else-if="activeView==='transfers'"/>
-        <NetworkDrives v-else-if="activeView==='network'" :key="networkVisit" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/>
         <SyncedView v-else-if="activeView==='synced'"/>
         <SharingView v-else-if="activeView==='sharing'"/>
         <TrashView v-else-if="activeView==='trash'"/>
-        <SettingsView v-else/>
+        <SettingsView v-else-if="activeView==='settings'"/>
+        <!-- Kept alive so an open network drive and folder survive a visit to another view; max 1
+             unmounts the old copy when choosing Network again remounts it at the drive list. -->
+        <KeepAlive :max="1"><NetworkDrives v-if="activeView==='network'" :key="networkVisit" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/></KeepAlive>
       </div>
     </main>
     <aside v-if="selected" class="details-drawer" :aria-label="t(&quot;File details&quot;)"><div class="drawer-header"><span>{{ t("Details") }}</span><button class="icon-button" :aria-label="t(&quot;Close details&quot;)" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>{{ t("Open") }}</button><button v-else @click="openPreview(selected)"><Play :size="17"/>{{ t("Preview") }}</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>{{ t("Download") }}</button><button @click="openShare(selected)"><Link2 :size="17"/>{{ t("Share") }}</button><button :aria-label="t(&quot;More file actions&quot;)" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">{{ t("Rename") }}</button><button @click="openMove(selected)">{{ t("Move") }}</button><button @click="copyItem(selected)">{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(selected)">{{ t("Move to Trash") }}</button></div><dl><div><dt>{{ t("Kind") }}</dt><dd>{{t(selected.kind)}}</dd></div><div><dt>{{ t("Size") }}</dt><dd>{{selected.size}}</dd></div><div><dt>{{ t("Modified") }}</dt><dd>{{selected.modified}}</dd></div><div><dt>{{ t("Location") }}</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">{{ t("Advanced details") }}<ChevronDown :size="15"/></button></div></aside>
 
     <Modals v-if="modal"/>
     <Transition name="toast"><div v-if="toast||folderTask" class="toast-message"><Check :size="20"/>{{toast}}<button v-if="folderTask" class="toast-cancel" :aria-label="t('Cancel')" :title="t('Cancel')" @click="cancelFolderTask"><X :size="18" aria-hidden="true"/></button></div></Transition>
-    <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
+    <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'&&activeView==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
   </div>
 </template>

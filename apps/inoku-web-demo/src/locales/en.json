@@ -64,6 +64,7 @@
   "An item with that name already exists in the destination folder.": "An item with that name already exists in the destination folder.",
   "An item with that name already exists there.": "An item with that name already exists there.",
   "An upload is already running. Drop these items again when it finishes.": "An upload is already running. Drop these items again when it finishes.",
+  "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
   "An upload link needs a password of 4-64 characters.": "An upload link needs a password of 4-64 characters.",
   "An upload link needs a password.": "An upload link needs a password.",
   "Android Files": "Android Files",

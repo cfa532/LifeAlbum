@@ -14,7 +14,8 @@ export default {
     const bindings=inject<Record<string, any>>("lifedrive-app")!,app=proxyRefs(bindings);
     const selecting=ref(false),selectedPaths=ref(new Set<string>()),batchBusy=ref(false);
     const order=bindings.syncedSortBy,ascending=bindings.syncedSortAscending;
-    const page=ref(1),pageSize=ref(50);
+    // The page lives in App.vue, like the sort, so it is still there after a visit to another view.
+    const page=bindings.syncedPage,pageSize=bindings.syncedPageSize;
     function compare(a:RemoteObject,b:RemoteObject,key:string,direction:number){
       const value=key==="Name"?a.display_name.localeCompare(b.display_name):key==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):key==="Type"?app.remoteMediaKind(a).localeCompare(app.remoteMediaKind(b)):key==="Original date"?originalDate(a)-originalDate(b):modifiedDate(a)-modifiedDate(b);
       return (value||a.display_name.localeCompare(b.display_name))*direction;

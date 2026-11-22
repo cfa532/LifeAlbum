@@ -508,17 +508,29 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
+	arrived := time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 6*1024*1024))
 	if err != nil {
+		log.Printf("request refused: request too large")
 		failure(w, errors.New("request too large"))
 		return
 	}
 	var req request
 	if json.Unmarshal(raw, &req) != nil || req.NodeID != s.cfg.NodeID || len(req.Nonce) < 24 || len(req.Nonce) > 128 {
+		log.Printf("request refused: unreadable or for another node")
 		failure(w, errors.New("invalid or expired request"))
 		return
 	}
 	currentTime := now()
+	// A refusal here comes before dispatch, so the "request op=... failed" log
+	// below never saw it: a client that stalled and was then turned away (for
+	// example a signature older than 90 s) left no trace on the node. The age is
+	// how long ago the device signed it, which separates a request that waited
+	// too long on its way here from a device with a wrong clock.
+	refuse := func(err error) {
+		log.Printf("request op=%s refused: %v age=%ds", req.Op, err, currentTime-req.Time)
+		failure(w, err)
+	}
 	validUntil := req.Time + 90
 	if req.ExpiresAt != 0 {
 		// iOS may defer an already-signed background upload. Only a backup
@@ -527,19 +539,19 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		if req.Op != "upload_write" || req.Values["storage_area"] != "backups" ||
 			req.Time < currentTime-900 || req.Time > currentTime+30 ||
 			req.ExpiresAt < req.Time || req.ExpiresAt > req.Time+900 {
-			failure(w, errors.New("invalid or expired request"))
+			refuse(errors.New("invalid or expired request"))
 			return
 		}
 		validUntil = req.ExpiresAt
 	}
 	if req.Time > currentTime+30 || (req.ExpiresAt == 0 && req.Time < currentTime-90) || validUntil < currentTime {
-		failure(w, errors.New("invalid or expired request"))
+		refuse(errors.New("invalid or expired request"))
 		return
 	}
 	pk, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-LifeDrive-Key"))
 	sig, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("X-LifeDrive-Signature"))
 	if err != nil || len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, append([]byte("lifedrive-request/v1\n"), raw...), sig) {
-		failure(w, errors.New("invalid device proof"))
+		refuse(errors.New("invalid device proof"))
 		return
 	}
 	key := base64.RawURLEncoding.EncodeToString(pk)
@@ -549,20 +561,30 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	binaryChunk, _ := r.Context().Value(plainChunkKey{}).([]byte)
 	switch {
 	case req.ChunkSHA256 == "" && binaryChunk != nil, req.ChunkSHA256 != "" && (len(req.Chunk) != 0 || len(binaryChunk) == 0):
-		failure(w, errors.New("invalid chunk"))
+		refuse(errors.New("invalid chunk"))
 		return
 	case req.ChunkSHA256 != "":
 		sum := sha256.Sum256(binaryChunk)
 		if base64.RawURLEncoding.EncodeToString(sum[:]) != req.ChunkSHA256 {
-			failure(w, errors.New("invalid chunk"))
+			refuse(errors.New("invalid chunk"))
 			return
 		}
 		req.Chunk = binaryChunk
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A stall can sit on the way to this service (the client's queue, Leither's
+	// one call per application) or behind this lock. Log the split for any slow
+	// request so the next stall says which.
+	lockWait := time.Since(arrived)
+	defer func() {
+		if total := time.Since(arrived); total > 10*time.Second {
+			log.Printf("request op=%s slow: total=%s lock_wait=%s age_at_arrival=%ds",
+				req.Op, total.Round(time.Millisecond), lockWait.Round(time.Millisecond), currentTime-req.Time)
+		}
+	}()
 	if s.fatal {
-		failure(w, errors.New("identity state unavailable; restart after repairing storage"))
+		refuse(errors.New("identity state unavailable; restart after repairing storage"))
 		return
 	}
 	// Persist nonce consumption before any external side effect. Replays after a
@@ -588,11 +610,11 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	nonceKey := digest(key + ":" + req.Nonce)
 	if _, exists := nonces[nonceKey]; exists {
-		failure(w, errors.New("request already used"))
+		refuse(errors.New("request already used"))
 		return
 	}
 	if len(nonces) > 10000 {
-		failure(w, errors.New("node busy; retry shortly"))
+		refuse(errors.New("node busy; retry shortly"))
 		return
 	}
 	// Keep the nonce until after this particular signed request expires.
@@ -603,12 +625,12 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 			// nonce needs no fsync before the reply; see saveReadState.
 			if err = s.saveReadState(); err != nil {
 				s.fatal = true
-				failure(w, errors.New("identity storage unavailable"))
+				refuse(errors.New("identity storage unavailable"))
 				return
 			}
 		} else if err = s.save(); err != nil {
 			s.fatal = true
-			failure(w, errors.New("identity storage unavailable"))
+			refuse(errors.New("identity storage unavailable"))
 			return
 		}
 	}

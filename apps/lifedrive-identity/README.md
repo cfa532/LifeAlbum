@@ -107,17 +107,21 @@ MiMei RPC, which does not enter the interpreter:
 | `folder_create`, `object_move`, `object_copy`, `object_trash`, `trash_restore`, `object_purge` | Staged under `/lifedrive-work/<drive mid>`, committed with `FilesFlush` then `MFSetCid` |
 | `video_poster` | Authenticated cache lookup and bounded background generation; see [shared video posters](#shared-video-posters) |
 | `upload_begin`, `upload_write`, `upload_complete`, `upload_abort` | Staged in a scratch MiMei the user's authority creates |
-| `storage_get`, `storage_set_limit` | Reads or atomically updates Leither's datastore configuration; usage comes from native `RepoStat` |
+| `storage_get`, `storage_set_limit` | Reads or atomically updates Leither's datastore configuration; usage is the block store's `ds/blocks/diskUsage.cache` |
 
 `storage_set_limit` retains the household-administrator check, positive whole-GB
 and overflow validation, rejection below reported usage, and the restart-required
 response. It preserves unrelated configuration fields and never restarts Leither.
 The iOS client shows the restart instruction in its success toast and Settings footer.
 
-Storage usage is native `RepoStat` for Leither's entire repository, including
-other applications. The shared decoder accepts Hprose wire names and Go field
-names; missing or malformed statistics are unavailable rather than zero. It
-also drives the below-usage quota guard and pending-restart detection.
+Storage usage is the running total Leither's flatfs block store keeps in
+`ds/blocks/diskUsage.cache`, for every application on the node. It is what
+Leither compares with `StorageMax` before collecting unpinned data. A missing
+or malformed file makes usage unavailable rather than zero. It also drives the
+below-usage quota guard. `RepoStat` is not used: it is Leither-internal and
+counts every object, which took 45 s on gen8 and held the node's one LifeDrive
+call slot. `restart_required` is therefore reported only by `storage_set_limit`,
+since the limit Leither is running with came only from `RepoStat`.
 
 The request dispatcher rejects entries without a native handler instead of
 falling back to `RunMApp`. The only remaining `RunMApp` call is the startup

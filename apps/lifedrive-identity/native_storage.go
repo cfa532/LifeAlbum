@@ -18,13 +18,13 @@ type datastoreConfigEnvelope struct {
 
 // storageSetLimit ports the MApp quota update. Household administrator access
 // is checked by service.dispatch before entering the native request path.
-func (rt *runtime) storageSetLimit(sid string, values map[string]string) (map[string]any, error) {
+func (rt *runtime) storageSetLimit(values map[string]string) (map[string]any, error) {
 	gigabytes, err := strconv.ParseUint(strings.TrimSpace(values["storage_max_gb"]), 10, 64)
 	if err != nil || gigabytes == 0 || gigabytes > ^uint64(0)/decimalGigabyte {
 		return nil, fmt.Errorf("lifedrive.storage.invalid_limit")
 	}
 	desiredBytes := gigabytes * decimalGigabyte
-	if stat := rt.readRepoStat(sid); stat != nil && desiredBytes < stat.RepoSize {
+	if used, found := leitherBlockUsage(rt.cfg.LeitherRoot); found && desiredBytes < used {
 		return nil, fmt.Errorf("lifedrive.storage.limit_below_usage")
 	}
 	configured := strconv.FormatUint(gigabytes, 10) + "GB"
@@ -33,7 +33,7 @@ func (rt *runtime) storageSetLimit(sid string, values map[string]string) (map[st
 	}
 	// Saving the limit does not restart Leither; the caller reports that the
 	// new quota takes effect after the operator restarts the node service.
-	return rt.storageStatus(sid, configured, desiredBytes, true), nil
+	return rt.storageStatus(configured, desiredBytes, true), nil
 }
 
 // Settings asks for this the moment it opens, and it is the reason the device
@@ -42,16 +42,17 @@ func (rt *runtime) storageSetLimit(sid string, values map[string]string) (map[st
 // timeout and everything behind it -- devices.list included -- waited.
 //
 // Nothing here needs the MApp. The configured maximum is a file beside the
-// running Leither service, and usage is a native call.
-func (rt *runtime) storageGet(sid string) (map[string]any, error) {
+// running Leither service, and usage is the block store's own running total
+// beside it (leitherBlockUsage).
+func (rt *runtime) storageGet() (map[string]any, error) {
 	configured, configuredBytes, err := rt.storageMax()
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.storage.configuration_unavailable")
 	}
-	return rt.storageStatus(sid, configured, configuredBytes, false), nil
+	return rt.storageStatus(configured, configuredBytes, false), nil
 }
 
-func (rt *runtime) storageStatus(sid, configured string, configuredBytes uint64, restartRequired bool) map[string]any {
+func (rt *runtime) storageStatus(configured string, configuredBytes uint64, restartRequired bool) map[string]any {
 	result := map[string]any{
 		"storage_max": configured, "storage_max_bytes": configuredBytes,
 		"storage_max_gb":  configuredBytes / decimalGigabyte,
@@ -62,53 +63,35 @@ func (rt *runtime) storageStatus(sid, configured string, configuredBytes uint64,
 	if port, found, err := leitherServicePort(rt.cfg.LeitherRoot); err == nil && found {
 		result["leither_port"] = port
 	}
-	if stat := rt.readRepoStat(sid); stat != nil {
-		result["used_bytes"] = stat.RepoSize
-		result["object_count"] = stat.NumObjects
+	if used, found := leitherBlockUsage(rt.cfg.LeitherRoot); found {
+		result["used_bytes"] = used
 		result["usage_available"] = true
-		if stat.StorageMax > 0 && stat.StorageMax != configuredBytes {
-			result["restart_required"] = true
-		}
 	}
 	return result
 }
 
-type repositoryStats struct {
-	RepoSize   uint64
-	StorageMax uint64
-	NumObjects uint64
-}
-
-func (rt *runtime) readRepoStat(sid string) *repositoryStats {
-	value, err := rt.rpc.RepoStat(sid)
+// leitherBlockUsage reads the running total that Leither's flatfs block store
+// keeps in ds/blocks/diskUsage.cache. This is the space Leither measures
+// against StorageMax: past it, Leither starts collecting data that is not
+// pinned. The blocks are nearly all of the repository, so Settings needs no
+// more precision than this.
+//
+// It replaces RepoStat, which is for Leither's internal use. RepoStat also
+// counts every stored object, which took 45 s on gen8 and held the node's only
+// LifeDrive call slot for that long whenever Settings opened. found is false
+// when the file is missing or malformed: usage is then unavailable, never zero.
+func leitherBlockUsage(root string) (uint64, bool) {
+	data, err := os.ReadFile(filepath.Join(root, "ds", "blocks", "diskUsage.cache"))
 	if err != nil {
-		return nil
+		return 0, false
 	}
-	values, ok := normalize(value).(map[string]any)
-	if !ok {
-		return nil
+	var cache struct {
+		DiskUsage *uint64 `json:"diskUsage"`
 	}
-	stat := &repositoryStats{}
-	for name, target := range map[string]*uint64{
-		"RepoSize": &stat.RepoSize, "StorageMax": &stat.StorageMax, "NumObjects": &stat.NumObjects,
-	} {
-		// Hprose lowercases the first letter of Go struct fields on the wire.
-		// Retain support for maps using the original Go field names as well.
-		raw, found := values[strings.ToLower(name[:1])+name[1:]]
-		if !found {
-			raw, found = values[name]
-		}
-		if !found {
-			return nil
-		}
-		amount, err := strconv.ParseUint(fmt.Sprint(raw), 10, 64)
-		if err != nil {
-			return nil
-		}
-		*target = amount
+	if err := json.Unmarshal(data, &cache); err != nil || cache.DiskUsage == nil {
+		return 0, false
 	}
-	// Missing or invalid fields mean unavailable usage, never a fabricated zero.
-	return stat
+	return *cache.DiskUsage, true
 }
 
 const decimalGigabyte = uint64(1000 * 1000 * 1000)

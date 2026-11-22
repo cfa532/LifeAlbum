@@ -77,10 +77,10 @@ func (rt *runtime) writeOnce(u *user, entry string, values map[string]string, ch
 		result, err := rt.uploadEntry(sid, u, entry, values, chunk)
 		return result, true, err
 	case "storage_get":
-		result, err := rt.storageGet(sid)
+		result, err := rt.storageGet()
 		return result, true, err
 	case "storage_set_limit":
-		result, err := rt.storageSetLimit(sid, values)
+		result, err := rt.storageSetLimit(values)
 		return result, true, err
 	case "folder_create":
 		result, err := rt.folderCreate(sid, u, values)

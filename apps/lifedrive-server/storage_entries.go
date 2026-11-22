@@ -7,15 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"Leither/lapi"
 )
 
 const decimalGigabyte = uint64(1000 * 1000 * 1000)
-
-type repoStatter interface {
-	RepoStat(sid string) (*lapi.RepoStat, error)
-}
 
 type datastoreConfigEnvelope struct {
 	Datastore struct {
@@ -27,8 +21,7 @@ func entryStorageGet(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
 	}
-	access, err := requireAccess(c, "manage_access", "drive")
-	if err != nil {
+	if _, err := requireAccess(c, "manage_access", "drive"); err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
 	configured, configuredBytes, err := readStorageMax()
@@ -36,15 +29,14 @@ func entryStorageGet(c *ctx) (any, error) {
 		logError(c, "storage configuration unavailable request_id=%s", requestID(c))
 		return fail(c, "lifedrive.storage.configuration_unavailable", "error.storage.configuration_unavailable", true), nil
 	}
-	return ok(c, storageStatus(c, access.sid, configured, configuredBytes, false)), nil
+	return ok(c, storageStatus(configured, configuredBytes, false)), nil
 }
 
 func entryStorageSetLimit(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
 	}
-	access, err := requireAccess(c, "manage_access", "drive")
-	if err != nil {
+	if _, err := requireAccess(c, "manage_access", "drive"); err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
 	gigabytes, err := strconv.ParseUint(strings.TrimSpace(c.str("storage_max_gb")), 10, 64)
@@ -52,19 +44,19 @@ func entryStorageSetLimit(c *ctx) (any, error) {
 		return fail(c, "lifedrive.storage.invalid_limit", "error.storage.invalid_limit", false), nil
 	}
 	desiredBytes := gigabytes * decimalGigabyte
-	if stat := readRepoStat(c, access.sid); stat != nil && desiredBytes < stat.RepoSize {
+	if used, found := leitherBlockUsage(); found && desiredBytes < used {
 		return failDetails(c, "lifedrive.storage.limit_below_usage", "error.storage.limit_below_usage", false,
-			map[string]any{"used_bytes": stat.RepoSize}), nil
+			map[string]any{"used_bytes": used}), nil
 	}
 	configured := strconv.FormatUint(gigabytes, 10) + "GB"
 	if err := writeStorageMax(configured); err != nil {
 		logError(c, "storage configuration update failed request_id=%s", requestID(c))
 		return fail(c, "lifedrive.storage.update_failed", "error.storage.update_failed", false), nil
 	}
-	return ok(c, storageStatus(c, access.sid, configured, desiredBytes, true)), nil
+	return ok(c, storageStatus(configured, desiredBytes, true)), nil
 }
 
-func storageStatus(c *ctx, sid, configured string, configuredBytes uint64, restartRequired bool) map[string]any {
+func storageStatus(configured string, configuredBytes uint64, restartRequired bool) map[string]any {
 	result := map[string]any{
 		"storage_max": configured, "storage_max_bytes": configuredBytes,
 		"storage_max_gb":  configuredBytes / decimalGigabyte,
@@ -77,27 +69,35 @@ func storageStatus(c *ctx, sid, configured string, configuredBytes uint64, resta
 			result["leither_port"] = port
 		}
 	}
-	if stat := readRepoStat(c, sid); stat != nil {
-		result["used_bytes"] = stat.RepoSize
-		result["object_count"] = stat.NumObjects
+	if used, found := leitherBlockUsage(); found {
+		result["used_bytes"] = used
 		result["usage_available"] = true
-		if stat.StorageMax > 0 && stat.StorageMax != configuredBytes {
-			result["restart_required"] = true
-		}
 	}
 	return result
 }
 
-func readRepoStat(c *ctx, sid string) *lapi.RepoStat {
-	statter, ok := any(c.api).(repoStatter)
-	if !ok {
-		return nil
-	}
-	stat, err := statter.RepoStat(sid)
+// leitherBlockUsage reads the running total that Leither's flatfs block store
+// keeps in ds/blocks/diskUsage.cache: the space Leither measures against
+// StorageMax before it starts collecting data that is not pinned. RepoStat is
+// for Leither's internal use; it also counts every stored object, which took
+// 45 s on gen8. Same reader as the identity service's native_storage.go.
+// found is false when the file is missing or malformed, never a zero.
+func leitherBlockUsage() (uint64, bool) {
+	path, err := leitherRootFile("ds/blocks/diskUsage.cache")
 	if err != nil {
-		return nil
+		return 0, false
 	}
-	return stat
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	var cache struct {
+		DiskUsage *uint64 `json:"diskUsage"`
+	}
+	if err := json.Unmarshal(data, &cache); err != nil || cache.DiskUsage == nil {
+		return 0, false
+	}
+	return *cache.DiskUsage, true
 }
 
 func readStorageMax() (string, uint64, error) {

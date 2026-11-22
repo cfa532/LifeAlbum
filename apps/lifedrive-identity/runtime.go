@@ -61,7 +61,6 @@ type leitherRPC struct {
 	FilesRm    func(string, string, bool, bool) error
 	FilesFlush func(string, string) (string, error)
 	MFSetCid   func(string, string, string) (string, error)
-	RepoStat   func(string) (any, error)
 	MMDelVers  func(string, string, ...string) (any, error)
 	MMAddRef   func(string, string, ...string) (int, error)
 	Set        func(string, string, any) error

@@ -12,6 +12,7 @@ import VideoLoadingSpinner from "./VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import ZoomableImage from "./ZoomableImage.vue";
 import { mediaResponseBlob } from "./mediaDownload";
+import { onSharedFolderPop, pushSharedFolder, sharedFolderPath } from "./sharedFolderHistory";
 type Entry={name:string;path:string;folder:boolean;size:number};
 const props=defineProps<{token:string;password:string;name:string;url:string}>();
 const entries=ref<Entry[]>([]),path=ref("/"),loading=ref(false),error=ref(""),preview=ref<Entry|null>(null);
@@ -27,25 +28,26 @@ const images=useSharedImages<Entry>(async(entry,signal,progress)=>{
 },sharedImagePreview(props.token,props.password));
 const imageUrl=(entry:Entry)=>images.urls.value[images.key(entry)]??"";
 const loadImage=(entry:Entry,signal:AbortSignal)=>images.get(entry,false,signal);
-const lifetime=new AbortController();let run=0,previewRun=0;
+const lifetime=new AbortController();let run=0,previewRun=0,stopFolderHistory:(()=>void)|undefined;
 const files=computed(()=>orderedEntries.value.filter(entry=>!entry.folder));
 const index=computed(()=>files.value.findIndex(entry=>entry.path===preview.value?.path));
 const kind=computed(()=>preview.value?fileKind(preview.value.name):"file");
 const downloadProgress=computed(()=>preview.value?images.downloads.value[images.key(preview.value)]:undefined);
-const parent=computed(()=>path.value.slice(0,path.value.lastIndexOf("/"))||"/");
 function url(entry:Entry){return props.url.replace(/\/$/,"")+entry.path.split("/").map(encodeURIComponent).join("/")}
-async function browse(next:string){
+// push records a folder opened from the list (sharedFolderHistory.ts); Back and Forward
+// arrive through popstate and only show the folder their entry holds.
+async function browse(next:string,push=false){
  const current=++run;loading.value=true;error.value="";closePreview();
  try{
   const result=await runPublic<{entries:Entry[]}>("network_share",{op:"snapshot_browse",token:props.token,viewer:viewerToken(),password_hash:props.password?sharePasswordDigest(props.token,props.password):"",path:next},[],lifetime.signal);
   if(current!==run)return;
-  entries.value=result.entries.sort((a,b)=>Number(b.folder)-Number(a.folder)||a.name.localeCompare(b.name,undefined,{numeric:true}));path.value=next;
+  entries.value=result.entries.sort((a,b)=>Number(b.folder)-Number(a.folder)||a.name.localeCompare(b.name,undefined,{numeric:true}));path.value=next;if(push)pushSharedFolder(next);
  }catch(e){if(!lifetime.signal.aborted&&current===run)error.value=t("LifeDrive could not open this share link.")}
  finally{if(current===run)loading.value=false}
 }
 function closePreview(){previewRun++;videoWaiting.value=false;preview.value=null;previewUrl.value="";previewError.value="";previewLoading.value=false}
 async function open(entry:Entry){
- if(entry.folder){void browse(entry.path);return}
+ if(entry.folder){void browse(entry.path,true);return}
  closePreview();videoWaiting.value=fileKind(entry.name)==="video";preview.value=entry;previewUrl.value=imageUrl(entry);previewLoading.value=true;
  const current=previewRun;
  try{
@@ -74,12 +76,14 @@ function keydown(event:KeyboardEvent){
  if(event.key==="Escape"){event.preventDefault();closePreview()}
  if(event.key==="ArrowLeft"||event.key==="ArrowRight"){event.preventDefault();navigate(event.key==="ArrowLeft"?-1:1)}
 }
-onMounted(()=>{void browse("/");window.addEventListener("keydown",keydown)});
-onBeforeUnmount(()=>{lifetime.abort();window.removeEventListener("keydown",keydown)});
+// The page's Back is the browser's Back, so the two never disagree about the folder shown.
+function up(){history.back()}
+onMounted(()=>{void browse(sharedFolderPath());stopFolderHistory=onSharedFolderPop(next=>void browse(next));window.addEventListener("keydown",keydown)});
+onBeforeUnmount(()=>{lifetime.abort();stopFolderHistory?.();window.removeEventListener("keydown",keydown)});
 </script>
 <template>
  <div class="shared-folder-browser">
-  <div class="live-share-toolbar"><button class="secondary-button" :disabled="path==='/'||loading" @click="browse(parent)"><ArrowLeft :size="16"/>{{t("Back")}}</button><strong>{{path==='/'?name:path.split('/').filter(Boolean).join(' / ')}}</strong><button class="icon-button" :disabled="loading" :aria-label="t('Refresh')" @click="browse(path)"><RefreshCw :size="17"/></button></div>
+  <div class="live-share-toolbar"><button class="secondary-button" :disabled="path==='/'||loading" @click="up"><ArrowLeft :size="16"/>{{t("Back")}}</button><strong>{{path==='/'?name:path.split('/').filter(Boolean).join(' / ')}}</strong><button class="icon-button" :disabled="loading" :aria-label="t('Refresh')" @click="browse(path)"><RefreshCw :size="17"/></button></div>
   <p v-if="loading" role="status">{{t("Loading…")}}</p><p v-if="error" role="alert" class="capacity-error">{{error}} <button class="text-button" @click="browse(path)">{{t("Refresh")}}</button></p>
   <SharedFileListing v-if="!loading&&!error" :entries="entries" :load-image="loadImage" :image-url="imageUrl" @open="open" @download="download" @order="orderedEntries=$event"/>
   <p v-if="!loading&&!error&&!entries.length">{{t("This folder is empty.")}}</p>

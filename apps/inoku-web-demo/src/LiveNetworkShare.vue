@@ -14,6 +14,7 @@ import { streamNetworkMedia } from "./networkMedia";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import ZoomableImage from "./ZoomableImage.vue";
 import type { DownloadProgress } from "./mediaDownload";
+import { onSharedFolderPop, pushSharedFolder, sharedFolderPath } from "./sharedFolderHistory";
 type DiskFile = {createWritable():Promise<{write(bytes:Uint8Array):Promise<void>;close():Promise<void>;abort():Promise<void>}>};
 type DiskFolder = {getDirectoryHandle(name:string,options?:{create?:boolean}):Promise<DiskFolder>;getFileHandle(name:string,options:{create:boolean}):Promise<DiskFile>};
 const chooseFolder=(window as Window & {showDirectoryPicker?: (options:{mode:"readwrite"})=>Promise<DiskFolder>}).showDirectoryPicker;
@@ -27,7 +28,7 @@ const previewLoading=ref(false),previewError=ref(""),orderedEntries=ref<NetworkE
 const directProgress=ref<number|null|undefined>(undefined),streamWaiting=ref(false);
 const images=useSharedImages<NetworkEntry>(collectPreview,sharedImagePreview(props.token,props.password));
 const imageUrl=(entry:NetworkEntry)=>images.urls.value[images.key(entry)]??"";
-const lifetime=new AbortController();let listingRun=0,previewRun=0,stopMedia:(()=>void)|undefined;
+const lifetime=new AbortController();let listingRun=0,previewRun=0,stopMedia:(()=>void)|undefined,stopFolderHistory:(()=>void)|undefined;
 let transfer:AbortController|undefined,previewRead:AbortController|undefined;
 const previewFiles=computed(()=>orderedEntries.value.filter(entry=>!entry.folder));
 const previewIndex=computed(()=>previewFiles.value.findIndex(entry=>entry.name===preview.value?.name));
@@ -43,13 +44,15 @@ function previewKeydown(event:KeyboardEvent){
  if(event.key==='Escape'){event.preventDefault();releasePreview()}
  if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();void navigatePreview(event.key==='ArrowLeft'?-1:1)}
 }
-const parent=computed(()=>currentPath.value.slice(0,currentPath.value.lastIndexOf("/"))||"/");
+function up(){history.back()}
 const pieces=computed(()=>currentPath.value.split("/").filter(Boolean));
 const currentFolder=computed<NetworkEntry>(()=>({name:pieces.value.at(-1)||props.name,path:currentPath.value,folder:true,size:0,version:""}));
-async function browse(path:string){
+// push records a folder opened from the list (sharedFolderHistory.ts); Back and Forward
+// arrive through popstate and only show the folder their entry holds.
+async function browse(path:string,push=false){
  if(busy.value)return;
  const run=++listingRun;loading.value=true;error.value="";
- try{const list=await client.browse(path,lifetime.signal);if(run!==listingRun)return;entries.value=list;currentPath.value=path}
+ try{const list=await client.browse(path,lifetime.signal);if(run!==listingRun)return;entries.value=list;currentPath.value=path;if(push)pushSharedFolder(path)}
  catch(e){if(run===listingRun)error.value=liveShareError(e)}finally{if(run===listingRun)loading.value=false}
 }
 function releasePreview(){previewRun++;streamWaiting.value=false;directProgress.value=undefined;previewRead?.abort();previewRead=undefined;stopMedia?.();stopMedia=undefined;if(preview.value?.url&&preview.value.kind!=="image")URL.revokeObjectURL(preview.value.url);preview.value=null}
@@ -64,7 +67,7 @@ async function collectPreview(entry:NetworkEntry,signal:AbortSignal,progress?:Do
  return new Blob(parts,{type:networkFileMime(entry.name)});
 }
 async function open(entry:NetworkEntry){
- if(entry.folder){releasePreview();await browse(entry.path);return}
+ if(entry.folder){releasePreview();await browse(entry.path,true);return}
  if(transfer)return;
  releasePreview();error.value="";previewError.value="";
  const kind=fileKind(entry.name),run=previewRun;
@@ -160,7 +163,8 @@ async function saveFolder(entry:NetworkEntry){
 }
 onMounted(async()=>{
  window.addEventListener("keydown",previewKeydown);
- if(props.folder){await browse("/");return}
+ // The page's Back is the browser's Back, so the two never disagree about the folder shown.
+ if(props.folder){stopFolderHistory=onSharedFolderPop(path=>{releasePreview();void browse(path)});await browse(sharedFolderPath());return}
  loading.value=true;
  try{const info=await client.stat("/",lifetime.signal);rootFile.value={name:props.name,path:"/",folder:false,size:info.size,version:info.version};if(info.folder)throw new Error("lifedrive.share.changed")}
  catch(e){error.value=liveShareError(e)}finally{loading.value=false}
@@ -168,12 +172,12 @@ onMounted(async()=>{
  // published one plays on its page; closing it leaves Open file and Download.
  if(rootFile.value&&["image","video","audio","pdf"].includes(fileKind(rootFile.value.name)))void open(rootFile.value);
 });
-onBeforeUnmount(()=>{window.removeEventListener("keydown",previewKeydown);lifetime.abort();transfer?.abort();releasePreview()});
+onBeforeUnmount(()=>{stopFolderHistory?.();window.removeEventListener("keydown",previewKeydown);lifetime.abort();transfer?.abort();releasePreview()});
 </script>
 <template>
  <div class="live-network-share">
   <div v-if="folder" class="live-share-toolbar">
-   <button class="secondary-button" :disabled="currentPath==='/'||loading||!!busy" @click="browse(parent)">
+   <button class="secondary-button" :disabled="currentPath==='/'||loading||!!busy" @click="up">
     <ArrowLeft :size="16"/>{{t("Back")}}
    </button>
    <strong>{{pieces.join(' / ')||name}}</strong>

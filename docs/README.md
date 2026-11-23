@@ -16,7 +16,7 @@ and dated verification records. Current status and historical evidence are index
 
 - [Hybrid storage](LIFEDRIVE_HYBRID_STORAGE.md) — Current household implementation: one database catalog row per object plus immutable CIDs, per-request transactions with batched backups, and measured Leither costs. Implemented and tested locally; not yet deployed.
 
-- [User manual](LIFEDRIVE_USER_MANUAL.md) — Installing and upgrading LifeDrive on a node, users and devices, and recovering a lost identity.
+- [User manual](LIFEDRIVE_USER_MANUAL.md) — Installing and upgrading LifeDrive on a node, users and devices, recovering a lost identity, and Leither storage maintenance and GC scheduling.
 
 - [LifeDrive implementation and staging status](LIFEDRIVE_STATUS.md) — Latest verified development build, published-installer boundary and remaining acceptance.
 - [iOS client guide](../apps/lifedrive-ios/README.md) — Current Files behavior, Settings, device naming, video covers and builds.

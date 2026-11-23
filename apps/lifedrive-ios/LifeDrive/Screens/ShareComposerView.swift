@@ -75,15 +75,13 @@ struct ShareComposerView: View {
                         }
                     }
                 }
-                Section {
+                Section(L("Share link")) {
                     Text(createdURL.absoluteString).font(.footnote).textSelection(.enabled)
                     Button(copiedLink ? L("Copied") : L("Copy link")) {
                         UIPasteboard.general.string = createdURL.absoluteString
                         copiedLink = true
                     }
                     ShareLink(item: createdURL) { Label(L("Share link"), systemImage: "square.and.arrow.up") }
-                } header: {
-                    SettingsInfoHeader(title: L("Share link"), message: L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", needsPassword ? L(" and password") : ""))
                 }
             } else {
                 settings.disabled(publishing)

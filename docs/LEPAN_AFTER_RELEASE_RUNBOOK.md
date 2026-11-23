@@ -4,7 +4,8 @@ How to put a built release in front of users once the installer release describe
 [LIFEDRIVE_NPM_INSTALLER_RELEASE.md](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) is verified.
 This file is the procedure. Store history is in `LEPAN_STORE_RELEASE_2026-10-01.md`
 and `LEPAN_STORE_UPLOAD_2026-10-18.md`; the latest verified package/node deployment
-is recorded in [the October 19 record](LEPAN_DEPLOYMENT_2026-10-19.md).
+is recorded in [the November 23 record](LEPAN_DEPLOYMENT_2026-11-23.md), including
+minipc's verified 0.7.98 upgrade and gen8's deferral during existing garbage collection.
 
 ## Rules that apply to every step
 

@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -332,6 +331,14 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 			resolved.ConversationTimes = map[string]int64{}
 		}
 		resolved.ConversationTimes[conversation] = max(resolved.ConversationTimes[conversation], when)
+		// A cover standing in for a video that was never downloaded: the apps
+		// draw WeChat bubbles from the thumbnail, so the message's copy names
+		// the cover as its own thumbnail. The stored item stays unchanged.
+		if kind == 43 && resolved.Kind == "image" {
+			copy := *resolved
+			copy.Thumbnail = resolved
+			resolved = &copy
+		}
 		if kind == 49 {
 			name, ext := fileAttachmentMetadata(body)
 			if name != "" && ext != "" {
@@ -374,45 +381,85 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 	if kind != 3 && kind != 43 && kind != 47 && kind != 49 {
 		return nil
 	}
-	for _, hash := range attachmentHashRE.FindAllString(string(packed), -1) {
-		if item := c.choose(c.byHash[strings.ToLower(hash)], talkerHash, kind); item != nil {
-			return item
-		}
-	}
-	if pos := strings.IndexByte(body, '<'); pos >= 0 {
-		decoder := xml.NewDecoder(strings.NewReader(body[pos:]))
-		field := ""
-		for {
-			token, err := decoder.Token()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				break
-			}
-			switch v := token.(type) {
-			case xml.StartElement:
-				field = strings.ToLower(v.Name.Local)
-				for _, a := range v.Attr {
-					if strings.Contains(strings.ToLower(a.Name.Local), "md5") {
-						if item := c.choose(c.byMD5[strings.ToLower(a.Value)], talkerHash, kind); item != nil {
-							return item
-						}
-					}
-				}
-			case xml.CharData:
-				if strings.Contains(field, "md5") {
-					if item := c.choose(c.byMD5[strings.ToLower(strings.TrimSpace(string(v)))], talkerHash, kind); item != nil {
-						return item
-					}
-				}
-			}
-		}
+	if item := c.lookup(packed, body, func(candidates []*archive.Attachment) *archive.Attachment {
+		return c.choose(candidates, talkerHash, kind)
+	}); item != nil {
+		return item
 	}
 	if kind != 49 || strings.Contains(body, "<type>6</type>") {
 		c.missing++
 	}
+	// WeChat keeps a video's cover even when it never downloaded the video.
+	// The video itself stays counted as missing; its message shows the cover.
+	if kind == 43 {
+		return c.lookup(packed, body, c.videoCover)
+	}
 	return nil
+}
+
+// lookup tries pick on the candidates for each hash a message names: first
+// the hashes in its packed info, then the md5 fields of its XML body.
+func (c *attachmentCapture) lookup(packed []byte, body string, pick func([]*archive.Attachment) *archive.Attachment) *archive.Attachment {
+	for _, hash := range attachmentHashRE.FindAllString(string(packed), -1) {
+		if item := pick(c.byHash[strings.ToLower(hash)]); item != nil {
+			return item
+		}
+	}
+	pos := strings.IndexByte(body, '<')
+	if pos < 0 {
+		return nil
+	}
+	decoder := xml.NewDecoder(strings.NewReader(body[pos:]))
+	field := ""
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil
+		}
+		switch v := token.(type) {
+		case xml.StartElement:
+			field = strings.ToLower(v.Name.Local)
+			for _, a := range v.Attr {
+				if strings.Contains(strings.ToLower(a.Name.Local), "md5") {
+					if item := pick(c.byMD5[strings.ToLower(a.Value)]); item != nil {
+						return item
+					}
+				}
+			}
+		case xml.CharData:
+			if strings.Contains(field, "md5") {
+				if item := pick(c.byMD5[strings.ToLower(strings.TrimSpace(string(v)))]); item != nil {
+					return item
+				}
+			}
+		}
+	}
+}
+
+// videoCover picks the cover WeChat saved for one video, <md5>.jpg before the
+// smaller <md5>_thumb.jpg. Covers of different videos are ambiguous: none.
+func (c *attachmentCapture) videoCover(candidates []*archive.Attachment) *archive.Attachment {
+	var best *archive.Attachment
+	bestBase, bestRank := "", 0
+	for _, item := range candidates {
+		relative := c.paths[item.ID]
+		if item.Kind != "image" || !strings.HasPrefix(relative, "video/") {
+			continue
+		}
+		base, rank := strings.TrimSuffix(relative, ".jpg"), 0
+		if strings.HasSuffix(relative, "_thumb.jpg") {
+			base, rank = strings.TrimSuffix(relative, "_thumb.jpg"), 1
+		} else if base == relative {
+			continue
+		}
+		if best != nil && base != bestBase {
+			return nil
+		}
+		if best == nil || rank < bestRank {
+			best, bestBase, bestRank = item, base, rank
+		}
+	}
+	return best
 }
 
 // WeChat keeps a video's original, <md5>_raw.mp4, beside the copy it plays,

@@ -64,7 +64,6 @@
   "An item with that name already exists in the destination folder.": "移動先に同じ名前の項目があります。",
   "An item with that name already exists there.": "その場所には同じ名前の項目があります。",
   "An upload is already running. Drop these items again when it finishes.": "アップロード中です。完了後にもう一度ドロップしてください。",
-  "An upload is already running. Paste these files again when it finishes.": "アップロード中です。完了後にもう一度貼り付けてください。",
   "An upload link needs a password of 4-64 characters.": "アップロードリンクには4～64文字のパスワードが必要です。",
   "An upload link needs a password.": "アップロードリンクにはパスワードが必要です。",
   "Android Files": "Androidのファイル",
@@ -1655,5 +1654,8 @@
   "Enter a whole number of at least {0}.": "{0}以上の整数を入力してください。",
   "Enter a number from {0} to {1}.": "{0}から{1}までの整数を入力してください。",
   "Use 0 for no expiry": "0で有効期限なし",
-  "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし"
+  "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
+  "LifeDrive was updated.": "LeDriveが更新されました。",
+  "Reload": "再読み込み",
+  "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。"
 }

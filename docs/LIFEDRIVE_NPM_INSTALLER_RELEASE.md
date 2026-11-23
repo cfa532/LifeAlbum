@@ -328,7 +328,8 @@ Use `gh run rerun <run-id> --repo cfa532/LifeAlbum --failed` after activation.
 Both workflow gates use `bin/lifedrive.js --verify-release <version>` from the
 versioned installer input. The public gate also covers manual dispatch, so a
 manually created GitHub release cannot advance npm `latest` ahead of activation.
-The web upgrade notice pins its command to the verified npm version it displays.
+The web upgrade notice shows the npm `latest` version and gives the `@latest`
+command, so a command copied from a stale page never installs an older release.
 
 A release is not complete merely because the source tag exists. Both repository
 workflows, the actual npm download verification, shared-application publication,

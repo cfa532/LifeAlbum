@@ -66,6 +66,7 @@
 "An item with that name already exists in the destination folder." = "An item with that name already exists in the destination folder.";
 "An item with that name already exists there." = "An item with that name already exists there.";
 "An upload is already running. Drop these items again when it finishes." = "An upload is already running. Drop these items again when it finishes.";
+"An upload is already running. Paste these files again when it finishes." = "An upload is already running. Paste these files again when it finishes.";
 "An upload link needs a password of 4-64 characters." = "An upload link needs a password of 4-64 characters.";
 "An upload link needs a password." = "An upload link needs a password.";
 "Android Files" = "Android Files";
@@ -612,6 +613,7 @@
 "LifeDrive rejected inconsistent key identity" = "LePan rejected inconsistent key identity";
 "LifeDrive sign out" = "LePan sign out";
 "LifeDrive uploads" = "LePan uploads";
+"LifeDrive was updated." = "LePan was updated.";
 "LifeDrive {0} is available. Download and install it now?" = "LePan {0} is available. Download and install it now?";
 "Limit" = "Limit";
 "Link copied to clipboard." = "Link copied to clipboard.";
@@ -918,6 +920,7 @@
 "Refresh this folder" = "Refresh this folder";
 "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}." = "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}.";
 "Registered user" = "Registered user";
+"Reload" = "Reload";
 "Remaining files will resume later." = "Remaining files will resume later.";
 "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders.";
 "Remove access" = "Remove access";

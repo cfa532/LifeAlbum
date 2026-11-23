@@ -66,6 +66,7 @@
 "An item with that name already exists in the destination folder." = "目標資料夾中已有同名項目。";
 "An item with that name already exists there." = "該位置已有同名項目。";
 "An upload is already running. Drop these items again when it finishes." = "正在上傳。請在完成後再次拖入這些項目。";
+"An upload is already running. Paste these files again when it finishes." = "已有上傳正在進行。完成後請再次貼上這些檔案。";
 "An upload link needs a password of 4-64 characters." = "上傳連結需要 4–64 個字元的密碼。";
 "An upload link needs a password." = "上傳連結需要密碼。";
 "Android Files" = "Android 檔案";
@@ -612,6 +613,7 @@
 "LifeDrive rejected inconsistent key identity" = "樂盤拒絕了不一致的金鑰身分";
 "LifeDrive sign out" = "登出樂盤";
 "LifeDrive uploads" = "樂盤上傳";
+"LifeDrive was updated." = "樂盤已更新。";
 "LifeDrive {0} is available. Download and install it now?" = "樂盤 {0} 已可用。現在下載並安裝嗎？";
 "Limit" = "上限";
 "Link copied to clipboard." = "連結已複製到剪貼簿。";
@@ -918,6 +920,7 @@
 "Refresh this folder" = "重新整理此資料夾";
 "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}." = "指令碼完成後重新整理此頁。當本機發布的 App 回報 v{0} 時，更新按鈕會消失。";
 "Registered user" = "註冊使用者";
+"Reload" = "重新載入";
 "Remaining files will resume later." = "其餘檔案稍後將繼續。";
 "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "完整備份檢查未完成時提醒您。檢查成功後重新計時。停止同步也會暫停提醒。";
 "Remove access" = "移除存取權限";

@@ -3293,6 +3293,37 @@ h1 {
   color: var(--moss);
 }
 
+/* Shown when a part of the page fails to load because LifeDrive was republished
+   after this page opened; a reload loads the matching files. */
+.app-updated-notice {
+  position: fixed;
+  z-index: 150;
+  top: 16px;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: #111;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.app-updated-notice svg {
+  flex: 0 0 auto;
+}
+
+.app-updated-notice button {
+  min-height: 38px;
+  flex: 0 0 auto;
+}
+
 .toast-enter-active,
 .toast-leave-active { transition: 160ms ease; }
 .toast-enter-from,

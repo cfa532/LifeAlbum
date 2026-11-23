@@ -32,8 +32,13 @@ import brandIcon from "./assets/ledrive-icon.png?inline";
 // Views, the modal block and the shared-drive page are fetched the first time they are shown, so
 // the first page carries only the shell and the Files view. A fetch that fails (offline, node
 // busy) leaves a message and tries again the next time the view opens, instead of a blank page.
-const lazyFailed={render:()=>h("p",{class:"capacity-error",role:"alert"},t("This part of LifeDrive could not be loaded. Check your connection and try again."))};
-const lazy=(loader:()=>Promise<unknown>)=>defineAsyncComponent({loader:loader as never,errorComponent:lazyFailed,delay:0});
+// Chunks have fixed names and load from the app's latest version, so a page opened before
+// LifeDrive was republished still runs its old lifedrive.js, and the new chunk it fetches imports
+// names that build does not export. That fails as a SyntaxError and only a reload loads a matching
+// set, so the page says so (appUpdated) instead of blaming the connection.
+const appUpdated=ref(false);
+const lazyFailed={render:()=>appUpdated.value?null:h("p",{class:"capacity-error",role:"alert"},t("This part of LifeDrive could not be loaded. Check your connection and try again."))};
+const lazy=(loader:()=>Promise<unknown>)=>defineAsyncComponent({loader:(()=>loader().catch(error=>{if(error instanceof SyntaxError)appUpdated.value=true;throw error})) as never,errorComponent:lazyFailed,delay:0});
 const SharedFolder=lazy(()=>import("./SharedFolder.vue"));
 const SharedImage=lazy(()=>import("./SharedImage.vue"));
 const LiveNetworkShare=lazy(()=>import("./LiveNetworkShare.vue"));
@@ -343,9 +348,11 @@ async function loadOfficialVersion(){
     const response=await fetch("https://registry.npmjs.org/@inoku%2Flepan/latest",{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as {version?:unknown};
-    // npm publication is gated on activation of the matching shared app. Pin
-    // the command so a later latest cannot change what this notice installs.
-    if(typeof release.version==="string"&&/^\d+\.\d+\.\d+$/.test(release.version))updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:`npx --yes @inoku/lepan@${release.version} --upgrade`};
+    // npm publication is gated on activation of the matching shared app, so
+    // latest is always installable. The command names latest rather than this
+    // version: the installer has no downgrade guard, and a version copied from
+    // a tab left open would install an older release over a newer one.
+    if(typeof release.version==="string"&&/^\d+\.\d+\.\d+$/.test(release.version))updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lepan@latest --upgrade"};
   }catch{/* The update notice stays hidden if npm cannot be checked. */}
 }
 function newerRelease(available:string|undefined,installed:string){
@@ -354,6 +361,7 @@ function newerRelease(available:string|undefined,installed:string){
   for(let i=0;i<3;i++){if(next[i]!==current[i])return next[i]>current[i]}
   return false;
 }
+function reloadPage(){location.reload()}
 async function copyUpdateCommand(){
   const command=updateManifest.value?.command;
   if(!command)return;
@@ -2207,6 +2215,7 @@ provide("lifedrive-app", {
     <aside v-if="selected" class="details-drawer" :aria-label="t(&quot;File details&quot;)"><div class="drawer-header"><span>{{ t("Details") }}</span><button class="icon-button" :aria-label="t(&quot;Close details&quot;)" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>{{ t("Open") }}</button><button v-else @click="openPreview(selected)"><Play :size="17"/>{{ t("Preview") }}</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>{{ t("Download") }}</button><button @click="openShare(selected)"><Link2 :size="17"/>{{ t("Share") }}</button><button :aria-label="t(&quot;More file actions&quot;)" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">{{ t("Rename") }}</button><button @click="openMove(selected)">{{ t("Move") }}</button><button @click="copyItem(selected)">{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(selected)">{{ t("Move to Trash") }}</button></div><dl><div><dt>{{ t("Kind") }}</dt><dd>{{t(selected.kind)}}</dd></div><div><dt>{{ t("Size") }}</dt><dd>{{selected.size}}</dd></div><div><dt>{{ t("Modified") }}</dt><dd>{{selected.modified}}</dd></div><div><dt>{{ t("Location") }}</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">{{ t("Advanced details") }}<ChevronDown :size="15"/></button></div></aside>
 
     <Modals v-if="modal"/>
+    <div v-if="appUpdated" class="app-updated-notice" role="alert"><RefreshCw :size="18" aria-hidden="true"/><span>{{ t("LifeDrive was updated.") }}</span><button type="button" class="primary-button" @click="reloadPage">{{ t("Reload") }}</button></div>
     <Transition name="toast"><div v-if="toast||folderTask" class="toast-message"><Check :size="20"/>{{toast}}<button v-if="folderTask" class="toast-cancel" :aria-label="t('Cancel')" :title="t('Cancel')" @click="cancelFolderTask"><X :size="18" aria-hidden="true"/></button></div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'&&activeView==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
   </div>

@@ -66,6 +66,7 @@
 "An item with that name already exists in the destination folder." = "移動先に同じ名前の項目があります。";
 "An item with that name already exists there." = "その場所には同じ名前の項目があります。";
 "An upload is already running. Drop these items again when it finishes." = "アップロード中です。完了後にもう一度ドロップしてください。";
+"An upload is already running. Paste these files again when it finishes." = "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。";
 "An upload link needs a password of 4-64 characters." = "アップロードリンクには4～64文字のパスワードが必要です。";
 "An upload link needs a password." = "アップロードリンクにはパスワードが必要です。";
 "Android Files" = "Androidのファイル";
@@ -612,6 +613,7 @@
 "LifeDrive rejected inconsistent key identity" = "LePanが一致しないキーのIDを拒否しました";
 "LifeDrive sign out" = "LePanからサインアウト";
 "LifeDrive uploads" = "LePanのアップロード";
+"LifeDrive was updated." = "LePanが更新されました。";
 "LifeDrive {0} is available. Download and install it now?" = "LePan {0} が利用可能です。今すぐダウンロードしてインストールしますか？";
 "Limit" = "上限";
 "Link copied to clipboard." = "リンクをクリップボードにコピーしました。";
@@ -918,6 +920,7 @@
 "Refresh this folder" = "このフォルダを更新";
 "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}." = "スクリプト完了後にこのページを更新してください。公開済みのアプリがv{0}を報告すると更新ボタンは消えます。";
 "Registered user" = "登録ユーザー";
+"Reload" = "再読み込み";
 "Remaining files will resume later." = "残りのファイルは後で再開します。";
 "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "バックアップ全体のチェックが完了していない場合に通知します。チェックの成功で通知間隔をリセットし、同期の停止で通知も一時停止します。";
 "Remove access" = "アクセスを解除";

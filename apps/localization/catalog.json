@@ -1655,7 +1655,10 @@
     "Enter a whole number of at least {0}.": "Enter a whole number of at least {0}.",
     "Enter a number from {0} to {1}.": "Enter a number from {0} to {1}.",
     "Use 0 for no expiry": "Use 0 for no expiry",
-    "Use 0 for unlimited downloads": "Use 0 for unlimited downloads"
+    "Use 0 for unlimited downloads": "Use 0 for unlimited downloads",
+    "LifeDrive was updated.": "LePan was updated.",
+    "Reload": "Reload",
+    "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3313,7 +3316,10 @@
     "Enter a whole number of at least {0}.": "请输入不小于 {0} 的整数。",
     "Enter a number from {0} to {1}.": "请输入 {0} 到 {1} 之间的整数。",
     "Use 0 for no expiry": "填 0 表示永不过期",
-    "Use 0 for unlimited downloads": "填 0 表示不限下载次数"
+    "Use 0 for unlimited downloads": "填 0 表示不限下载次数",
+    "LifeDrive was updated.": "乐盘已更新。",
+    "Reload": "重新加载",
+    "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4971,7 +4977,10 @@
     "Enter a whole number of at least {0}.": "請輸入不小於 {0} 的整數。",
     "Enter a number from {0} to {1}.": "請輸入 {0} 到 {1} 之間的整數。",
     "Use 0 for no expiry": "填入 0 表示永不過期",
-    "Use 0 for unlimited downloads": "填入 0 表示不限下載次數"
+    "Use 0 for unlimited downloads": "填入 0 表示不限下載次數",
+    "LifeDrive was updated.": "樂盤已更新。",
+    "Reload": "重新載入",
+    "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6629,6 +6638,9 @@
     "Enter a whole number of at least {0}.": "{0}以上の整数を入力してください。",
     "Enter a number from {0} to {1}.": "{0}から{1}までの整数を入力してください。",
     "Use 0 for no expiry": "0で有効期限なし",
-    "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし"
+    "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
+    "LifeDrive was updated.": "LePanが更新されました。",
+    "Reload": "再読み込み",
+    "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。"
   }
 }

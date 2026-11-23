@@ -64,7 +64,6 @@
   "An item with that name already exists in the destination folder.": "目標資料夾中已有同名項目。",
   "An item with that name already exists there.": "該位置已有同名項目。",
   "An upload is already running. Drop these items again when it finishes.": "正在上傳。請在完成後再次拖入這些項目。",
-  "An upload is already running. Paste these files again when it finishes.": "正在上傳。請在完成後再次貼上這些檔案。",
   "An upload link needs a password of 4-64 characters.": "上傳連結需要 4–64 個字元的密碼。",
   "An upload link needs a password.": "上傳連結需要密碼。",
   "Android Files": "Android 檔案",
@@ -1655,5 +1654,8 @@
   "Enter a whole number of at least {0}.": "請輸入不小於 {0} 的整數。",
   "Enter a number from {0} to {1}.": "請輸入 {0} 到 {1} 之間的整數。",
   "Use 0 for no expiry": "填入 0 表示永不過期",
-  "Use 0 for unlimited downloads": "填入 0 表示不限下載次數"
+  "Use 0 for unlimited downloads": "填入 0 表示不限下載次數",
+  "LifeDrive was updated.": "樂盤已更新。",
+  "Reload": "重新載入",
+  "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。"
 }

@@ -78,7 +78,6 @@ export default {
           <div class="share-created"><span><Check :size="22"/></span><div><strong aria-live="polite">{{ t("Share link created") }}</strong><p>{{ createdShare.expiresAt&&createdShare.maxDownloads?t("Expires {0} · {1} downloads", new Date(createdShare.expiresAt).toLocaleString(language), createdShare.maxDownloads):[createdShare.expiresAt?t("Expires {0}", new Date(createdShare.expiresAt).toLocaleString(language)):t("Never expires"), createdShare.maxDownloads?t("{0} downloads", createdShare.maxDownloads):t("No download limit")].join(" · ") }}</p></div></div>
           <label class="field-label">{{ t("Share link") }}<input class="share-created-link" :value="shareLink" readonly/></label>
           <label v-if="createdShare.password" class="field-label share-created-password">{{ t("Password") }}<input :value="createdShare.password" readonly/></label>
-          <p class="field-help">{{ t("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", createdShare.password?t(" and password"):"") }}</p>
           <div class="share-created-actions"><button type="button" class="primary-button" @click="copyCreatedShare"><Check v-if="shareCopied" :size="16"/><Copy v-else :size="16"/><span aria-live="polite">{{ shareCopied?t("Copied"):t("Copy link") }}</span></button><button v-if="canSystemShare" type="button" class="secondary-button" @click="systemShareCreated"><Share2 :size="16"/>{{ t("Share") }}</button></div>
         </template>
       </section>

@@ -244,8 +244,10 @@ const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"
 const nodeId=ref("");
 const nodeName=ref("");
 const storageStatusLabel=computed(()=>connectionState.value==="connected"?t("Stored on LifeDrive"):t("Saved locally"));
-const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
-const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateManifest.value?.version&&currentVersionLabel.value!==updateManifest.value.version));
+// The paired node reports its locally installed release; a shared web app can
+// synchronize ahead of that node's native service and installer files.
+const currentVersionLabel=computed(()=>installedServerVersion.value||installedManifest.value?.version||"");
+const updateAvailable=computed(()=>newerRelease(updateManifest.value?.version,currentVersionLabel.value));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
 // Failed rows count as pending: otherwise a failure emptied the queue, the send
 // button disappeared, and the sender was dropped back to "Choose files" with no
@@ -321,12 +323,21 @@ async function loadInstalledVersion(){
   }catch{/* The local version stays unavailable if the published manifest cannot be read. */}
 }
 async function loadOfficialVersion(){
+  updateManifest.value=null;
   try{
     const response=await fetch("https://registry.npmjs.org/@inoku%2Flepan/latest",{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as {version?:unknown};
-    if(typeof release.version==="string"&&release.version)updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lepan@latest --upgrade"};
+    // npm publication is gated on activation of the matching shared app. Pin
+    // the command so a later latest cannot change what this notice installs.
+    if(typeof release.version==="string"&&/^\d+\.\d+\.\d+$/.test(release.version))updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:`npx --yes @inoku/lepan@${release.version} --upgrade`};
   }catch{/* The update notice stays hidden if npm cannot be checked. */}
+}
+function newerRelease(available:string|undefined,installed:string){
+  if(!available||!/^\d+\.\d+\.\d+$/.test(available)||!/^\d+\.\d+\.\d+$/.test(installed))return false;
+  const next=available.split(".").map(Number),current=installed.split(".").map(Number);
+  for(let i=0;i<3;i++){if(next[i]!==current[i])return next[i]>current[i]}
+  return false;
 }
 async function copyUpdateCommand(){
   const command=updateManifest.value?.command;

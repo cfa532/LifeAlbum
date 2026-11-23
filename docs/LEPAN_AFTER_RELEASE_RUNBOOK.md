@@ -24,13 +24,16 @@ is recorded in [the October 19 record](LEPAN_DEPLOYMENT_2026-10-19.md).
 
 ## 1. Upgrading nodes
 
-There are three separate delivery steps, in this order:
+There are four separate delivery steps, in this order:
 
-1. Publish the immutable npm installer and all six public GitHub assets, and
-   verify the actual npm tarball download.
+1. Build and audit the tagged bundle staged in the private release's
+   `installer-input.tar.gz` asset, including its checksum and allowlist.
 2. Publish that release's shared `lifeDrive` application from the publishing
    node; confirm both its explicit version and `last` are active.
-3. Run the pinned installer on the requested household nodes to install scripts
+3. Complete public installer and npm publication, then verify the actual npm
+   tarball download. Both release workflows require the shared app's manifest,
+   backend and web bundle to match before making the release available to users.
+4. Run the pinned installer on the requested household nodes to install scripts
    and the matching native identity service. Verify each running service.
 
 A household installer **only syncs** the shared app, even on a node that holds a
@@ -142,8 +145,10 @@ its existing TLS and relay configuration.
 ### 1.2 Publish the shared application on minipc
 
 Use the **verified tagged release bundle**, not the current development checkout.
+For a new release, retrieve it from the private staging asset before public/npm
+publication; see the [release activation gate](LIFEDRIVE_NPM_INSTALLER_RELEASE.md#5-normal-automated-release).
 If other work appears while CI builds, keep it out of publication. Compare the
-bundle SHA-256 to its checksum and public asset digest, inspect the complete
+bundle SHA-256 to its checksum (and public asset digest when already public), inspect the complete
 allowlist, and confirm its manifest and Go version match the release. The bundle
 contains `lifeDrive/` and `identity/`; only `lifeDrive/` is application code.
 Do not publish `identity/` or copy credentials into either directory.
@@ -204,10 +209,10 @@ Use the matching npm version. Never use `@inoku/lifedrive@latest`; that package
 stopped at 0.7.57. Do not issue replacement device identities during an ordinary
 upgrade. Existing users, device keys and data must remain intact.
 
-The installer first replaces local application and installer-side files, then
-synchronizes and provides the shared app, verifies its active manifest, and
-restarts **only** the identity service. A failed activation can therefore leave
-new local files beside an older published app. It must exit zero and report
+The installer first synchronizes the shared app and verifies the candidate's
+manifest and backend while existing app files and the running identity service
+remain intact. Only a ready candidate proceeds to file replacement and restart
+of **only** the identity service. It must exit zero and report
 `LePan <version> is active`. Confirm that
 the identity service is ready and that its running executable matches the
 release. Merely copying a new binary without restarting that identity process

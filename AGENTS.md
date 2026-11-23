@@ -179,8 +179,18 @@ The workflow must:
 2. Build the LifeDrive Vue app.
 3. Assemble the `lifeDrive` archive.
 4. Build the Windows and macOS setup packages.
-5. Synchronize `cfa532/lifedrive-installer`.
-6. Create the public GitHub release and upload all six assets.
+5. Verify that the shared application's manifest, running backend and web
+   bundle match the staged release before public distribution.
+6. Synchronize `cfa532/lifedrive-installer`.
+7. Create the public GitHub release and upload all six assets.
+
+The staged installer input is a private draft-release asset. Activate its
+audited `lifeDrive/` payload on the retained publisher before this gate can
+pass; then rerun the failed release job. Do not publish npm first to obtain a
+bundle for activation. The public npm workflow independently enforces this
+gate because npm `latest` drives the web app's upgrade notice. See the release
+runbook for the private-staging commands. A household installer only
+synchronizes, including on a node that holds publishing authority.
 
 The required public assets are:
 

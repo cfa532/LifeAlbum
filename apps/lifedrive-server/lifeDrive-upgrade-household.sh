@@ -3,6 +3,13 @@ set -euo pipefail
 
 # Installed files, the published application, and the running identity service
 # are separate states. A household upgrade must advance all three.
+preflight_only=0
+if [[ $# == 1 && "${1:-}" == --preflight ]]; then
+  preflight_only=1
+elif (( $# )); then
+  echo "Use lifeDrive-upgrade-household.sh [--preflight]." >&2
+  exit 2
+fi
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 default_root=$(cd "$SCRIPT_DIR/.." && pwd)
 if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-layout-v1" ]]; then
@@ -13,26 +20,27 @@ pairing_launcher="${LIFEDRIVE_PAIRING_COMMAND:-npx --yes @inoku/lepan@latest}"
 leither="${LIFEDRIVE_LEITHER_PATH:-$root/Leither}"
 app_mid=$(tr -d '[:space:]' < "$root/lifeDrive.appid")
 [[ "$app_mid" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "Invalid saved LePan application identity." >&2; exit 1; }
-expected_version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$root/lifeDrive/lifedrive-release.json" | head -1)
+expected_version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$SCRIPT_DIR/lifedrive-release.json" | head -1)
 [[ -n "$expected_version" ]] || { echo "The installed LePan release version is missing." >&2; exit 1; }
 cd "$root"
 
-# Only the existing publisher node may publish. Its helper validates the MID
-# and uses its retained authority; neither helper nor key ships in the bundle.
-if [[ -s "$root/lifeDrive.publisher-key" ]]; then
-  [[ -x "$root/lifeDrive.sh" ]] || { echo "The publisher's existing lifeDrive.sh helper is missing; activation is incomplete." >&2; exit 1; }
-  publication_status=0
-  "$root/lifeDrive.sh" || publication_status=$?
-  case "$publication_status" in
-    0) ;;
-    3) "$leither" mimei sync --mid "$app_mid" ;;
-    *) echo "LePan publication failed; the upgrade is incomplete." >&2; exit 1 ;;
-  esac
-else
-  echo "Synchronizing the published LePan application..."
-  "$leither" mimei sync --mid "$app_mid"
+# Publication is a release prerequisite, including on a node that retains a
+# publishing identity. The installer must never publish its bundled manifest
+# over a newer Android update or make a household user complete a release.
+sync_log=$(umask 077; mktemp "${TMPDIR:-/tmp}/lepan-upgrade-sync.XXXXXX")
+cleanup_sync_log() {
+  if command -v shred >/dev/null 2>&1; then
+    shred -u "$sync_log" || rm -f -- "$sync_log"
+  else
+    rm -f -- "$sync_log"
+  fi
+}
+trap cleanup_sync_log EXIT
+echo "Synchronizing the published LePan application..."
+if ! "$leither" mimei sync --mid "$app_mid" > "$sync_log" 2>&1; then
+  echo "The update could not be prepared on this node. Try again when the node is connected." >&2
+  exit 1
 fi
-"$leither" mimei provide --mid "$app_mid"
 [[ "$(tr -d '[:space:]' < "$root/lifeDrive.appid")" == "$app_mid" ]] || { echo "The application identity changed unexpectedly." >&2; exit 1; }
 
 vars="$root/SystemVars.json"
@@ -43,15 +51,25 @@ if [[ -f "$vars" ]]; then
 fi
 if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then port=4800; fi
 active_version=""
+active_server_version=""
 for attempt in {1..15}; do
   manifest=$(curl -q --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/mm/$app_mid:last/lifedrive-release.json" 2>/dev/null || true)
   active_version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' <<< "$manifest" | head -1)
-  [[ "$active_version" == "$expected_version" ]] && break
+  health=$(curl -q --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/entry?aid=$app_mid&ver=last&entry=health" 2>/dev/null || true)
+  active_server_version=$(sed -n 's/.*"server_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' <<< "$health" | head -1)
+  if [[ "$active_version" == "$expected_version" && "$active_server_version" == "$expected_version" && "$health" =~ \"success\"[[:space:]]*:[[:space:]]*true ]]; then break; fi
   sleep 2
 done
-if [[ "$active_version" != "$expected_version" ]]; then
-  echo "LePan $expected_version files are installed, but the published app is ${active_version:-unavailable}." >&2
-  echo "Activation is incomplete. The publisher must publish this release before household nodes can receive it." >&2
+if [[ "$active_version" != "$expected_version" || "$active_server_version" != "$expected_version" || ! "$health" =~ \"success\"[[:space:]]*:[[:space:]]*true ]]; then
+  echo "LePan $expected_version is not ready on this node. Please try again later." >&2
+  exit 1
+fi
+if (( preflight_only )); then
+  echo "LePan $expected_version is ready. Continuing the update."
+  exit 0
+fi
+if ! "$leither" mimei provide --mid "$app_mid" >> "$sync_log" 2>&1; then
+  echo "The updated application could not be advertised. Please try the update again." >&2
   exit 1
 fi
 

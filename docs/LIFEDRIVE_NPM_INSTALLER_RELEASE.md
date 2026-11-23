@@ -291,15 +291,44 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 7. Stages the versioned npm payload as an asset of a **private draft** release.
 8. Builds the Windows setup executable and both macOS packages, embedding the
    same versioned payload and verified Node.js runtime.
-9. Synchronizes only allowlisted files to `cfa532/lifedrive-installer` using
+9. Requires the public shared application's manifest, running backend and web
+   bundle to match the staged release. The job stops before public distribution
+   if activation has not happened yet.
+10. Synchronizes only allowlisted files to `cfa532/lifedrive-installer` using
    `LIFEDRIVE_RELEASE_TOKEN`.
-10. Creates the matching final public release and uploads all six expected assets.
-11. The public repository's `publish-npm.yml` publishes `@inoku/lepan` using OIDC
+11. Creates the matching final public release and uploads all six expected assets.
+12. The public repository's `publish-npm.yml` independently verifies shared-app
+    activation before publishing `@inoku/lepan` using OIDC
     trusted publishing. It skips a version that already exists; that skip does
     not by itself prove the existing package is correct.
 
-The workflow does **not** publish the shared application on minipc or upgrade
-household identity processes. Complete those deployment steps after verification.
+The workflow does **not** hold the shared application's publishing identity.
+After private staging, activate the audited candidate on minipc using the
+[node deployment procedure](LEPAN_AFTER_RELEASE_RUNBOOK.md#12-publish-the-shared-application-on-minipc),
+then rerun the failed release job. This activation is a prerequisite for public
+installer distribution and npm publication. Household identity upgrades follow
+the completed public release.
+
+Retrieve the exact staged payload without publishing npm first:
+
+```bash
+gh release download lifedrive-v<version> --repo cfa532/LifeAlbum \
+  --pattern installer-input.tar.gz --dir <private-release-work>
+tar -xzf <private-release-work>/installer-input.tar.gz -C <private-release-work>
+```
+
+Verify `dist/lifedrive-bundle.tar.gz` against its sidecar, inspect the entire
+allowlist, and confirm the tagged source version before copying only `lifeDrive/`
+to the verified publisher. Preserve newer direct-Android update metadata already
+published separately. Require upload, backup, publication, matching local/network
+`last`, explicit-version health and public-domain health to succeed. The workflow's
+activation gate additionally compares the served web bundle with the staged one.
+Use `gh run rerun <run-id> --repo cfa532/LifeAlbum --failed` after activation.
+
+Both workflow gates use `bin/lifedrive.js --verify-release <version>` from the
+versioned installer input. The public gate also covers manual dispatch, so a
+manually created GitHub release cannot advance npm `latest` ahead of activation.
+The web upgrade notice pins its command to the verified npm version it displays.
 
 A release is not complete merely because the source tag exists. Both repository
 workflows, the actual npm download verification, shared-application publication,
@@ -355,8 +384,8 @@ LePan-Setup-macos-arm64.pkg
 LePan-Setup-macos-x64.pkg
 ```
 
-The shared application must also be published before declaring the household
-upgrade ready. npm publication distributes installer files; household upgrades
+The shared application must already be active before npm publication, as
+enforced by both workflow gates. npm publication distributes installer files; household upgrades
 only synchronize the existing shared App MID and cannot publish its new code.
 Follow the publishing-node procedure in
 [the after-release runbook](LEPAN_AFTER_RELEASE_RUNBOOK.md#1-upgrading-nodes)
@@ -548,6 +577,14 @@ Keep the same version and requested installer arguments; never substitute an
 unverified branch archive. Complete npm download verification afterward.
 
 ### Installer says installed files are newer than the published app
+
+New releases prevent this condition in two places: public/npm publication waits
+for shared-app activation, and both Unix and Windows upgrades synchronize and
+verify the candidate manifest and backend before replacing app files or stopping
+the account service. An unavailable candidate leaves the existing installation
+intact and asks the user to try again later. Household upgrades only synchronize,
+including on a node that holds publishing authority; release publication remains
+an explicit maintainer operation.
 
 The npm package is present, but the shared application has not been activated.
 Publish the verified release's `lifeDrive/` payload on minipc with the retained

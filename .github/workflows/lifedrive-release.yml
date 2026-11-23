@@ -291,6 +291,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$STAGING_TAG" --pattern 'LePan-Setup-*' --dir native-installers
 
+      - name: Set up Node.js for release activation verification
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Staging remains private until the maintainer activates this exact
+      # bundle on the publisher. A failed gate must never advertise an upgrade.
+      - name: Require the shared application before public distribution
+        env:
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          node installer-input/bin/lifedrive.js --verify-release "${RELEASE_TAG#lifedrive-v}"
+
       - name: Synchronize the public installer repository
         env:
           GH_TOKEN: ${{ secrets.LIFEDRIVE_RELEASE_TOKEN }}

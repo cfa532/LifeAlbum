@@ -6,9 +6,13 @@ struct NetworkShareTarget: Identifiable, Sendable {
     var id: String { drive.id + ":" + entry.path }
 }
 
-/// The same managed-link settings and confirmation as the web client.
+/// The same explicit managed-link limits as the Android client.
 struct ShareComposerView: View {
     private static let requestFileSizeLimitMB = 20 * 1024
+
+    private enum NumberField: Hashable {
+        case expiryDays, maxUses, sizeLimitMB
+    }
 
     let object: DriveObject?
     var destination: String?
@@ -16,10 +20,10 @@ struct ShareComposerView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var expiryDays = 7
+    @State private var expiryDays = "7"
     /// The expiry sent with the link, fixed when it is created, so the summary matches it.
     @State private var expiresAt = Date()
-    @State private var maxUses = 10
+    @State private var maxUses = "10"
     @State private var passwordEnabled = false
     @State private var password = ""
     @State private var chosenDestination = "/"
@@ -31,14 +35,24 @@ struct ShareComposerView: View {
     @State private var failure: String?
     @State private var copiedLink = false
     @State private var copiedPassword = false
+    @FocusState private var editingNumber: NumberField?
 
     private var isUploadLink: Bool { object == nil && network == nil }
     private var needsPassword: Bool { isUploadLink || passwordEnabled }
+    // Validate the displayed text, so clearing or pasting invalid input never
+    // falls back to the previous numeric value.
+    private var parsedExpiryDays: Int? { Int(expiryDays) }
+    private var parsedMaxUses: Int? { Int(maxUses) }
+    private var expiryValid: Bool {
+        parsedExpiryDays.map { $0 >= (isUploadLink ? 1 : 0) } ?? false
+    }
+    private var maxUsesValid: Bool {
+        parsedMaxUses.map { ((isUploadLink ? 1 : 0)...10000).contains($0) } ?? false
+    }
     private var settingsValid: Bool {
         // A file or folder share may never expire (0 days) and may have no
         // limit (0); an upload link always has both.
-        expiryDays >= (isUploadLink ? 1 : 0) &&
-        ((isUploadLink ? 1 : 0)...10000).contains(maxUses) &&
+        expiryValid && maxUsesValid &&
         (!needsPassword || (4...64).contains(password.utf16.count)) &&
         (!isUploadLink || (1...Self.requestFileSizeLimitMB).contains(sizeLimitMB))
     }
@@ -97,6 +111,12 @@ struct ShareComposerView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button(created == nil ? L("Cancel") : L("Done")) { dismiss() }.disabled(publishing)
             }
+            if editingNumber != nil {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L("Done")) { editingNumber = nil }
+                }
+            }
         }
     }
 
@@ -120,6 +140,7 @@ struct ShareComposerView: View {
                     LabeledContent(L("Maximum file size (MB)")) {
                         TextField("1–\(Self.requestFileSizeLimitMB)", value: $sizeLimitMB, format: .number)
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                            .focused($editingNumber, equals: .sizeLimitMB)
                     }
                 }
             }
@@ -133,16 +154,21 @@ struct ShareComposerView: View {
                 }
             }
             Section {
-                LabeledContent(L("Expires in days")) {
-                    TextField(isUploadLink ? "1+" : "0+", value: $expiryDays, format: .number)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                }
-                LabeledContent(isUploadLink ? L("File limit") : L("Download limit")) {
-                    TextField(isUploadLink ? "1–10000" : "0–10000", value: $maxUses, format: .number)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                }
+                numberField(L("Expires after"), text: $expiryDays, placeholder: "7", suffix: L("days"), field: .expiryDays)
             } footer: {
-                if !isUploadLink { Text(L("0 means never expires") + "\n" + L("0 means no limit")) }
+                Text(isUploadLink || !expiryValid
+                     ? L("Enter a whole number of at least {0}.", isUploadLink ? 1 : 0)
+                     : L("Use 0 for no expiry"))
+                    .foregroundStyle(!expiryDays.isEmpty && !expiryValid ? Color.red : Color.secondary)
+            }
+            Section {
+                numberField(isUploadLink ? L("File limit") : L("Download limit"), text: $maxUses,
+                            placeholder: "10", suffix: isUploadLink ? L("files") : L("downloads"), field: .maxUses)
+            } footer: {
+                Text(isUploadLink || !maxUsesValid
+                     ? L("Enter a number from {0} to {1}.", isUploadLink ? 1 : 0, 10000)
+                     : L("Use 0 for unlimited downloads"))
+                    .foregroundStyle(!maxUses.isEmpty && !maxUsesValid ? Color.red : Color.secondary)
             }
             // A network-drive share without HTTPS downloads folders as a ZIP of
             // up to 4 GB; say so, and how to lift it.
@@ -168,6 +194,21 @@ struct ShareComposerView: View {
         }
     }
 
+    private func numberField(_ title: String, text: Binding<String>, placeholder: String,
+                             suffix: String, field: NumberField) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline)
+            HStack {
+                TextField(placeholder, text: text)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($editingNumber, equals: field)
+                    .accessibilityLabel(title)
+                Text(suffix).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func generatePassword() {
         let upper = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
         let lower = Array("abcdefghijkmnopqrstuvwxyz")
@@ -187,14 +228,15 @@ struct ShareComposerView: View {
     }
 
     private func publish() async {
-        guard !publishing && settingsValid else { return }
+        guard !publishing && settingsValid, let days = parsedExpiryDays, let limit = parsedMaxUses else { return }
+        editingNumber = nil
         publishing = true; failure = nil
-        expiresAt = Date().addingTimeInterval(TimeInterval(expiryDays) * 24 * 60 * 60)
+        expiresAt = Date().addingTimeInterval(TimeInterval(days) * 24 * 60 * 60)
         defer { publishing = false }
         do {
             let record = try await model.createShare(object: object, path: object?.path ?? chosenDestination,
-                kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: expiryDays == 0 ? nil : expiresAt,
-                maxViewers: maxUses, password: needsPassword ? password : "",
+                kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: days == 0 ? nil : expiresAt,
+                maxViewers: limit, password: needsPassword ? password : "",
                 maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0,
                 autoApprove: isUploadLink && autoApprove, network: network)
             guard let url = URL(string: await model.shareLink(for: record)) else {

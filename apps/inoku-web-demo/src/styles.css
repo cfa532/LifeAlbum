@@ -3023,10 +3023,121 @@ h1 {
   width: 100%;
 }
 
+/* The item being shared heads the dialog, as in the native share composers. */
+.share-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.share-item > span {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 15px;
+  background: var(--moss-soft);
+  color: var(--moss);
+}
+
+.share-item.compact {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+}
+
+.share-item.compact > span {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.share-item > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.share-item strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.share-item small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.share-items-note {
+  margin: -8px 0 16px;
+}
+
+.share-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.share-fields .field-help {
+  margin: 0;
+}
+
+.share-number-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.share-number-control input {
+  width: 100%;
+  min-width: 0;
+}
+
+.share-number-control > span {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.share-notice {
+  display: flex;
+  gap: 10px;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.share-notice svg {
+  flex: 0 0 auto;
+  color: var(--moss);
+}
+
+.share-created-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+.share-created-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.share-created-actions button {
+  min-height: 44px;
+  flex: 1;
+  justify-content: center;
+}
+
 .share-password-toggle {
   display: flex;
   width: 100%;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   margin-top: 18px;
   padding: 14px;
@@ -3037,18 +3148,8 @@ h1 {
   cursor: pointer;
 }
 
-.share-password-toggle > span:last-child {
-  display: grid;
-  gap: 3px;
-}
-
 .share-password-toggle strong {
   font-size: 14px;
-}
-
-.share-password-toggle small {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .switch-control {
@@ -4865,17 +4966,3 @@ button:disabled {
 
 .shared-preview-backdrop { z-index:200; }
 .shared-preview-backdrop .preview-header > strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-
-/* "Never expires" sits under the expiry field and disables it when checked. */
-.share-never-expires {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-.share-never-expires input {
-  width: auto;
-  margin: 0;
-}

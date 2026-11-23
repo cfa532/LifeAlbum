@@ -154,7 +154,7 @@ const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("al
 const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addMenu=ref(false), modal=ref<Modal>(null), modalItemId=ref<string|null>(null);
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
-const shareExpiresAt=ref(""), shareNeverExpires=ref(false), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
+const shareExpiresAt=ref(""), shareExpiryDays=ref("7"), shareMaxDownloads=ref("10"), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref(""), shareCopied=ref(false);
 const shareCreating=ref(false);
 const shareItems=ref<Item[]>([]);
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
@@ -261,8 +261,23 @@ const linkUploadWaiting=computed(()=>linkUploads.value.filter(row=>row.status===
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
 const linkUploadRetry=computed(()=>linkUploadPending.value>0&&(linkUploadPaused.value||!linkUploads.value.some(entry=>entry.status==="ready")));
 const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=requestFileSizeLimitMb&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
-// 0 downloads means no limit, and a share may never expire; upload links still require both.
-const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>=0&&shareMaxDownloads.value<=10000&&(shareNeverExpires.value||Date.parse(shareExpiresAt.value)>Date.now())&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
+// The share dialog takes days and downloads as typed text, as the iOS and Android
+// composers do, and validates that text, so clearing or pasting never falls back
+// to an earlier number. 0 days never expires and 0 downloads is no limit.
+function wholeNumber(text:string){return /^\d+$/.test(text)?Number(text):null}
+const shareExpiryValid=computed(()=>{const days=wholeNumber(shareExpiryDays.value);return days!==null&&Number.isFinite(new Date(Date.now()+days*24*60*60*1000).getTime())});
+const shareMaxDownloadsValid=computed(()=>{const limit=wholeNumber(shareMaxDownloads.value);return limit!==null&&limit<=10000});
+const shareSettingsValid=computed(()=>shareExpiryValid.value&&shareMaxDownloadsValid.value&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
+// Where the shared item lives, shown under its name as the native composers do.
+const shareItemLocation=computed(()=>{
+  if(shareItems.value.length>1)return shareItems.value.map(item=>item.name).join(", ");
+  const network=networkShareItem.value,path=network?network.entry.path:modalItem.value?itemPath(modalItem.value):"";
+  const cut=path.lastIndexOf("/"),parent=cut>0?path.slice(0,cut).replace(/^\/+/,""):"",origin=network?t("Network drives"):t("Files");
+  return parent?`${origin} / ${parent}`:origin;
+});
+// Copy and Share hand over the link with its password, as Android does.
+const shareCreatedText=computed(()=>createdShare.value?.password?`${shareLink.value}\n${t("Password: {0}", createdShare.value.password)}`:shareLink.value);
+const canSystemShare=typeof navigator.share==="function";
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||t("LifeDrive owner"));
 const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
@@ -1326,7 +1341,7 @@ function generateSharePassword(){
 function openShare(item:Item){
   shareItems.value=[];
   networkShareItem.value=null;
-  modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareNeverExpires.value=false;shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
+  modalItemId.value=item.id;shareExpiryDays.value="7";shareMaxDownloads.value="10";sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";shareCopied.value=false;menuId.value=null;modal.value="share";
 }
 function openSelectedShare(){
   const chosen=selectedItems.value.map(item=>({...item}));if(!chosen.length)return;
@@ -1335,8 +1350,8 @@ function openSelectedShare(){
 function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
   shareItems.value=[];
   networkShareItem.value={drive:{...drive},entry:{...entry}};modalItemId.value=null;
-  shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareNeverExpires.value=false;shareMaxDownloads.value=10;
-  sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";modal.value="share";
+  shareExpiryDays.value="7";shareMaxDownloads.value="10";
+  sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";shareCopied.value=false;modal.value="share";
   // The dialog says when a network-drive folder stops at a 4 GB ZIP; refresh whether HTTPS is set up.
   void loadStorageSettings();
 }
@@ -1370,16 +1385,17 @@ async function createRequestLink(){
 }
 async function createShareLink(){
   // expiresAt 0 and maxDownloads 0 mean never and unlimited, here and in ShareRecord.
-  const item=modalItem.value,never=shareNeverExpires.value,expiresAt=never?0:Date.parse(shareExpiresAt.value);if(shareCreating.value||(!item&&!networkShareItem.value)||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
-  const expiresIso=never?"":new Date(expiresAt).toISOString();
+  const item=modalItem.value,days=wholeNumber(shareExpiryDays.value),maxDownloads=wholeNumber(shareMaxDownloads.value);
+  if(shareCreating.value||(!item&&!networkShareItem.value)||!shareSettingsValid.value||days===null||maxDownloads===null)return;
+  const expiresAt=days===0?0:Date.now()+days*24*60*60*1000,expiresIso=days===0?"":new Date(expiresAt).toISOString();
   if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
   shareCreating.value=true;
   try{
     const password=sharePasswordEnabled.value?sharePassword.value:"";
     const network=networkShareItem.value;
-    const created=network?await (await import("./liveNetworkShares")).createNetworkShare(network.drive.id,network.entry.path,network.entry.folder?"folder":"file",expiresIso,shareMaxDownloads.value,password):await createShareOnLeither(itemPath(item!),item!.kind==="folder"?"folder":"file",expiresIso,shareMaxDownloads.value,password,0,false,shareItems.value.length>1?shareItems.value.map(item=>itemPath(item)):undefined);
+    const created=network?await (await import("./liveNetworkShares")).createNetworkShare(network.drive.id,network.entry.path,network.entry.folder?"folder":"file",expiresIso,maxDownloads,password):await createShareOnLeither(itemPath(item!),item!.kind==="folder"?"folder":"file",expiresIso,maxDownloads,password,0,false,shareItems.value.length>1?shareItems.value.map(item=>itemPath(item)):undefined);
     const token=created.share.token;
-    const record:ShareRecord={token,itemId:item?.id??"",createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
+    const record:ShareRecord={token,itemId:item?.id??"",createdAt:Date.now(),expiresAt,maxDownloads,downloads:0,password:password||undefined};
     shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
     if(activeView.value==="sharing")void loadShares();
   }catch(error){
@@ -1392,7 +1408,8 @@ async function createShareLink(){
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify(t("Link copied to clipboard."))}catch{notify(t("Copy the selected link manually."))}}
 async function copyRequestPassword(){try{await navigator.clipboard.writeText(requestPassword.value);notify(t("Upload password copied."))}catch{notify(t("Copy the password manually."))}}
-async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify(t("Share password copied."))}catch{notify(t("Copy the password manually."))}}
+async function copyCreatedShare(){try{await navigator.clipboard.writeText(shareCreatedText.value);shareCopied.value=true}catch{notify(t("Copy the selected link manually."))}}
+async function systemShareCreated(){try{await navigator.share({text:shareCreatedText.value})}catch(error){if(!(error instanceof DOMException&&error.name==="AbortError"))notify(t("Copy the selected link manually."))}}
 function retry(){go("files");openUpload();notify(t("Choose the file again to restart its upload."))}
 function removeTransfer(t:Transfer){
   // A failed or interrupted upload leaves its local copy in the folder list as Pending, and this was the
@@ -1993,8 +2010,8 @@ provide("lifedrive-app", {
   Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, approveAllDeliveries, requestAutoApprove, folderTask, cancelFolderTask, activeProfile, activeTransfers,
   approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, syncedPage, syncedPageSize, backupTrash, batchDestinationUnchanged,
   batchMoveFolders, cancelUpload, chooseFiles, chooseProfileAvatar, clearCompleted, completeTransfers,
-  connectionState, contentSearching, copyBackup, copyItem, copyLink, copyRequestPassword, copyShareLink,
-  copySharePassword, copyUpdateCommand, createFolder, createRequestLink, createShareLink, createdShare,
+  connectionState, contentSearching, copyBackup, copyItem, canSystemShare, copyCreatedShare, copyLink, copyRequestPassword, copyShareLink,
+  copyUpdateCommand, createFolder, createRequestLink, createShareLink, createdShare,
   currentDevices, currentFolder, currentVersionLabel, deleteBackupFolder, deleteForever, demoMode, destination,
   deviceBusy, devices, devicesError, devicesLoading, download, downloadBackup, editName, emptyBackupTrash,
   emptyTrash, failedTransfers, fileBadge, fileIcon, fileInput, fileKind, fileLinks, fileVisualClass, filtersOpen,
@@ -2012,12 +2029,12 @@ provide("lifedrive-app", {
   rename, renameDevice, requestBusy, requestFileSizeLimitMb, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
   requestSettingsValid, resetFilters, restore, restoreBackup, retry, revokeShare, saveProfile, saveReceivedFile,
   saveStorageLimit, saved, searchContents, searchItems, searchLoading, selected, selectedItems, serverUsedBytes,
-  setKindFilter, shareItems, shareCreating, shareExpiresAt, shareNeverExpires, shareLink, shareLinkFor, shareMaxDownloads, sharePassword,
+  setKindFilter, shareItems, shareCreating, shareCopied, shareCreatedText, shareExpiresAt, shareExpiryDays, shareExpiryValid, shareItemLocation, shareLink, shareLinkFor, shareMaxDownloads, shareMaxDownloadsValid, sharePassword,
   sharePasswordEnabled, shareSettingsValid, shareTitle, sharesLoading, shortDate, showSyncedApps, signOutOwner,
   sortAscending, sortBy, storageBusy, storageError, storageLimitGb, storageRestartRequired, storageSaving,
   storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
   syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, showSyncedPage, t,
-  thumbnailUrls, toggleSharePassword, trashBackup, trashFromPreview, trashInFlight, trashItems, trashThumbs, trashViewMode, updateManifest, upload,
+  thumbnailUrls, systemShareCreated, toggleSharePassword, trashBackup, trashFromPreview, trashInFlight, trashItems, trashThumbs, trashViewMode, updateManifest, upload,
   uploadRunning, usedBytes, videoLoading, viewMode,
 });
 </script>

@@ -116,6 +116,11 @@ On November 20 the direct APK advanced to Android **0.1.38 (41)**, CID
 carrying faster chat opening, chat attachment grid/list browsing, the grouped share
 composer with inline progress, and folder-share timeout recovery. It includes only
 arm64 native libraries. The release manifest is refreshed without an npm release.
+On November 23 the direct APK advanced to Android **0.1.39 (42)**, CID
+`QmZEcrFykvHCB2mTnZ7gL6VFfH1TmTwHqLRzJ2gfYQBDXg`, size 12,207,369 bytes, SHA-256
+`dcbb585a5f39401951f27f843485a32e8b1e107d9ac319e55870b7f266bb4457`,
+carrying the refined share composer, compact confirmation, and side-by-side Copy
+link and Share controls. The release manifest is refreshed without an npm release.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

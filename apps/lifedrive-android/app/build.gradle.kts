@@ -10,8 +10,8 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 41
-        versionName = "0.1.38"
+        versionCode = 42
+        versionName = "0.1.39"
         // Ship arm64 only; every other ABI of the bundled ML Kit barcode model
         // is dead weight, and 32-bit phone holdouts move on to new devices.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -20,8 +20,8 @@ android {
         create("googlePlay") {
             dimension = "distribution"
             // Store releases advance independently of the direct package.
-            versionCode = 41
-            versionName = "0.1.38"
+            versionCode = 42
+            versionName = "0.1.39"
         }
         create("china") {
             dimension = "distribution"

@@ -391,7 +391,10 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 		seen[path] = true
 	}
 	for _, a := range s.uploads {
-		if !a.Local || !a.Accepted || a.Complete || a.UserID != uid || a.Area != area {
+		// A failed upload is not in the drive: nothing reads, moves or deletes
+		// it, so listing it showed a file no client could open or remove. Its
+		// uploader learned of the failure from upload_complete.
+		if !a.Local || !a.Accepted || a.Complete || a.Failed != "" || a.UserID != uid || a.Area != area {
 			continue
 		}
 		// Logical parents are part of the durable file receipt; no MiMei

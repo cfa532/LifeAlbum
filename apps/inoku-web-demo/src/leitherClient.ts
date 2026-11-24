@@ -249,7 +249,7 @@ export async function getNodeName(): Promise<string> {
 }
 
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal,
-  priority = nodeCallPriority(String(values.op ?? entry)), readOnly = false): Promise<T> {
+  priority = nodeCallPriority(String(values.op ?? entry)), readOnly = false, timeout = readOnly ? READ_TIMEOUT : WRITE_TIMEOUT): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
@@ -265,7 +265,7 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
     for (let attempt = 0; ; attempt++) {
       try {
         envelope = await withNodeCall(`${nodeUrl()}|${LIFEDRIVE_APP_ID}`, priority, signal, async () =>
-          signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal, readOnly ? READ_TIMEOUT : WRITE_TIMEOUT)
+          signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal, timeout)
             : (await client(readOnly).RunMApp(entry, request, args)) as Envelope<T>);
       } catch (error) {
         signal?.throwIfAborted();
@@ -448,15 +448,17 @@ export class CancelledUpload extends Error {
   constructor(public result: UploadCancellationResult, public ticket: UploadCancellationTicket) { super("Upload cancellation"); }
 }
 
+// The ordinary deadlines apply: a busy node answered an abort 46 s after it was
+// sent (gen8, 2026-11-24), so a 10 s limit left a cancelled upload pending.
 export async function confirmUploadCancellation(ticket: UploadCancellationTicket): Promise<UploadCancellationResult> {
   try {
     let reply: {state?: string};
     if(ticket.kind === "owner") {
       if(ticket.scope !== householdScope() || ticket.generation !== householdGeneration()) return "pending";
-      reply = await run("upload_abort", {content_generation:ticket.generation, upload_id:ticket.uploadID, scratch_mid:ticket.scratchMID}, [], false, AbortSignal.timeout(10000));
+      reply = await run("upload_abort", {content_generation:ticket.generation, upload_id:ticket.uploadID, scratch_mid:ticket.scratchMID});
     } else {
       if(ticket.node !== nodeUrl()) return "pending";
-      reply = await runPublic("link_upload_abort", {token:ticket.token, viewer:ticket.viewer, password_hash:ticket.password_hash, upload_id:ticket.uploadID}, [], AbortSignal.timeout(10000));
+      reply = await runPublic("link_upload_abort", {token:ticket.token, viewer:ticket.viewer, password_hash:ticket.password_hash, upload_id:ticket.uploadID});
     }
     if(reply.state === "aborted") return "cancelled";
     if(reply.state === "staged" || reply.state === "committed") return "saving";
@@ -465,13 +467,17 @@ export async function confirmUploadCancellation(ticket: UploadCancellationTicket
     if(ticket.kind === "owner" && error instanceof Error && error.message === "upload expired or belongs to another device") {
       if(!ticket.completionRequested) return "cancelled";
       try {
-        const status = await run<{next_offset:number}>("upload_status", {content_generation:ticket.generation,upload_id:ticket.uploadID}, [], false, AbortSignal.timeout(10000));
+        const status = await run<{next_offset:number}>("upload_status", {content_generation:ticket.generation,upload_id:ticket.uploadID});
         if(status.next_offset === ticket.size) return "saving";
       } catch { /* Keep an uncertain cancellation for a later retry. */ }
     }
   }
   return "pending";
 }
+
+// How long a transfer may go without the node confirming more bytes. The node
+// frees an upload idle this long on its side too (uploadIdleSeconds).
+const UPLOAD_STALL_LIMIT = 5 * 60_000;
 
 export async function uploadToLeither(
   file: File,
@@ -517,46 +523,55 @@ export async function uploadToLeither(
   let chunkSize = binary
     ? Math.min(maxChunkSize, Math.max(minChunkSize, Math.floor(Number(begun.chunk_size) || 4 * 1024 * 1024)))
     : maxChunkSize;
-  let offset = 0, stalled = 0;
+  let offset = 0;
+  // While bytes are being sent, a watchdog checks how far the node has confirmed. After
+  // UPLOAD_STALL_LIMIT with no confirmed progress it stops the transfer, which is then
+  // aborted on the node like any failed upload. It replaces a count of five transport
+  // failures. It stops before upload_complete: from then on the node owns the file.
+  const stall = new AbortController();
+  const transfer = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
+  let progressAt = Date.now();
+  const watchdog = setInterval(() => {
+    if (Date.now() - progressAt >= UPLOAD_STALL_LIMIT) stall.abort(new Error(t("No progress for 5 minutes")));
+  }, 10_000);
+  const advanced = (next: number) => { if (next > offset) progressAt = Date.now(); offset = next; };
   onProgress?.(1);
   try {
-    signal?.throwIfAborted();
+    transfer.throwIfAborted();
     while (offset < file.size) {
-      signal?.throwIfAborted();
+      transfer.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
-      signal?.throwIfAborted();
+      transfer.throwIfAborted();
       const chunkStartedAt = performance.now();
       let written: { next_offset: number };
       try {
         written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
           upload_id: uploadId,
           offset: String(offset),
-        }, [bytes], binary, signal);
+        }, [bytes], binary, transfer);
       } catch (error) {
         // The node did not answer, so this chunk may or may not have arrived. The
         // node knows how far the upload got: ask it, and go on from there in
         // smaller chunks, rather than abandoning everything already sent.
-        if (!(error instanceof NodeTransportError) || signal?.aborted || ++stalled > 5) throw error;
+        if (!(error instanceof NodeTransportError) || transfer.aborted) throw error;
         await new Promise(resolve => setTimeout(resolve, 2000));
-        signal?.throwIfAborted();
+        transfer.throwIfAborted();
         try {
-          const status = await run<{ next_offset: number }>("upload_status", { content_generation:generation, upload_id: uploadId }, [], false, signal);
+          const status = await run<{ next_offset: number }>("upload_status", { content_generation:generation, upload_id: uploadId }, [], false, transfer);
           const resumeAt = Number(status.next_offset);
           if (!Number.isSafeInteger(resumeAt) || resumeAt < 0 || resumeAt > file.size) throw new Error("lifedrive.upload.invalid_offset");
-          if (resumeAt > offset) stalled = 0;
-          offset = resumeAt;
+          advanced(resumeAt);
         } catch (statusError) {
           if (!(statusError instanceof NodeTransportError)) throw statusError;
         }
         chunkSize = Math.max(binary ? minChunkSize : 64 * 1024, Math.floor(chunkSize / 2));
         continue;
       }
-      stalled = 0;
       const nextOffset = Number(written.next_offset);
       if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
         throw new Error("lifedrive.upload.invalid_offset");
       }
-      offset = nextOffset;
+      advanced(nextOffset);
       if (binary) {
         const chunkDuration = performance.now() - chunkStartedAt;
         if (bytes.byteLength === chunkSize && chunkDuration < 1500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
@@ -564,7 +579,8 @@ export async function uploadToLeither(
       }
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
-    signal?.throwIfAborted();
+    clearInterval(watchdog);
+    transfer.throwIfAborted();
     lifecycle.saving?.();
     ticket.completionRequested=true;lifecycle.checkpoint?.(ticket);
     const completed = await run<{ object: RemoteObject }>("upload_complete", { content_generation:generation,
@@ -581,6 +597,8 @@ export async function uploadToLeither(
     if(signal?.aborted) throw new CancelledUpload(await confirmUploadCancellation(ticket), ticket);
     try { await run("upload_abort", { content_generation:generation, upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
+  } finally {
+    clearInterval(watchdog);
   }
 }
 

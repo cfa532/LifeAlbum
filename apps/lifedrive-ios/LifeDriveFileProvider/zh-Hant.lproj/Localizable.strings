@@ -147,7 +147,7 @@
 "Cancel uploads" = "取消上傳";
 "Cancel {0}" = "取消 {0}";
 "Cancellation pending. It will retry when you reopen the app." = "正在等待取消確認。重新開啟應用程式時會重試取消。";
-"Cancellation pending. Return to this page to retry." = "正在等待取消確認。返回此頁面時會重試取消。";
+"Cancellation pending. Retrying while this page is open." = "正在等待取消確認。此頁面開啟期間會自動重試。";
 "Cancelled" = "已取消";
 "Cannot create download file." = "無法建立下載檔案。";
 "Cannot list shared folders. You can still enter a share name manually." = "無法列出共用檔案夾。您仍可手動輸入共用名稱。";
@@ -712,6 +712,7 @@
 "No matching files" = "沒有符合的檔案";
 "No messages match “{0}”." = "沒有與「{0}」相符的訊息。";
 "No network drives linked yet." = "尚未連結網路磁碟機。";
+"No progress for 5 minutes" = "5 分鐘內沒有進展";
 "No public download address is available." = "沒有可用的公網下載位址。";
 "No readable files or folders were dropped." = "拖入的內容沒有可讀取的檔案或資料夾。";
 "No request links. Use Request files to make one." = "沒有收件連結。使用「請求檔案」建立一個。";

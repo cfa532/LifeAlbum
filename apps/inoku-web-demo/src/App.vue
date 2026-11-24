@@ -941,7 +941,8 @@ const checkingCancellations=new Set<string>();
 const pendingLinkCancellations=computed(()=>transfers.value.filter(transfer=>transfer.status==="cancelling"&&transfer.cancellation?.kind==="link"&&transfer.cancellation.token===activeShareToken.value&&!uploadControllers.has(transfer.id)));
 async function settleCancellation(transfer:Transfer,result:UploadCancellationResult){
   if(result==="pending"){
-    updateTransfer(transfer.id,{status:"cancelling",detail:t("Cancellation pending. Return to this page to retry."),saving:false});
+    updateTransfer(transfer.id,{status:"cancelling",detail:t("Cancellation pending. Retrying while this page is open."),saving:false});
+    scheduleCancellationRetry();
     return;
   }
   if(result==="saving"){
@@ -961,6 +962,15 @@ async function retryCancellation(transfer:Transfer){
   try{await settleCancellation(transfer,transfer.cancellation?await confirmUploadCancellation(transfer.cancellation):"cancelled")}
   finally{checkingCancellations.delete(transfer.id)}
 }
+// An unconfirmed cancellation is asked again while the page stays open. It was
+// otherwise asked again only on a visibility change, so a page left open kept
+// "Cancellation pending" although the node had already aborted the upload.
+const cancellationRetryDelay=30_000;
+let cancellationRetryTimer=0;
+function scheduleCancellationRetry(){
+  if(cancellationRetryTimer)return;
+  cancellationRetryTimer=window.setTimeout(()=>{cancellationRetryTimer=0;retryPendingCancellations()},cancellationRetryDelay);
+}
 function retryPendingCancellations(){
   if(document.visibilityState!=="visible")return;
   for(const transfer of transfers.value.filter(row=>row.status==="cancelling")){
@@ -974,7 +984,7 @@ function retryPendingCancellations(){
 function cancelUpload(id:string){
   const transfer=transfers.value.find(row=>row.id===id);if(!transfer)return;
   if(transfer.saving){notify(t("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled."));return}
-  updateTransfer(id,{status:"cancelling",detail:t("Cancellation pending. Return to this page to retry.")});
+  updateTransfer(id,{status:"cancelling",detail:t("Cancellation pending. Retrying while this page is open.")});
   const controller=uploadControllers.get(id);
   if(controller)controller.abort();else void retryCancellation(transfer);
 }
@@ -1222,6 +1232,12 @@ function openFilesContextMenu(event:MouseEvent){
   if((event.target as HTMLElement).closest(".file-card,.file-row,input,textarea,select"))return;
   event.preventDefault();closeFloatingMenus();filesContextMenu.value={x:Math.max(8,Math.min(event.clientX,window.innerWidth-220)),y:Math.max(8,Math.min(event.clientY,window.innerHeight-70))};
 }
+// A name not yet in `occupied` ("name copy.ext", "name copy 2.ext", ...), which it then joins.
+function freeName(occupied:Set<string>,name:string,folder:boolean){
+  if(!occupied.has(name)){occupied.add(name);return name}
+  const dot=folder?-1:name.lastIndexOf("."),stem=dot>0?name.slice(0,dot):name,extension=dot>0?name.slice(dot):"";
+  let suffix=1,candidate="";do{candidate=`${stem} copy${suffix===1?"":` ${suffix}`}${extension}`;suffix++}while(occupied.has(candidate));occupied.add(candidate);return candidate;
+}
 async function pasteClipboard(parent:Item|null=currentFolder.value){
   if(clipboardBusy.value||uploadRunning.value||!canPaste.value)return;
   const copied=fileClipboard.value!,parentPath=folderPath(parent),parentId=parent?.id??null;
@@ -1231,11 +1247,7 @@ async function pasteClipboard(parent:Item|null=currentFolder.value){
     current();
     const occupied=new Set(demoMode?items.value.filter(item=>item.parentId===parentId&&!item.trashedAt).map(item=>item.name):(await listLeitherObjects(parentPath)).objects.map(object=>object.display_name));
     current();
-    function uniqueName(name:string,folder:boolean){
-      if(!occupied.has(name)){occupied.add(name);return name}
-      const dot=folder?-1:name.lastIndexOf("."),stem=dot>0?name.slice(0,dot):name,extension=dot>0?name.slice(dot):"";
-      let suffix=1,candidate="";do{candidate=`${stem} copy${suffix===1?"":` ${suffix}`}${extension}`;suffix++}while(occupied.has(candidate));occupied.add(candidate);return candidate;
-    }
+    const uniqueName=(name:string,folder:boolean)=>freeName(occupied,name,folder);
     const network=()=>import("./networkDrives");
     async function importNetwork(drive:NetworkDrive,entry:NetworkEntry,path:string,name:string,visited:Set<string>):Promise<void>{
       current();notify(t("Copying {0}…",entry.name),60000);
@@ -1971,14 +1983,22 @@ async function searchFileContents(){
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 let internalPasteTimer:ReturnType<typeof setTimeout>|undefined;
 // Files pasted on the Files page (copied in Finder or Explorer, or a copied screenshot) upload to the open folder.
-function pasteFiles(e:ClipboardEvent){
+// Browsers name every pasted screenshot "image.png", so a second one met the first on the node
+// and was refused only after it had been sent. A pasted file whose name the folder already uses
+// gets the free name a pasted copy gets.
+async function pasteFiles(e:ClipboardEvent){
   const editing=(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]");
   const files=[...(e.clipboardData?.files??[])];
   if(editing||modal.value||activeView.value!=="files"||authState.value!=="authenticated"||!files.length)return;
   e.preventDefault();clearTimeout(internalPasteTimer);
   if(uploadRunning.value){notify(t("An upload is already running. Paste these files again when it finishes."),5200);return}
   const parentPath=folderPath(currentFolder.value),parentId=folderId.value;
-  void runUploads(files.map(file=>({file,parentPath,parentId})));
+  let occupied:Set<string>;
+  try{occupied=new Set(demoMode?items.value.filter(item=>item.parentId===parentId&&!item.trashedAt).map(item=>item.name):(await listLeitherObjects(parentPath)).objects.map(object=>object.display_name))}
+  catch{notify(t("Paste could not be completed. Refresh the folder and try again."),5200);return}
+  const named=files.map(file=>{const name=freeName(occupied,file.name,false);return name===file.name?file:new File([file],name,{type:file.type,lastModified:file.lastModified})});
+  if(uploadRunning.value){notify(t("An upload is already running. Paste these files again when it finishes."),5200);return}
+  void runUploads(named.map(file=>({file,parentPath,parentId})));
 }
 function keydown(e:KeyboardEvent){
   const editing=(e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]");
@@ -2010,7 +2030,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("paste",pasteFiles);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("paste",pasteFiles);clearTimeout(internalPasteTimer);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
+});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("paste",pasteFiles);clearTimeout(internalPasteTimer);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);clearTimeout(cancellationRetryTimer);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.

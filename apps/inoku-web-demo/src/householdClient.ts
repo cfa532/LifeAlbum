@@ -178,6 +178,11 @@ function readOnlyNodeOperation(op: string) {
     "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
     "network.list", "network.browse", "network.read", "network.preview", "network.previews", "thumbnails", "drive_download"].includes(op);
 }
+// upload_complete imports the received file before it answers. The node waits
+// up to two minutes for that import, then answers that the file is staged, so
+// the browser allows what the phones allow (600 s). With the ordinary 45 s a
+// 268 MB video was reported failed although the node had already accepted it.
+const UPLOAD_COMPLETE_TIMEOUT = 600_000;
 // `binaryChunk` sends the chunk as a binary argument beside the packet instead
 // of base64 inside it, which made a 4 MiB chunk a 7.5 MB request. The signed
 // body names its SHA-256. Only a node that advertised `binary_chunks` in its
@@ -214,7 +219,7 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
     let reply: {nonce:string;data:string};
-    try { reply = await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op), readOnlyNodeOperation(op)); }
+    try { reply = await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op), readOnlyNodeOperation(op), op==="upload_complete"?UPLOAD_COMPLETE_TIMEOUT:undefined); }
     catch (error) {
       // The node's IP changes over time, and this session keeps the address it
       // resolved when it started. Once the node has moved, nothing answers at the

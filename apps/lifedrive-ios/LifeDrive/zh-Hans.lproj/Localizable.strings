@@ -147,7 +147,7 @@
 "Cancel uploads" = "取消上传";
 "Cancel {0}" = "取消 {0}";
 "Cancellation pending. It will retry when you reopen the app." = "正在等待取消确认。重新打开应用时会重试取消。";
-"Cancellation pending. Return to this page to retry." = "正在等待取消确认。返回此页面时会重试取消。";
+"Cancellation pending. Retrying while this page is open." = "正在等待取消确认。此页面打开期间会自动重试。";
 "Cancelled" = "已取消";
 "Cannot create download file." = "无法创建下载文件。";
 "Cannot list shared folders. You can still enter a share name manually." = "无法列出共享文件夹。您仍可手动输入共享名称。";
@@ -712,6 +712,7 @@
 "No matching files" = "没有匹配的文件";
 "No messages match “{0}”." = "没有与“{0}”匹配的消息。";
 "No network drives linked yet." = "尚未连接网络驱动器。";
+"No progress for 5 minutes" = "5 分钟内没有进展";
 "No public download address is available." = "没有可用的公网下载地址。";
 "No readable files or folders were dropped." = "拖入的内容没有可读取的文件或文件夹。";
 "No request links. Use Request files to make one." = "没有收件链接。使用“请求文件”创建一个。";

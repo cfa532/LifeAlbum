@@ -586,6 +586,9 @@ func (s *service) sweepLinkUploads() {
 		if !s.fatal {
 			s.expireLinkUploads()
 			s.discardStaleDeliveries()
+			// Checked each minute, so a stalled upload is freed even when no
+			// other upload begins.
+			s.expireIdleUploads()
 		}
 		s.mu.Unlock()
 		time.Sleep(time.Minute)

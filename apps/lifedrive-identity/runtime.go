@@ -101,6 +101,11 @@ type runtime struct {
 	posters         *posterCache
 	catalogsMu      sync.Mutex
 	catalogs        map[string]*userCatalog
+	// One running import per staged file; see importStagedFile.
+	importsMu sync.Mutex
+	imports   map[string]*stagedImport
+	// Called when an import ends, so the commit worker collects its result.
+	importDone func()
 }
 
 // prepare runs before the service accepts requests, so its compatibility
@@ -146,24 +151,30 @@ func newRuntime(cfg config) *runtime {
 	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
 	// 12,210-block backup drive, growing with the drive; still true on V0.24.27,
 	// which measured 3m44s for a 19,756-block tree on 2026-09-19 -- only an
-	// identical, already-pinned CID is skipped), and IpfsAdd imports a whole
-	// received file. Give only these calls a longer deadline, within the HTTP
-	// server's five-minute response window; do not slow failure detection for
-	// other operations.
+	// identical, already-pinned CID is skipped). Give only these calls a longer
+	// deadline, within the HTTP server's five-minute response window; do not
+	// slow failure detection for other operations.
 	commitClient := rt.localRPCClient(3 * time.Minute)
 	var commitRPC struct {
 		MMBackup func(string, string, string, ...string) (string, error)
 		MFSetCid func(string, string, string) (string, error)
-		IpfsAdd  func(string, string) (string, error)
 	}
 	commitClient.UseService(&commitRPC)
+	// IpfsAdd imports a whole received file and Leither finishes it even when
+	// the caller gives up, so it has no deadline. importStagedFile bounds how
+	// long a request waits and never starts a second import of one file.
+	importClient := rt.localRPCClient(0)
+	var importRPC struct {
+		IpfsAdd func(string, string) (string, error)
+	}
+	importClient.UseService(&importRPC)
 	probeClient := rt.localRPCClient(probeTimeout)
 	probeClient.UseService(&rt.probe)
 	messageClient := rt.localRPCClient(time.Duration(messagePullSeconds+10) * time.Second)
 	messageClient.UseService(&rt.messages)
 	rt.rpc.MMBackup = commitRPC.MMBackup
 	rt.rpc.MFSetCid = commitRPC.MFSetCid
-	rt.rpc.IpfsAdd = commitRPC.IpfsAdd
+	rt.rpc.IpfsAdd = importRPC.IpfsAdd
 	return rt
 }
 

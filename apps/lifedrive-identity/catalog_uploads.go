@@ -167,6 +167,11 @@ func (s *service) catalogWorker() {
 			if u == nil || u.State != "active" || !active(u.Devices[a.DeviceID]) {
 				continue
 			}
+			// A running import wakes this worker when it ends; waiting for it
+			// here would hold the drive lock to no purpose.
+			if s.runtime.importRunning(s.runtime.stagedPath(id)) {
+				continue
+			}
 			if err := s.ensureCatalog(u); err != nil {
 				failed = true
 				continue
@@ -274,17 +279,7 @@ func (s *service) retirePublishedUploads() {
 func (s *service) sweepIngress() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := false
-	for id, a := range s.uploads {
-		if !a.Accepted && a.Expires < now() {
-			s.discardUpload(id, s.state.Users[a.UserID], a)
-			delete(s.uploads, id)
-			changed = true
-		}
-	}
-	if changed {
-		_ = s.saveUploads()
-	}
+	s.expireIdleUploads()
 	live := map[string]bool{}
 	for id, a := range s.uploads {
 		if a.Local {

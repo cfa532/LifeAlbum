@@ -101,8 +101,29 @@ func (s *service) restoreUploadProgress() {
 		if stat, err := os.Stat(s.runtime.stagedPath(id)); err == nil {
 			a.Offset = min(stat.Size(), a.Size)
 		}
-		a.Expires = now() + uploadIdleSeconds(a.Area)
+		var d *device
+		if u := s.state.Users[a.UserID]; u != nil {
+			d = u.Devices[a.DeviceID]
+		}
+		a.Expires = now() + uploadIdleSeconds(a.Area, d)
 		s.uploads[id] = a
+	}
+}
+
+// Frees uploads that have received no bytes within their idle window. Accepted
+// files belong to the node and never expire. Caller holds s.mu, which every
+// write also holds, so no chunk is being written meanwhile.
+func (s *service) expireIdleUploads() {
+	changed := false
+	for id, a := range s.uploads {
+		if !a.Accepted && a.Expires < now() && !s.uploadBusy[id] {
+			s.discardUpload(id, s.state.Users[a.UserID], a)
+			delete(s.uploads, id)
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveUploads()
 	}
 }
 
@@ -121,12 +142,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 	id := r.Values["upload_id"]
 	s.lastIngress = time.Now()
 	if r.Op == "upload_begin" {
-		for oldID, a := range s.uploads {
-			if !a.Accepted && a.Expires < now() && !s.uploadBusy[oldID] {
-				s.discardUpload(oldID, s.state.Users[a.UserID], a)
-				delete(s.uploads, oldID)
-			}
-		}
+		s.expireIdleUploads()
 		name := cleanName(r.Values["name"])
 		size := parseInt64(r.Values["size"], -1)
 		parent, err := normalizeDirectory(r.Values["parent_path"])
@@ -169,7 +185,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		// client that names its transfer is matched on that name as well.
 		for existingID, a := range s.uploads {
 			if a.Local && !a.Complete && a.UploadToken == token && a.UserID == u.ID && a.DeviceID == d.ID && a.Area == area && a.Target == target && a.Size == size && a.ExpectedCID == r.Values["expected_content_id"] && a.TargetParentID == parentID && a.ContentGeneration == u.ContentGeneration && a.Failed == "" && (a.Accepted || a.Expires >= now()) {
-				return stagedBeginReply(existingID, a), nil
+				return stagedBeginReply(existingID, a, d), nil
 			}
 		}
 		queued := 0
@@ -185,12 +201,12 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if err := createStagedFile(s.runtime.stagedPath(id)); err != nil {
 			return nil, err
 		}
-		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
+		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area, d)}
 		s.uploads[id] = a
 		if err := s.saveUploads(); err != nil {
 			return nil, err
 		}
-		return stagedBeginReply(id, a), nil
+		return stagedBeginReply(id, a, d), nil
 	}
 	a, ok := s.uploads[id]
 	if !ok && (r.Op == "upload_complete" || r.Op == "upload_write") {
@@ -220,7 +236,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 			return nil, err
 		}
 		a.Offset += int64(n)
-		a.Expires = now() + uploadIdleSeconds(area)
+		a.Expires = now() + uploadIdleSeconds(area, d)
 		// The final durable chunk can also accept the file, saving a separate
 		// completion request during the phone's limited execution window.
 		if r.Values["finish_upload"] == "1" && a.Offset == a.Size {
@@ -327,10 +343,10 @@ func stagedState(a upload) string {
 	return "staged"
 }
 
-func stagedBeginReply(id string, a upload) map[string]any {
+func stagedBeginReply(id string, a upload, d *device) map[string]any {
 	return map[string]any{"upload_id": id, "target_path": a.Target, "target_parent_id": a.TargetParentID, "next_offset": a.Offset,
 		"chunk_size": uploadMaxChunkSize, "min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
-		"node_staging": 1, "binary_chunks": 1, "binary_max_chunk_size": binaryChunkMaxSize, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area)}
+		"node_staging": 1, "binary_chunks": 1, "binary_max_chunk_size": binaryChunkMaxSize, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area, d)}
 }
 
 func stagedObject(a upload) map[string]any {
@@ -393,24 +409,83 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 	result["objects"] = objects
 }
 
+// errImportRunning reports that a staged file's import is still running in
+// Leither. The upload stays staged; the finished import wakes the commit worker.
+var errImportRunning = errors.New("import still running")
+
+// importWait is how long a caller waits for an import before leaving the file
+// staged. It stays inside the HTTP server's five-minute response window with
+// room for the catalog write that follows.
+const importWait = 2 * time.Minute
+
+type stagedImport struct {
+	done chan struct{}
+	cid  string
+	err  error
+}
+
 // importStagedFile imports one accepted upload into IPFS from node ingress and
 // returns its content ID. This service and Leither share the node's disk, so
-// IpfsAdd reads the received file directly and no bytes cross the RPC; it
-// returns once the add is done. The catalog then references the CID, which
-// is what keeps the imported blocks.
+// IpfsAdd reads the received file directly and no bytes cross the RPC. The
+// catalog then references the CID, which is what keeps the imported blocks.
+//
+// Leither keeps importing after its caller stops waiting, so each file has at
+// most one import, run without an RPC deadline. Callers wait up to importWait
+// and may join it again later. On 2026-11-24 gen8 ran six imports of one
+// 268 MB video at once, each started after the previous one's three-minute RPC
+// deadline, and its data disk stayed saturated until they ended.
 func (rt *runtime) importStagedFile(sid, path string, size int64) (string, error) {
 	stat, err := os.Stat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() != size {
 		return "", errors.New("incomplete upload")
 	}
-	cid, err := rt.rpc.IpfsAdd(sid, path)
-	if err != nil {
-		return "", err
+	rt.importsMu.Lock()
+	if rt.imports == nil {
+		rt.imports = map[string]*stagedImport{}
 	}
-	if cid == "" {
-		return "", errors.New("missing imported content id")
+	job := rt.imports[path]
+	if job == nil {
+		job = &stagedImport{done: make(chan struct{})}
+		rt.imports[path] = job
+		go func() {
+			job.cid, job.err = rt.rpc.IpfsAdd(sid, path)
+			if job.err == nil && job.cid == "" {
+				job.err = errors.New("missing imported content id")
+			}
+			close(job.done)
+			if rt.importDone != nil {
+				rt.importDone()
+			}
+		}()
 	}
-	return cid, nil
+	rt.importsMu.Unlock()
+	timer := time.NewTimer(importWait)
+	defer timer.Stop()
+	select {
+	case <-job.done:
+	case <-timer.C:
+		return "", errImportRunning
+	}
+	rt.importsMu.Lock()
+	if rt.imports[path] == job {
+		delete(rt.imports, path)
+	}
+	rt.importsMu.Unlock()
+	return job.cid, job.err
+}
+
+// importRunning reports whether a staged file's import has not ended yet.
+func (rt *runtime) importRunning(path string) bool {
+	rt.importsMu.Lock()
+	defer rt.importsMu.Unlock()
+	if job := rt.imports[path]; job != nil {
+		select {
+		case <-job.done:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // Authenticated previews/downloads can read accepted originals while the node

@@ -147,7 +147,7 @@
 "Cancel uploads" = "アップロードをキャンセル";
 "Cancel {0}" = "{0}をキャンセル";
 "Cancellation pending. It will retry when you reopen the app." = "キャンセルの確認待ちです。アプリを開き直すと再試行します。";
-"Cancellation pending. Return to this page to retry." = "キャンセルの確認待ちです。このページに戻ると再試行します。";
+"Cancellation pending. Retrying while this page is open." = "キャンセルの確認待ちです。このページを開いている間、自動で再試行します。";
 "Cancelled" = "キャンセル済み";
 "Cannot create download file." = "ダウンロード先のファイルを作成できません。";
 "Cannot list shared folders. You can still enter a share name manually." = "共有フォルダを表示できません。共有名を手動で入力できます。";
@@ -712,6 +712,7 @@
 "No matching files" = "一致するファイルがありません";
 "No messages match “{0}”." = "「{0}」に一致するメッセージはありません。";
 "No network drives linked yet." = "ネットワークドライブはまだ接続されていません。";
+"No progress for 5 minutes" = "5 分間進捗がありません";
 "No public download address is available." = "公開ダウンロード用のアドレスがありません。";
 "No readable files or folders were dropped." = "ドロップされた内容に読み取り可能なファイルやフォルダがありません。";
 "No request links. Use Request files to make one." = "受取リンクはありません。「ファイルをリクエスト」で作成できます。";

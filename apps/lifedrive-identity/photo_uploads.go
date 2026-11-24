@@ -402,7 +402,7 @@ func (s *service) photoUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := upload{UploadToken: permit.ID, UserID: permit.UserID, DeviceID: permit.DeviceID, Area: "backups", Target: target,
-		ContentGeneration: permit.Generation, Local: true, Size: size, Offset: size, Expires: now() + uploadIdleSeconds("backups", nil)}
+		ContentGeneration: permit.Generation, Local: true, Size: size, Offset: size, Expires: now() + uploadIdleSeconds("backups")}
 	if err = s.acceptStagedUpload(permit.ID, &a, nil); err != nil {
 		w.WriteHeader(500)
 		return

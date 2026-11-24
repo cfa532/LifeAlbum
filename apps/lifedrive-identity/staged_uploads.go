@@ -101,11 +101,7 @@ func (s *service) restoreUploadProgress() {
 		if stat, err := os.Stat(s.runtime.stagedPath(id)); err == nil {
 			a.Offset = min(stat.Size(), a.Size)
 		}
-		var d *device
-		if u := s.state.Users[a.UserID]; u != nil {
-			d = u.Devices[a.DeviceID]
-		}
-		a.Expires = now() + uploadIdleSeconds(a.Area, d)
+		a.Expires = now() + uploadIdleSeconds(a.Area)
 		s.uploads[id] = a
 	}
 }
@@ -185,7 +181,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		// client that names its transfer is matched on that name as well.
 		for existingID, a := range s.uploads {
 			if a.Local && !a.Complete && a.UploadToken == token && a.UserID == u.ID && a.DeviceID == d.ID && a.Area == area && a.Target == target && a.Size == size && a.ExpectedCID == r.Values["expected_content_id"] && a.TargetParentID == parentID && a.ContentGeneration == u.ContentGeneration && a.Failed == "" && (a.Accepted || a.Expires >= now()) {
-				return stagedBeginReply(existingID, a, d), nil
+				return stagedBeginReply(existingID, a), nil
 			}
 		}
 		queued := 0
@@ -201,12 +197,12 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if err := createStagedFile(s.runtime.stagedPath(id)); err != nil {
 			return nil, err
 		}
-		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area, d)}
+		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
 		s.uploads[id] = a
 		if err := s.saveUploads(); err != nil {
 			return nil, err
 		}
-		return stagedBeginReply(id, a, d), nil
+		return stagedBeginReply(id, a), nil
 	}
 	a, ok := s.uploads[id]
 	if !ok && (r.Op == "upload_complete" || r.Op == "upload_write") {
@@ -236,7 +232,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 			return nil, err
 		}
 		a.Offset += int64(n)
-		a.Expires = now() + uploadIdleSeconds(area, d)
+		a.Expires = now() + uploadIdleSeconds(area)
 		// The final durable chunk can also accept the file, saving a separate
 		// completion request during the phone's limited execution window.
 		if r.Values["finish_upload"] == "1" && a.Offset == a.Size {
@@ -343,10 +339,10 @@ func stagedState(a upload) string {
 	return "staged"
 }
 
-func stagedBeginReply(id string, a upload, d *device) map[string]any {
+func stagedBeginReply(id string, a upload) map[string]any {
 	return map[string]any{"upload_id": id, "target_path": a.Target, "target_parent_id": a.TargetParentID, "next_offset": a.Offset,
 		"chunk_size": uploadMaxChunkSize, "min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
-		"node_staging": 1, "binary_chunks": 1, "binary_max_chunk_size": binaryChunkMaxSize, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area, d)}
+		"node_staging": 1, "binary_chunks": 1, "binary_max_chunk_size": binaryChunkMaxSize, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area)}
 }
 
 func stagedObject(a upload) map[string]any {

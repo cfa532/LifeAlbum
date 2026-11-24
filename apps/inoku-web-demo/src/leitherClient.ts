@@ -475,8 +475,9 @@ export async function confirmUploadCancellation(ticket: UploadCancellationTicket
   return "pending";
 }
 
-// How long a transfer may go without the node confirming more bytes. The node
-// frees an upload idle this long on its side too (uploadIdleSeconds).
+// How long a transfer may go without the node confirming more bytes. A browser
+// is never suspended, so this long without progress means the transfer has
+// stalled; the abort that follows frees its bytes on the node at once.
 const UPLOAD_STALL_LIMIT = 5 * 60_000;
 
 export async function uploadToLeither(

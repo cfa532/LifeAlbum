@@ -150,15 +150,13 @@ type upload struct {
 }
 
 // How long an unfinished upload may receive no bytes before expireIdleUploads
-// frees it. Backups must survive an overnight suspension, and a phone's Files
-// upload keeps half an hour to resume after the app was suspended. A browser
-// is not suspended: five minutes without bytes means its transfer has stalled.
-func uploadIdleSeconds(area string, d *device) int64 {
-	switch {
-	case area == "backups":
+// frees it. This only cleans up after a sender that never came back, whatever
+// its device; deciding that a transfer has stalled is the client's job. The
+// window leaves time to resume after a suspension, and backups must survive an
+// overnight one.
+func uploadIdleSeconds(area string) int64 {
+	if area == "backups" {
 		return 7 * 24 * 60 * 60
-	case d != nil && d.Platform == "browser":
-		return 5 * 60
 	}
 	return 30 * 60
 }
@@ -797,7 +795,7 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			if err == nil && str(result, "storage_area") == area {
 				object, _ := result["object"].(map[string]any)
 				size := number(object["plaintext_size"])
-				return map[string]any{"upload_id": v["upload_id"], "next_offset": size, "size": size, "node_staging": true, "expires": now() + uploadIdleSeconds(area, d)}, nil
+				return map[string]any{"upload_id": v["upload_id"], "next_offset": size, "size": size, "node_staging": true, "expires": now() + uploadIdleSeconds(area)}, nil
 			}
 		}
 		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {

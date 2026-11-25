@@ -86,9 +86,11 @@ type downloadSMBFile struct {
 	tree smbTree
 }
 
+// Share-link downloads do not mark the share as in foreground use. A bulk
+// download reads continuously for hours, so marking it held every shared-drive
+// cover for as long as it ran; covers yield only to a household member's own
+// reads (networkSMB).
 func (f downloadSMBFile) ReadAt(b []byte, off int64) (n int, err error) {
-	markForegroundSMB(true)
-	defer markForegroundSMB(true)
 	err = f.tree.retry(func() error {
 		n, err = f.File.ReadAt(b, off)
 		return err

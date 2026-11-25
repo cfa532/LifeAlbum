@@ -94,6 +94,8 @@ type service struct {
 	migrating        map[string]bool
 	networkBusy      int
 	networkShareBusy int
+	// Share-link download streams in progress; see admitDownloadStream.
+	downloadStreams  map[*downloadStream]bool
 	networkDownloads map[string]*networkDownload
 	// Whole-tree network-drive copies the node runs on its own; see
 	// network_folder_job.go.

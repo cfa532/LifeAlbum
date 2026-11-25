@@ -262,7 +262,10 @@ a fullscreen original arrives as a sequence of chunks whose gaps are shorter tha
 that, so one cover cannot slot between chunks and halve the stream on a share that
 serializes reads. Opening a folder or streaming an original fullscreen is therefore
 never queued behind the folder's cover generation.
-The tus download stream keeps its dedicated session per ticket.
+A share-link download stream keeps its own session, outside this pool, and does not
+hold the covers: a download reads without pause for hours, and from 0.7.96 until
+2026-11-25 its chunks counted as foreground reads, so every shared-drive cover waited
+for as long as a large download ran.
 Each queued cover records every reason it is still wanted, and a worker picks the most
 urgent live one only when it may start a cover (`nextNetworkCover`). A later, more urgent
 ask moves a cover already queued forward; it never just finds it queued behind the folder
@@ -799,6 +802,21 @@ evicts the idle ticket used longest ago, and a download is refused as busy only 
 are streaming. Tickets live in memory, so restarting the
 service (a node upgrade) ends them. Tickets carry no SMB
 credentials or share password in their URL.
+
+Download streams hold a drive session for as long as they run, so they have their own
+pool of 8 sessions (`maxNetworkDownloadSessions`), divided among the visitors
+downloading, a visitor being one viewer token (`admitDownloadStream`). One visitor
+alone may use all 8. When all 8 are in use, a visitor below an equal share (8 divided
+by the visitors downloading, at least one each) takes a session from the visitor
+furthest above it: that stream is cut, logged as `download stream cut to share
+sessions`, and resumes where it stopped when there is room again. A visitor at or above
+an equal share waits, with HTTP 503 and `Retry-After`. A new download is refused with
+`lifedrive.share.busy` only when 8 other visitors already hold one stream each, and the
+share page then says the drive is busy rather than unavailable. Browsing, stat and
+bounded reads keep their own four live-share slots and eight drive operations; until
+2026-11-25 download streams took those same slots, so one visitor's four streams made
+every other share of the drive answer busy, which the page showed as "The network drive
+is unavailable".
 
 The stream leaves the node through this service's own **HTTPS download relay**
 (`download_relay.go`), a second listener that serves only `GET`/`HEAD

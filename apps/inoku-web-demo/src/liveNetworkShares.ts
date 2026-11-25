@@ -14,6 +14,7 @@ export function liveShareError(error:unknown):string {
  message.includes("password")?t("That password is incorrect. Passwords are case-sensitive."):
  message.includes("not_found")?t("This share link is no longer available."):
  message.includes("changed")?t("The file changed. Refresh the folder and download again."):
+ message.includes("lifedrive.share.busy")?t("This shared drive is busy. Try again in a moment."):
  t("The network drive is unavailable. Check that the node and drive are online.");
 }
 // The node reads at most 4 MiB of a network file per call (maxNetworkRead).

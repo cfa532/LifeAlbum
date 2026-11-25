@@ -83,7 +83,10 @@ two ways. When the node has an HTTPS download port (TCP 8443, or the owner's
 certificate, advertised in `lifeDrive.download-https.json`), the viewer gets
 a ticket and the browser streams the file, or the folder as a ZIP64, from
 `https://<node-name>:8443/lifedrive/download/<ticket>`: no size limit, and an
-interrupted download resumes (`apps/lifedrive-identity/README.md`). Without
+interrupted download resumes (`apps/lifedrive-identity/README.md`). The node gives
+these streams 8 drive sessions, divided evenly among the visitors downloading, so a
+new downloader takes a stream from one who has several; a new download is refused as
+busy only when 8 visitors already hold one stream each. Without
 one, the download is assembled in the visitor's browser from the same bounded
 reads its previews and video use: each read is one `network_share` call of at
 most 4 MiB on the sender's Leither port, and a folder becomes a stored ZIP of

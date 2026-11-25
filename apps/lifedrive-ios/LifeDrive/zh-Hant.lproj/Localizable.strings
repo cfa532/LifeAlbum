@@ -1360,6 +1360,7 @@
 "This share link has reached its viewer limit." = "此分享連結已達到存取人數上限。";
 "This share link is no longer available." = "此分享連結已無法使用。";
 "This share no longer contains an available file." = "此分享中已沒有可用檔案。";
+"This shared drive is busy. Try again in a moment." = "此共用網路磁碟正忙碌，請稍後再試。";
 "This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it." = "此共享資料夾不允許目前的訪客連線。請選擇「註冊使用者」，並輸入有權存取該資料夾的帳號。";
 "This shared item is password protected. Ask whoever sent the link for its password." = "此分享項目受密碼保護，請向傳送者索取密碼。";
 "This updates the app code on your private node. Back up important data before maintaining the node." = "此操作將更新私有節點上的 App 程式碼。維護節點前請備份重要資料。";

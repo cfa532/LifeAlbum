@@ -1332,6 +1332,7 @@
   "This share link has reached its download limit.": "此分享链接已达到下载次数上限。",
   "This share link has reached its viewer limit.": "此分享链接已达到访问人数上限。",
   "This share link is no longer available.": "此分享链接已不可用。",
+  "This shared drive is busy. Try again in a moment.": "此共享网络盘正忙，请稍后再试。",
   "This share no longer contains an available file.": "此分享中已没有可用文件。",
   "This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it.": "此共享文件夹不允许当前访客连接。请选择“注册用户”，并输入有权访问该文件夹的账户。",
   "This shared item is password protected. Ask whoever sent the link for its password.": "此分享项目受密码保护，请向发送者索取密码。",

@@ -27,7 +27,11 @@ const (
 	networkDownloadStartSeconds  = 300
 	networkDownloadResumeSeconds = 24 * 3600
 	maxNetworkDownloads          = 16
-	maxNetworkDownloadStreams    = 3
+	// Concurrent streams of one Files or Backups download (drive_downloads.go).
+	maxNetworkDownloadStreams = 3
+	// SMB sessions open for share-link download streams, across every ticket,
+	// divided among the visitors downloading (admitDownloadStream).
+	maxNetworkDownloadSessions = 8
 )
 
 // Tickets are transient capabilities, scoped to one selected path. Neither an
@@ -52,6 +56,9 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 	port := s.relayPort.Load()
 	if port == 0 {
 		return nil, errors.New("lifedrive.share.unavailable")
+	}
+	if s.networkDownloadsFull(v["viewer"]) {
+		return nil, errors.New("lifedrive.share.busy")
 	}
 	if s.networkDownloads == nil {
 		s.networkDownloads = map[string]*networkDownload{}
@@ -212,14 +219,13 @@ func (s *service) openDownloadShareOnce(ctx context.Context, d *networkDownload)
 		s.mu.Unlock()
 		return smbTree{}, nil, err
 	}
-	if s.networkShareBusy >= 4 || s.networkBusy >= 8 {
-		s.mu.Unlock()
-		return smbTree{}, nil, errNetworkBusy
-	}
-	s.networkShareBusy++
-	s.networkBusy++
+	// A stream holds its session for as long as the transfer runs, possibly
+	// hours, so it is bounded by admitDownloadStream, never the short-operation
+	// slots (networkShareBusy, networkBusy): those once let one visitor's four
+	// streams refuse every other share's browsing as busy for the whole
+	// download.
 	s.mu.Unlock()
-	release := func() { s.mu.Lock(); s.networkShareBusy--; s.networkBusy--; s.mu.Unlock() }
+	release := func() {}
 	session, closeSession, err := connectNetworkSMB(ctx, n, password)
 	if err != nil {
 		release()
@@ -322,7 +328,10 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 		return
 	}
 	s.mu.Unlock()
-	d, err := s.acquireNetworkDownload(r.Context(), ticket)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stream := &downloadStream{cancel: cancel}
+	d, err := s.acquireNetworkDownload(ctx, ticket, stream)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -339,9 +348,9 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 		s.mu.Lock()
 		d.streams--
 		d.expires = now() + networkDownloadResumeSeconds
+		delete(s.downloadStreams, stream)
 		s.mu.Unlock()
 	}()
-	ctx := r.Context()
 	if err := s.checkNetworkDownload(ctx, d); err != nil {
 		http.Error(w, "Download unavailable", 403)
 		return

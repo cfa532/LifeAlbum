@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"time"
 
@@ -60,7 +61,7 @@ func retryNetworkDownloadBusy(ctx context.Context, check func() error, work func
 
 // A resumed request may arrive before the old connection has released its
 // stream slot. Wait for that slot instead of immediately failing the resume.
-func (s *service) acquireNetworkDownload(ctx context.Context, ticket string) (*networkDownload, error) {
+func (s *service) acquireNetworkDownload(ctx context.Context, ticket string, stream *downloadStream) (*networkDownload, error) {
 	var d *networkDownload
 	err := retryNetworkDownloadBusy(ctx, nil, func() error {
 		s.mu.Lock()
@@ -72,13 +73,75 @@ func (s *service) acquireNetworkDownload(ctx context.Context, ticket string) (*n
 		if _, err := s.openManagedShare(d.values["token"], d.values["viewer"], d.values["password_hash"]); err != nil {
 			return err
 		}
-		if d.streams >= maxNetworkDownloadStreams {
+		stream.downloader = d.values["viewer"]
+		if !s.admitDownloadStream(stream) {
 			return errNetworkBusy
 		}
 		d.streams++
 		return nil
 	})
 	return d, err
+}
+
+// One share-link download stream: one HTTP request and the SMB session it
+// reads through. cancel cuts it when a newcomer needs its session.
+type downloadStream struct {
+	downloader string // the visitor's viewer token
+	cancel     context.CancelFunc
+}
+
+// The drive's download sessions are divided among the visitors downloading.
+// One alone may use all of them; when they are all in use, a visitor below
+// an equal share (at least one stream each) takes a session from the visitor
+// furthest above it, whose cut stream resumes from where it stopped when
+// there is room again. A visitor at or above an equal share waits. Holds s.mu.
+func (s *service) admitDownloadStream(stream *downloadStream) bool {
+	if s.downloadStreams == nil {
+		s.downloadStreams = map[*downloadStream]bool{}
+	}
+	held := map[string]int{stream.downloader: 0}
+	for other := range s.downloadStreams {
+		held[other.downloader]++
+	}
+	if len(s.downloadStreams) >= maxNetworkDownloadSessions {
+		share := max(1, maxNetworkDownloadSessions/len(held))
+		if held[stream.downloader] >= share {
+			return false
+		}
+		heaviest := ""
+		for downloader, count := range held {
+			if count > share && (heaviest == "" || count > held[heaviest]) {
+				heaviest = downloader
+			}
+		}
+		if heaviest == "" {
+			return false
+		}
+		for other := range s.downloadStreams {
+			if other.downloader == heaviest {
+				other.cancel()
+				delete(s.downloadStreams, other)
+				log.Printf("download stream cut to share sessions: downloaders=%d held=%d share=%d", len(held), held[heaviest], share)
+				break
+			}
+		}
+	}
+	s.downloadStreams[stream] = true
+	return true
+}
+
+// A new download is refused as busy only when every session already serves a
+// different visitor, one stream each, so there is nothing left to divide.
+// Holds s.mu.
+func (s *service) networkDownloadsFull(downloader string) bool {
+	others := map[string]bool{}
+	for stream := range s.downloadStreams {
+		if stream.downloader == downloader {
+			return false
+		}
+		others[stream.downloader] = true
+	}
+	return len(others) >= maxNetworkDownloadSessions
 }
 
 type downloadSMBFile struct {

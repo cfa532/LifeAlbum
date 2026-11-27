@@ -37,7 +37,7 @@ import java.io.File
     LaunchedEffect(share, path, refresh) {
         loading = true; failure = null
         try { entries = if (share.folder) share.browse(path) else listOf(share.single()) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { failure = shareFailureText(e) }
         finally { loading = false }
     }
     Column(Modifier.fillMaxSize()) {

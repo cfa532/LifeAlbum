@@ -124,6 +124,7 @@ struct SharedFileView: View {
         if code.contains("expired") { return L("This link has expired.") }
         if code.contains("exhausted") { return L("This link has reached its limit.") }
         if code.contains("not_found") { return L("This link is no longer available.") }
+        if code.contains("share.busy") { return L("This shared drive is busy. Try again in a moment.") }
         if code.contains("node_unreachable") || code.contains("unavailable") { return L("The sender’s node can’t be reached right now. Try again later.") }
         return fallback
     }

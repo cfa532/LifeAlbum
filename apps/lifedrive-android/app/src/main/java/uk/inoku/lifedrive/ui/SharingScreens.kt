@@ -500,7 +500,7 @@ private fun newSharePassword(): String {
  * is for troubleshooting and not for display. A code this does not know keeps the
  * node's own text.
  */
-private fun shareFailureText(error: Exception): String? {
+internal fun shareFailureText(error: Exception): String? {
     val code = error.message.orEmpty()
     return when {
         "password_required" in code -> L("This shared item is password protected. Ask whoever sent the link for its password.")
@@ -508,6 +508,7 @@ private fun shareFailureText(error: Exception): String? {
         "expired" in code -> L("This link has expired.")
         "exhausted" in code -> L("This link has reached its limit.")
         "not_found" in code -> L("This link is no longer available.")
+        "share.busy" in code -> L("This shared drive is busy. Try again in a moment.")
         "node_unreachable" in code || "unavailable" in code -> L("The sender’s node can’t be reached right now. Try again later.")
         else -> error.message
     }

@@ -118,24 +118,34 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         MediaReadPriority.awaitBackgroundTurn()
         if (credential.transport == "legacy") return LegacySession.call(credential, resolver, op, values, chunk)
         if (contentGeneration != ContentReset.generation(context, credential)) throw ContentResetException()
-        val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,
-            "nonce" to b64(randomBytes(24)), "values" to JSONObject(values + ("content_generation" to contentGeneration.toString())))
         // A binary chunk leaves the signed body and travels as a binary argument beside the packet;
         // the body names its SHA-256 so the device signature still covers it.
         val binary = chunk != null && binaryChunk && credential.transport == "leither"
-        if (binary) body.put("chunk_sha256", b64(java.security.MessageDigest.getInstance("SHA-256").digest(chunk)))
-        else chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
-        val bytes = body.toString().toByteArray()
+        val chunkDigest = if (binary) b64(java.security.MessageDigest.getInstance("SHA-256").digest(chunk)) else null
         val key = Ed25519PrivateKeyParameters(credential.seed, 0)
-        val signed = "lifedrive-request/v1\n".toByteArray() + bytes
-        val signature = Ed25519Signer().run { init(true, key); update(signed, 0, signed.size); generateSignature() }
         val publicKey = b64(key.generatePublicKey().encoded)
+        // The node accepts a request for 90 s from the time in it, so it is
+        // signed when it is sent, after any wait for this app's turn.
+        fun signedRequest(): Pair<ByteArray, ByteArray> {
+            val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,
+                "nonce" to b64(randomBytes(24)), "values" to JSONObject(values + ("content_generation" to contentGeneration.toString())))
+            if (chunkDigest != null) body.put("chunk_sha256", chunkDigest)
+            else chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
+            val bytes = body.toString().toByteArray()
+            val signed = "lifedrive-request/v1\n".toByteArray() + bytes
+            return bytes to Ed25519Signer().run { init(true, key); update(signed, 0, signed.size); generateSignature() }
+        }
         val reply = if (credential.transport == "leither") {
-            val envelope = Envelope(credential.node, credential.transportKey, obj("body" to body.toString(), "device_key" to publicKey, "signature" to b64(signature)))
             val origin = resolver.current()
             try {
-                envelope.open(Http.run(origin, "household_request", mapOf("packet" to envelope.packet),
-                    listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }, priority = coverPriority(op, values)))
+                var envelope: Envelope? = null
+                val sealed = Http.run(origin, "household_request", listOfNotNull(if (binary) chunk else null),
+                    onResponse = { NodeConnection.responded(credential.scope) }, priority = coverPriority(op, values)) {
+                    val (bytes, signature) = signedRequest()
+                    Envelope(credential.node, credential.transportKey, obj("body" to String(bytes), "device_key" to publicKey, "signature" to b64(signature)))
+                        .also { envelope = it }.let { mapOf("packet" to it.packet) }
+                }
+                (envelope ?: error(L("Invalid node response"))).open(sealed)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
@@ -152,6 +162,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
                 throw e
             }
         } else {
+            val (bytes, signature) = signedRequest()
             JSONObject(Http.request(credential.endpoint + "/v1/request", bytes,
                 mapOf("Content-Type" to "application/json", "X-LifeDrive-Key" to publicKey, "X-LifeDrive-Signature" to b64(signature)),
                 fingerprint = credential.fingerprint, onResponse = { NodeConnection.responded(credential.scope) }).toString(Charsets.UTF_8))

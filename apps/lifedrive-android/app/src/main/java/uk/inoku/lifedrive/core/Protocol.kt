@@ -245,8 +245,16 @@ object Http {
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
     suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null,
                     priority: Int = mediaRequestPriority(values["op"] ?: entry)): JSONObject =
+        run(origin, entry, arguments, onResponse, priority) { values }
+
+    /** [prepare] builds the request only once this call holds the application's turn. A
+     * household request carries the time it was signed and the node refuses it 90 s later;
+     * signed before queueing behind this phone's other calls, it could reach a busy node
+     * already expired. */
+    suspend fun run(origin: String, entry: String, arguments: List<Any>, onResponse: (suspend () -> Unit)?,
+                    priority: Int, prepare: () -> Map<String, String>): JSONObject =
         appCalls.computeIfAbsent(origin.trimEnd('/')+"|"+APP_ID){MAppCalls()}.withTurn(priority) {
-            val request=mapOf("aid" to APP_ID,"ver" to "last","api_version" to "v1","request_id" to "android_${b64(randomBytes(12))}")+values
+            val request=mapOf("aid" to APP_ID,"ver" to "last","api_version" to "v1","request_id" to "android_${b64(randomBytes(12))}")+prepare()
             repeat(4){attempt->
                 try{return@withTurn checked(rpc(origin,"RunMApp",listOf(entry,request,arguments),onResponse=onResponse) as? JSONObject?:error(L("Invalid node response")))}
                 catch(e:CancellationException){throw e}

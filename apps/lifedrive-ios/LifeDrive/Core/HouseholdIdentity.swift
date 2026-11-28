@@ -217,24 +217,29 @@ actor HouseholdClient {
         var values = values
         values["content_generation"] = String(contentGeneration)
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: credential.seed)
-        let issuedAt = Int(Date().timeIntervalSince1970)
-        var body: [String: Any] = ["op": op, "node_id": credential.nodeID,
-                                  "time": issuedAt, "nonce": UUID().uuidString,
-                                  "values": values]
         let backgroundBackup = op == "upload_write" && values["storage_area"] == "backups"
         let backgroundDownload = ["network.read", "file_read"].contains(op) && BackupTransferContext.policy?.source == "network-download"
         let transfer = credential.transportMode == "leither" && (backgroundBackup || backgroundDownload)
             ? BackupTransferContext.policy : nil
-        if transfer != nil && backgroundBackup { body["expires_at"] = issuedAt + 15 * 60 }
         // A binary chunk leaves the signed body and travels as a binary argument beside the packet;
         // the body names its SHA-256 so the device signature still covers it.
         let sendsBinary = chunk != nil && binaryChunk && credential.transportMode == "leither"
-        if let chunk {
-            if sendsBinary { body["chunk_sha256"] = encodeBase64URL(Data(SHA256.hash(data: chunk))) }
-            else { body["chunk"] = chunk.base64EncodedString() }
+        let chunkDigest = sendsBinary ? chunk.map { encodeBase64URL(Data(SHA256.hash(data: $0))) } : nil
+        // The node accepts a request for 90 s from the time in it, so it is
+        // signed when it is sent, after any wait for this app's turn.
+        let nonce = UUID().uuidString
+        func signedRequest() throws -> (bytes: Data, signature: Data) {
+            let issuedAt = Int(Date().timeIntervalSince1970)
+            var body: [String: Any] = ["op": op, "node_id": credential.nodeID,
+                                      "time": issuedAt, "nonce": nonce,
+                                      "values": values]
+            if transfer != nil && backgroundBackup { body["expires_at"] = issuedAt + 15 * 60 }
+            if let chunkDigest { body["chunk_sha256"] = chunkDigest }
+            else if let chunk { body["chunk"] = chunk.base64EncodedString() }
+            let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
+            return (bytes, try key.signature(for: signed))
         }
-        let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
         if credential.transportMode == "leither" {
             guard let node = await resolver.current() else {
                 // The resolver returns nothing for a cancelled task as well as
@@ -251,15 +256,21 @@ actor HouseholdClient {
             var opened = false
             do {
                 guard let serverKey = credential.transportKey else { throw HouseholdError(L("Missing node transport key.")) }
-                let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
-                    "body": String(decoding: bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
-                    "signature": encodeBase64URL(try key.signature(for: signed))])
+                var sealed: HouseholdEnvelope?
                 // Only already-encrypted backup chunks may outlive this process.
                 // Do not put plain media, signing keys, or unrelated mutations
                 // into the system's background request queue.
                 let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID,
-                    backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet],
-                                  arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [], priority: backgroundDownload ? 0 : coverPriority(op, values))
+                    backupTransfer: transfer).runMApp("household_request", arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [],
+                                                      priority: backgroundDownload ? 0 : coverPriority(op, values)) {
+                    let request = try signedRequest()
+                    let envelope = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
+                        "body": String(decoding: request.bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
+                        "signature": encodeBase64URL(request.signature)])
+                    sealed = envelope
+                    return ["packet": envelope.packet]
+                }
+                guard let sealed else { throw HouseholdError(L("The node returned an unreadable reply.")) }
                 let result = try sealed.open(envelope)
                 opened = true
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
@@ -292,11 +303,12 @@ actor HouseholdClient {
             }
         }
         guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError(L("A secure node address is required.")) }
+        let signed = try signedRequest()
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"; request.httpBody = bytes
+        request.httpMethod = "POST"; request.httpBody = signed.bytes
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(encodeBase64URL(key.publicKey.rawRepresentation), forHTTPHeaderField: "X-LifeDrive-Key")
-        request.setValue(encodeBase64URL(try key.signature(for: signed)), forHTTPHeaderField: "X-LifeDrive-Signature")
+        request.setValue(encodeBase64URL(signed.signature), forHTTPHeaderField: "X-LifeDrive-Signature")
         let (data, response) = try await transport.data(for: request)
         await NodeConnection.shared.responded(credential.nodeID)
         guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HouseholdError(L("The node returned an unreadable reply.")) }

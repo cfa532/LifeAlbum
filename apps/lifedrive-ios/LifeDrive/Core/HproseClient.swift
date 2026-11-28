@@ -161,11 +161,21 @@ struct HproseClient: Sendable {
     /// application that node may not hold.
     func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = [],
                  appID: String = LifeDrive.appID, priority: Int? = nil) async throws -> [String: HproseValue] {
+        try await runMApp(entry, arguments: arguments, appID: appID,
+                          priority: priority ?? mediaRequestPriority(values["op"] ?? entry)) { values }
+    }
+
+    /// `prepare` builds the request only once this call holds the application's
+    /// turn. A household request carries the time it was signed and the node
+    /// refuses it 90 s later; signed before queueing behind this phone's other
+    /// calls, it could reach a busy node already expired.
+    func runMApp(_ entry: String, arguments: [HproseValue] = [], appID: String = LifeDrive.appID, priority: Int,
+                 prepare: () throws -> [String: String]) async throws -> [String: HproseValue] {
         let gate=endpoint.absoluteString+"|"+appID
-        try await MAppCalls.shared.acquire(gate, priority: priority ?? mediaRequestPriority(values["op"] ?? entry))
+        try await MAppCalls.shared.acquire(gate, priority: priority)
         do {
             try Task.checkCancellation()
-            let result=try await runMAppOnce(entry,request:values,arguments:arguments,appID:appID)
+            let result=try await runMAppOnce(entry,request:try prepare(),arguments:arguments,appID:appID)
             await MAppCalls.shared.release(gate)
             return result
         } catch {await MAppCalls.shared.release(gate);throw error}

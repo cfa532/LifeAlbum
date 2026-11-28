@@ -264,6 +264,12 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 		if media != nil && thumbDir != "" && md.ZID != "" {
 			if data, err := os.ReadFile(filepath.Join(thumbDir, md.ZID+".thumb")); err == nil && len(data) > 0 {
 				if att, aerr := media.AddBytes("line-thumb-"+md.ZID, data, md.ZID+".jpg", "image", "jpeg", conversation, when); aerr == nil {
+					// The inline chat view renders attachment.preview; without
+					// one the image only appears after opening full screen. We
+					// have a single thumbnail, so it serves as both.
+					if prev, perr := media.AddBytes("line-prev-"+md.ZID, data, md.ZID+".jpg", "preview", "jpeg", conversation, when); perr == nil {
+						att.Preview = prev
+					}
 					msg.Attachment = att
 					msg.Type = 1
 					return

@@ -825,6 +825,7 @@ func cmdServe(args []string) error {
 
 	var chat transport.Ingestor
 	var lineIngest transport.Ingestor
+	var lineControl func() (bool, error)
 	var control func() (bool, error)
 	var planner transport.Planner
 	var fetcher transport.Fetcher
@@ -904,6 +905,7 @@ func cmdServe(args []string) error {
 			base := filepath.Join(u.Dir, transport.ChatRoot)
 			dest := strings.TrimRight(device.SyncRoot, "/") + "/LINE Media"
 			var n int
+			var computer string
 			walkErr := filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
 				if err != nil {
 					return err
@@ -919,6 +921,11 @@ func cmdServe(args []string) error {
 				if err != nil {
 					return err
 				}
+				// The computer's name travels as a sidecar, not media.
+				if rel == "_computer" {
+					computer = strings.TrimSpace(string(data))
+					return nil
+				}
 				if err := chatarchive.PutBackupFile(client, dest+"/"+filepath.ToSlash(rel), data); err != nil {
 					return fmt.Errorf("line media %s: %w", rel, err)
 				}
@@ -933,14 +940,35 @@ func cmdServe(args []string) error {
 					return transport.Result{}, err
 				}
 			}
+			// Record the last backup so a phone shows LINE as backed up on every
+			// device (WriteStatus commits on its own).
+			if err := chatarchive.WriteStatus(client, "LINE", chatarchive.Status{
+				LastBackup: time.Now().Format(time.RFC3339), Computer: computer, Messages: n,
+			}); err != nil {
+				return transport.Result{}, err
+			}
 			return transport.Result{MediaStored: n}, nil
+		}
+		// LINE's on/off intent, opt-in: no control.json means off until the
+		// phone enables "Back up LINE" in Synced.
+		lineControl = func() (bool, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			ctrl, found, err := chatarchive.ReadControl(client, "LINE")
+			if err != nil {
+				return false, err
+			}
+			if !found {
+				return false, nil
+			}
+			return ctrl.Backup, nil
 		}
 		fmt.Printf("chat archives → backup area %s (device %s)\n", device.SyncRoot, device.Label)
 	}
 
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions, Line: lineIngest})
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions, Line: lineIngest, LineControl: lineControl})
 }
 
 func cmdEnroll(args []string) error {
@@ -1188,6 +1216,7 @@ func cmdLinePush(args []string) error {
 	out := fs.String("out", "", "also keep a local copy of pushed media under here")
 	limit := fs.Int("limit", 0, "cap the number of files sent this run (0 = no cap); oldest first")
 	dryRun := fs.Bool("dry-run", false, "scan and report what would be sent; send nothing")
+	force := fs.Bool("force", false, "push even if the phone's Back up LINE switch is off")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1247,6 +1276,17 @@ func cmdLinePush(args []string) error {
 	if *endpoint == "" || *token == "" {
 		return fmt.Errorf("line-push: -endpoint and -token are required to send")
 	}
+	// Honor the phone's "Back up LINE" switch before sending anything.
+	if !*force {
+		ctrl, err := transport.GetLineControl(*endpoint, *token)
+		if err != nil {
+			return fmt.Errorf("line-push: could not read the backup switch: %w", err)
+		}
+		if !ctrl.Backup {
+			fmt.Println("  Back up LINE is off; nothing sent.")
+			return nil
+		}
+	}
 
 	// Stage the selected media into a temp tree in the archive layout, then
 	// bundle and push it. The staging dir is a sibling of the bundle so the
@@ -1266,6 +1306,13 @@ func cmdLinePush(args []string) error {
 			if err := line.CopyInto(filepath.Join(*out, rel), m.SrcPath, m.MTime); err != nil {
 				return err
 			}
+		}
+	}
+	// The computer's name travels beside the media so the node's status.json
+	// can show which computer backed up.
+	if host, _ := os.Hostname(); host != "" {
+		if err := os.WriteFile(filepath.Join(stage, "_computer"), []byte(host), 0o600); err != nil {
+			return err
 		}
 	}
 	bundlePath := filepath.Join(work, "line-bundle.tgz")

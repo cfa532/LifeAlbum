@@ -150,6 +150,42 @@ func Push(endpoint, token, bundlePath string) (*Result, error) {
 // the chat-ingest URL; its companion /chat-control is derived from it. A node
 // too old to answer (404) is treated as on, so an unchanged node keeps backing
 // up as before.
+// GetLineControl reads the LINE on/off intent from the node, deriving
+// /line-control from the /line-ingest endpoint. A node without the route (404)
+// is treated as on, so an older node never silently blocks a push; the opt-in
+// default (no control.json = off) is enforced on the node side.
+func GetLineControl(lineEndpoint, token string) (Control, error) {
+	u := strings.TrimSuffix(lineEndpoint, "/line-ingest") + "/line-control"
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return Control{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		return Control{}, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusNotFound {
+		return Control{OK: true, Backup: true}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Control{}, fmt.Errorf("line-control returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	var c struct {
+		OK     bool  `json:"ok"`
+		Backup *bool `json:"backup"`
+	}
+	if err := json.Unmarshal(body, &c); err != nil {
+		return Control{}, fmt.Errorf("line-control returned non-JSON: %s", strings.TrimSpace(string(body)))
+	}
+	if !c.OK || c.Backup == nil {
+		return Control{}, fmt.Errorf("line-control returned an invalid control record")
+	}
+	return Control{OK: true, Backup: *c.Backup}, nil
+}
+
 func GetControl(chatEndpoint, token string) (Control, error) {
 	u := strings.TrimSuffix(chatEndpoint, "/chat-ingest") + "/chat-control"
 	req, err := http.NewRequest(http.MethodGet, u, nil)
@@ -212,6 +248,10 @@ type Hooks struct {
 	// media archive) written straight into the backup area, distinct from the
 	// encrypted /chat-ingest path.
 	Line Ingestor
+	// LineControl, when set, serves GET /line-control with the LINE on/off
+	// intent the phone wrote to /LINE/control.json, so line-push backs up only
+	// while the switch is on.
+	LineControl func() (bool, error)
 }
 
 func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error), hooks ...Hooks) http.Handler {
@@ -246,6 +286,25 @@ func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, contr
 	}
 	if len(hooks) > 0 && hooks[0].Line != nil {
 		mux.HandleFunc("/line-ingest", bundleHandler(token, tmpRoot, maxBytes, hooks[0].Line))
+	}
+	if len(hooks) > 0 && hooks[0].LineControl != nil {
+		mux.HandleFunc("/line-control", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				w.Header().Set("Allow", "GET")
+				httpErr(w, http.StatusMethodNotAllowed, "GET only")
+				return
+			}
+			if !authOK(r, token) {
+				httpErr(w, http.StatusUnauthorized, "bad token")
+				return
+			}
+			on, err := hooks[0].LineControl()
+			if err != nil {
+				httpErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, Control{OK: true, Backup: on})
+		})
 	}
 	if len(hooks) > 0 && hooks[0].Plan != nil {
 		mux.HandleFunc("/chat-plan", func(w http.ResponseWriter, r *http.Request) {

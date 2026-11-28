@@ -254,6 +254,11 @@ private struct LineBackupSection: View {
 
     var body: some View {
         Section {
+            if model.hasLineArchive {
+                NavigationLink { ChatListView(app: .line) } label: {
+                    Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
+                }
+            }
             if let confirmedEnabled {
                 Toggle(isOn: Binding(get: { confirmedEnabled }, set: save)) {
                     HStack(spacing: 8) {

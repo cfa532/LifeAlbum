@@ -252,8 +252,13 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 // committedVersion waits for any accepted version of target to settle, then
 // returns the catalog's content ID for it, or "" when the catalog has no such
 // file. It polls a read because upload_complete is a journaled write.
+//
+// The wait between reads doubles from 1 s to 30 s. Each read takes the node's
+// identity lock, and a commit on a busy disk can take minutes, so reading every
+// second kept the node occupied and phone requests expired while they queued.
 func committedVersion(c *lifedrive.Client, target string) (string, error) {
 	deadline := time.Now().Add(15 * time.Minute)
+	wait := time.Second
 	for {
 		row, err := c.Backup("file_get_info", map[string]string{"path": target}, nil)
 		if err != nil {
@@ -269,7 +274,8 @@ func committedVersion(c *lifedrive.Client, target string) (string, error) {
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("node has not committed %s after 15 minutes", path.Base(target))
 		}
-		time.Sleep(time.Second)
+		time.Sleep(wait)
+		wait = min(2*wait, 30*time.Second)
 	}
 }
 

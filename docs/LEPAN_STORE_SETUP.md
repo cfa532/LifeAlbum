@@ -33,8 +33,12 @@ identifiers when updating display names.
 - Public support contact: `cfa532@yahoo.com`.
 - [Website](https://cfa532.github.io/lepan/),
   [support](https://cfa532.github.io/lepan/support.html),
-  [privacy](https://cfa532.github.io/lepan/privacy.html), and
+  [privacy](https://lepan.org/privacy), and
   [data deletion](https://cfa532.github.io/lepan/delete-data.html).
+- Canonical iOS privacy-policy URL: `https://lepan.org/privacy`, served through
+  Cloudflare Workers Static Assets/CDN. Use this URL in App Store Connect for
+  every configured localization. The iOS app's Settings and pairing screen
+  already link here; GitHub Pages remains a compatibility host for older apps.
 - Apple and Google reviewers use the dedicated AV1 demo service and reusable
   review identity. Keep the identity private and outside source control.
   See the [reviewer guide](LEPAN_APP_REVIEW_INSTRUCTIONS.txt).

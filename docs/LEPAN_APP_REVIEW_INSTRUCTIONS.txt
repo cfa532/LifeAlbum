@@ -80,5 +80,5 @@ approval prompt appears, or the error persists, contact cfa532@yahoo.com with
 the app version, platform, and error text. Do not include private device keys.
 
 Support: https://cfa532.github.io/lepan/support.html
-Privacy: https://cfa532.github.io/lepan/privacy.html
+Privacy: https://lepan.org/privacy
 Data deletion: https://cfa532.github.io/lepan/delete-data.html

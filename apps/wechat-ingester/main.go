@@ -1367,6 +1367,8 @@ func cmdLineChatPush(args []string) error {
 	fs := newFlags("line-chat-push")
 	lineDB := fs.String("db", "", "decrypted iOS Line.sqlite")
 	ugDB := fs.String("ug", "", "iOS UnifiedGroup.sqlite for group names (optional)")
+	thumbs := fs.String("thumbs", "", "directory of extracted message thumbnails named <ZID>.thumb (optional)")
+	metaJSON := fs.String("meta", "", "media metadata JSON from line_media_meta.py (optional)")
 	owner := fs.String("owner", "line", "stable account id for this LINE account")
 	passwordFile := fs.String("password-file", "", "file holding the chat-backup password (first line)")
 	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "line-chat"), "where this computer keeps each archive's key.json")
@@ -1405,8 +1407,14 @@ func cmdLineChatPush(args []string) error {
 	}
 	defer os.RemoveAll(work)
 
+	mediaArchive, err := chatarchive.OpenMediaArchive(filepath.Join(accountState, "attachments"), key)
+	if err != nil {
+		return err
+	}
+	defer mediaArchive.Close()
+
 	plain := filepath.Join(work, "plain")
-	conversations, messages, err := line.ExtractChats(*lineDB, *ugDB, plain)
+	conversations, messages, err := line.ExtractChats(*lineDB, *ugDB, *thumbs, *metaJSON, plain, mediaArchive)
 	if err != nil {
 		return err
 	}
@@ -1417,6 +1425,9 @@ func cmdLineChatPush(args []string) error {
 	}
 	m, err := chatarchive.Build(plain, dir, app, *owner, computer, key, keyFile)
 	if err != nil {
+		return err
+	}
+	if err := mediaArchive.Stage(dir, m); err != nil {
 		return err
 	}
 	if err := chatarchive.BuildHistory(dir, m, key); err != nil {

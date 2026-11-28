@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+# Emit per-message media metadata from Line.sqlite as JSON, so the Go extractor
+# can attach media without parsing NSKeyedArchiver. One object per media
+# message: {pk, zid, type, kind, name}. kind is image|video|audio|sticker|file|
+# other; name is the original filename for files. No message text is emitted.
+import sys, json, sqlite3, plistlib
+
+KIND = {1: "image", 3: "audio", 7: "sticker", 14: "file"}
+
+def unarchive(objs, uid):
+    o = objs[uid.data] if isinstance(uid, plistlib.UID) else uid
+    if isinstance(o, dict) and "NS.keys" in o:
+        return {unarchive(objs, k): unarchive(objs, v) for k, v in zip(o["NS.keys"], o["NS.objects"])}
+    if isinstance(o, dict) and "$class" in o:
+        return {k: unarchive(objs, v) for k, v in o.items() if not k.startswith("$")}
+    return o
+
+def main():
+    db = sys.argv[1]
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    out = []
+    for pk, zid, ct, blob in con.execute(
+        "select Z_PK, ZID, ZCONTENTTYPE, ZCONTENTMETADATA from ZMESSAGE where ZCONTENTTYPE in (1,3,7,14)"):
+        rec = {"pk": pk, "zid": str(zid) if zid is not None else "", "type": ct, "kind": KIND.get(ct, "other"), "name": ""}
+        if ct == 14 and blob:
+            try:
+                d = plistlib.loads(blob)
+                root = unarchive(d["$objects"], d["$top"]["root"]) if isinstance(d.get("$top"), dict) else {}
+                if isinstance(root, dict):
+                    rec["name"] = str(root.get("FILE_NAME", "") or "")
+            except Exception:
+                pass
+        out.append(rec)
+    json.dump(out, sys.stdout)
+
+if __name__ == "__main__":
+    main()

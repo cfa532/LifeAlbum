@@ -23,7 +23,42 @@ import (
 	"time"
 
 	"wechat-ingester/internal/archive"
+	"wechat-ingester/internal/chatarchive"
 )
+
+// msgMeta is one media message's metadata, as emitted by line_media_meta.py
+// (keyed by ZMESSAGE.Z_PK). It carries the original filename for files and the
+// media kind, so the Go side attaches media without parsing NSKeyedArchiver.
+type msgMeta struct {
+	PK   int64  `json:"pk"`
+	ZID  string `json:"zid"`
+	Type int    `json:"type"`
+	Kind string `json:"kind"` // image|audio|sticker|file|other
+	Name string `json:"name"` // original filename for files
+}
+
+// loadMeta reads the media-metadata JSON (may be absent → empty map).
+func loadMeta(path string) (map[int64]msgMeta, error) {
+	m := map[int64]msgMeta{}
+	if path == "" {
+		return m, nil
+	}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var recs []msgMeta
+	if err := json.Unmarshal(b, &recs); err != nil {
+		return nil, err
+	}
+	for _, r := range recs {
+		m[r.PK] = r
+	}
+	return m, nil
+}
 
 // Content types (ZMESSAGE.ZCONTENTTYPE) observed on iOS LINE. Values beyond
 // text are confirmed against real data before relying on them; unknown types
@@ -90,7 +125,7 @@ func hashID(mid string) string {
 // readable UnifiedGroup.sqlite exists beside Line.sqlite, supplies group names.
 // Media attachment is a later pass; this produces the conversation and message
 // skeleton (text, sender, time, type).
-func ExtractChats(lineDB, unifiedGroupDB, outDir string) (conversations, messages int, err error) {
+func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, media *chatarchive.MediaArchive) (conversations, messages int, err error) {
 	users, err := userNames(lineDB)
 	if err != nil {
 		return 0, 0, err
@@ -100,6 +135,10 @@ func ExtractChats(lineDB, unifiedGroupDB, outDir string) (conversations, message
 		return 0, 0, err
 	}
 	groups, err := groupNames(unifiedGroupDB)
+	if err != nil {
+		return 0, 0, err
+	}
+	meta, err := loadMeta(metaPath)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -126,7 +165,7 @@ func ExtractChats(lineDB, unifiedGroupDB, outDir string) (conversations, message
 			}
 		}
 		pk := num(ch["Z_PK"])
-		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK)
+		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK, meta, thumbDir, media)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -147,13 +186,14 @@ func ExtractChats(lineDB, unifiedGroupDB, outDir string) (conversations, message
 }
 
 // buildConversation reads one chat's messages into an archive.Conversation.
-func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string) (archive.Conversation, int, error) {
+func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string, meta map[int64]msgMeta, thumbDir string, media *chatarchive.MediaArchive) (archive.Conversation, int, error) {
 	rows, err := sqlRows(lineDB, fmt.Sprintf(
 		"select Z_PK, ZTIMESTAMP, ZCONTENTTYPE, ZSENDER, ZTEXT, ZID from ZMESSAGE where ZCHAT=%d order by ZTIMESTAMP asc;", chatPK))
 	if err != nil {
 		return archive.Conversation{}, 0, err
 	}
-	conv := archive.Conversation{Talker: hashID(mid), DisplayName: name, IsRoom: isRoom}
+	talker := hashID(mid)
+	conv := archive.Conversation{Talker: talker, DisplayName: name, IsRoom: isRoom}
 	var latest time.Time
 	for _, r := range rows {
 		ms := num(r["ZTIMESTAMP"]) // epoch milliseconds
@@ -169,18 +209,63 @@ func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom boo
 			senderID = hashID(smid)
 			senderName = users[smid]
 		}
-		conv.Messages = append(conv.Messages, archive.ManifestMessage{
-			Seq:      num(r["Z_PK"]),
+		pk := num(r["Z_PK"])
+		msg := archive.ManifestMessage{
+			Seq:      pk,
 			Time:     t,
 			FromMe:   fromMe,
 			Sender:   senderName,
 			SenderID: senderID,
 			Type:     mapType(int(num(r["ZCONTENTTYPE"]))),
 			Text:     str(r["ZTEXT"]),
-		})
+		}
+		attachMedia(&msg, meta[pk], talker, thumbDir, media, t)
+		conv.Messages = append(conv.Messages, msg)
 	}
 	conv.UpdatedAt = latest
 	return conv, len(conv.Messages), nil
+}
+
+// attachMedia fills in a media message: an image gets its thumbnail attached
+// (when the backup extracted one for its id); files, voice and stickers get a
+// readable marker in the text, since their bytes are not recovered in this pass
+// (files/voice are end-to-end encrypted and may be expired). A caption already
+// in the text is kept.
+func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDir string, media *chatarchive.MediaArchive, when time.Time) {
+	if md.Kind == "" {
+		return
+	}
+	marker := func(s string) {
+		if msg.Text == "" {
+			msg.Text = s
+		}
+	}
+	switch md.Kind {
+	case "image":
+		if media != nil && thumbDir != "" && md.ZID != "" {
+			if data, err := os.ReadFile(filepath.Join(thumbDir, md.ZID+".thumb")); err == nil && len(data) > 0 {
+				if att, aerr := media.AddBytes("line-thumb-"+md.ZID, data, md.ZID+".jpg", "image", "jpeg", conversation, when); aerr == nil {
+					msg.Attachment = att
+					msg.Type = 1
+					return
+				}
+			}
+		}
+		marker("[Photo]")
+	case "file":
+		if md.Name != "" {
+			marker("[File] " + md.Name)
+		} else {
+			marker("[File]")
+		}
+		msg.Type = 0
+	case "audio":
+		marker("[Voice message]")
+		msg.Type = 0
+	case "sticker":
+		marker("[Sticker]")
+		msg.Type = 0
+	}
 }
 
 // mapType turns a LINE content type into the archive's message type. Text and

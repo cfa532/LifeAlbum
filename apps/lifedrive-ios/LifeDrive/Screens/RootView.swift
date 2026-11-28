@@ -253,3 +253,48 @@ private struct NodeOfflineBar: ViewModifier {
 extension View {
     func nodeOfflineBar() -> some View { modifier(NodeOfflineBar()) }
 }
+
+/// Pull-to-refresh whose spinner ends when the screen goes away; the refresh
+/// itself runs to completion. iOS stops the system refresh spinner's animation
+/// when its screen leaves the window and does not restart it on return, so a
+/// refresh still running after a tab switch showed a frozen spinner until it
+/// finished, which on a busy node takes minutes. Ending the wait while the
+/// screen is away leaves the list without a spinner when it comes back.
+private struct RefreshableWhileVisible: ViewModifier {
+    let action: @MainActor () async -> Void
+    @State private var wait = RefreshWait()
+    func body(content: Content) -> some View {
+        content
+            .refreshable { await wait.run(action) }
+            .onDisappear { wait.end() }
+    }
+}
+
+@MainActor private final class RefreshWait {
+    private var pending: CheckedContinuation<Void, Never>?
+    private var generation = 0
+
+    func run(_ action: @escaping @MainActor () async -> Void) async {
+        generation += 1
+        let mine = generation
+        await withCheckedContinuation { continuation in
+            pending = continuation
+            Task { @MainActor in
+                await action()
+                // A later pull owns the spinner now; only end this pull's wait.
+                if self.generation == mine { self.end() }
+            }
+        }
+    }
+
+    func end() {
+        pending?.resume()
+        pending = nil
+    }
+}
+
+extension View {
+    func refreshableWhileVisible(_ action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(RefreshableWhileVisible(action: action))
+    }
+}

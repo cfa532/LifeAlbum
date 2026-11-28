@@ -485,29 +485,24 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
                     withFrameNanos{}
                 }
             }
-            if(preview==null && initial==null){
-                try{
-                    // Old installations have no opening snapshot yet. Do not
-                    // make their first open wait for a large legacy page cache.
-                    newest=openNewestMonth()
-                    val opened=newest
-                    if(opened!=null){
-                        val latest=withContext(Dispatchers.Default){visible(ChatArchives.latestMessages(opened.data,opened.month,30),cachedCutoff)}
-                        position=publishRows(latest)
-                        loadedMonthNames=listOf(opened.month);monthVersions=mapOf(opened.month to opened.version)
-                        preview=CachedChatMessages(latest,loadedMonthNames,position.first,position.second,monthVersions)
-                        rememberMessages(position.first,position.second)
-                        withFrameNanos{}
-                        withFrameNanos{}
-                    }
-                }catch(e:CancellationException){throw e}
-                catch(e:Exception){
-                    // An existing complete cache still works when the node is
-                    // offline and this installation has no small snapshot yet.
-                    saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)?:throw e
+            // Messages already on this phone show before the node is asked. A chat
+            // last opened before the opening snapshot existed has only its full
+            // history cached; asking the node first left it on a spinner for as
+            // long as a busy node took to answer.
+            if(saved==null)saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
+            if(preview==null && saved==null){
+                newest=openNewestMonth()
+                val opened=newest
+                if(opened!=null){
+                    val latest=withContext(Dispatchers.Default){visible(ChatArchives.latestMessages(opened.data,opened.month,30),cachedCutoff)}
+                    position=publishRows(latest)
+                    loadedMonthNames=listOf(opened.month);monthVersions=mapOf(opened.month to opened.version)
+                    preview=CachedChatMessages(latest,loadedMonthNames,position.first,position.second,monthVersions)
+                    rememberMessages(position.first,position.second)
+                    withFrameNanos{}
+                    withFrameNanos{}
                 }
             }
-            if(saved==null)saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
             val complete=saved
             // An interrupted write can leave an opening snapshot newer than the
             // full cache. Do not replace it with older history.

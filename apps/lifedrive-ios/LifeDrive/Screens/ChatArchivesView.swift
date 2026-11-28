@@ -538,31 +538,25 @@ private struct ChatMessagePage: View {
                     await Task.yield()
                 }
             }
-            if preview==nil,initial==nil {
-                do {
-                    // Legacy caches must not block the first opening screen.
-                    newest=try await openNewestMonth()
-                    if let newest {
-                        let latest=try await ChatArchives.background {
-                            try Self.visibleMessages(ChatArchives.latestMessages(from:newest.data,startingAt:ChatArchives.messageBase(newest.month)),after:cutoff)
-                        }
-                        try await publish(latest)
-                        loadedMonthNames=[newest.month];monthVersions=[newest.month:newest.version]
-                        preview=CachedChatMessages(messages:latest,months:loadedMonthNames,position:readingPosition.id,monthVersions:monthVersions)
-                        remember()
-                        await Task.yield()
-                    }
-                } catch is CancellationError {throw CancellationError()}
-                catch {
-                    // Preserve offline access when upgrading from an older app
-                    // that only wrote the full history cache.
-                    saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName)
-                    try checkCurrentPage()
-                    guard saved != nil else{throw error}
-                }
-            }
+            // Messages already on this phone show before the node is asked. A chat
+            // last opened before the opening snapshot existed has only its full
+            // history cached; asking the node first left it on a spinner for as
+            // long as a busy node took to answer.
             if saved==nil {saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName,priority:messages.isEmpty ? .userInitiated:.utility)}
             try checkCurrentPage()
+            if preview==nil,saved==nil {
+                newest=try await openNewestMonth()
+                if let newest {
+                    let latest=try await ChatArchives.background {
+                        try Self.visibleMessages(ChatArchives.latestMessages(from:newest.data,startingAt:ChatArchives.messageBase(newest.month)),after:cutoff)
+                    }
+                    try await publish(latest)
+                    loadedMonthNames=[newest.month];monthVersions=[newest.month:newest.version]
+                    preview=CachedChatMessages(messages:latest,months:loadedMonthNames,position:readingPosition.id,monthVersions:monthVersions)
+                    remember()
+                    await Task.yield()
+                }
+            }
             let newestMatches=newest.map{!$0.version.isEmpty && saved?.monthVersions[$0.month]==$0.version} ?? false
             if let saved,preview==nil || newestMatches || (preview?.months==saved.months && preview?.monthVersions==saved.monthVersions) {
                 let restored=try await ChatArchives.background(priority:.utility) {
@@ -1280,7 +1274,7 @@ private struct ChatAttachmentsPage: View {
                 guard !Task.isCancelled else{return};restored=true
             }
             await load()
-        }.refreshable { if restored {await load()} }
+        }.refreshableWhileVisible { if restored {await load()} }
         .sheet(item:$selected) { item in if let key=keys[item.archive.path] { ChatAttachmentViewer(attachment:item.attachment,archive:item.archive,key:key) } }
     }
 

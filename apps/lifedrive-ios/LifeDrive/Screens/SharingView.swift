@@ -47,7 +47,13 @@ struct SharingView: View {
             }
         }
         .nodeOfflineBar()
-        .refreshable { await model.refresh(); await model.loadShares() }
+        // The links load at once, as on Android. Files waiting for approval come
+        // with the Files refresh, which lists the whole drive; the links used to
+        // wait for that listing, which on a busy node took minutes.
+        .refreshableWhileVisible {
+            Task { await model.refresh() }
+            await model.loadShares()
+        }
         // Keyed to the identity, as Android is: at launch this screen can appear before
         // the pairing is restored, when there is no client yet and the load returns.
         .task(id: model.identity?.cacheIdentity) {

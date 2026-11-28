@@ -131,7 +131,7 @@ struct NetworkDrivesView: View {
             if refreshing && !hasListing { ProgressView(L("Connecting…")) }
         }
         .fileBrowserAppearance()
-        .refreshable { await load() }
+        .refreshableWhileVisible { await load() }
         .disabled(busy)
         .safeAreaInset(edge: .top, spacing: 0) {
             if selected != nil && path != "/" { pathBar }

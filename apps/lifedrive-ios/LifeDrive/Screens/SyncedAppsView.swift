@@ -48,7 +48,7 @@ struct SyncedAppsView: View {
             .navigationTitle(L("Synced devices"))
             .navigationBarTitleDisplayMode(.inline)
             .nodeOfflineBar()
-            .refreshable { await model.refreshBackups() }
+            .refreshableWhileVisible { await model.refreshBackups() }
             .task { await model.refreshBackups(automatically: true) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -422,7 +422,7 @@ private struct SyncAppBackupsView: View {
             showingCurrentErrors = true
         }
         .onDisappear { showingCurrentErrors = false }
-        .refreshable { await model.refreshBackups() }
+        .refreshableWhileVisible { await model.refreshBackups() }
         .task {
             model.loadDevices(automatically: true)
             await model.refreshBackups(automatically: true)

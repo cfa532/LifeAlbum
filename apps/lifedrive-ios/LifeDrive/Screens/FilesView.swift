@@ -2294,7 +2294,7 @@ struct TrashView: View {
         } message: {
             Text(L("These items and everything inside their folders will be deleted from {0}. You cannot restore them from Trash afterwards.", title))
         }
-        .refreshable { await model.refresh() }
+        .refreshableWhileVisible { await model.refresh() }
         .task {
             if backups { await model.refreshBackups() }
             else { await model.refresh(automatically: true) }

@@ -197,6 +197,7 @@ type monthMessage struct {
 	SubType    int                 `json:"sub_type,omitempty"`
 	Text       string              `json:"text,omitempty"`
 	Attachment *archive.Attachment `json:"attachment,omitempty"`
+	Items      []archive.NoteItem  `json:"items,omitempty"`
 }
 
 // Build encrypts the conversation manifests under archiveRoot (as written by
@@ -250,7 +251,7 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		for _, msg := range c.Messages {
 			month := msg.Time.Local().Format("2006-01")
 			months[month] = append(months[month], monthMessage{Time: msg.Time.Format(time.RFC3339), FromMe: msg.FromMe,
-				Sender: msg.Sender, SenderID: msg.SenderID, Type: msg.Type, SubType: msg.SubType, Text: msg.Text, Attachment: msg.Attachment})
+				Sender: msg.Sender, SenderID: msg.SenderID, Type: msg.Type, SubType: msg.SubType, Text: msg.Text, Attachment: msg.Attachment, Items: msg.Items})
 		}
 		names := make([]string, 0, len(months))
 		for month, msgs := range months {
@@ -313,11 +314,30 @@ func preview(m archive.ManifestMessage) string {
 	if m.Type != 1 && m.Type != 49 {
 		return ""
 	}
-	r := []rune(strings.Join(strings.Fields(m.Text), " "))
+	r := []rune(strings.Join(strings.Fields(namedSender(m)), " "))
 	if len(r) > 80 {
 		r = r[:80]
 	}
 	return string(r)
+}
+
+// namedSender is a group text with its "<sender id>:" first line, which WeChat
+// stores before group messages, replaced by the sender's display name. The
+// rule is the apps' (bubbleText): the line names this message's sender.
+func namedSender(m archive.ManifestMessage) string {
+	line, rest, found := strings.Cut(m.Text, "\n")
+	line = strings.TrimSpace(line)
+	if m.Type != 1 || !found || !strings.HasSuffix(line, ":") || len([]rune(line)) > 256 {
+		return m.Text
+	}
+	user := strings.TrimSuffix(line, ":")
+	if !strings.HasPrefix(user, "wxid_") && user != m.Sender && archive.SenderID(user) != m.SenderID {
+		return m.Text
+	}
+	if m.Sender == "" {
+		return user + ": " + rest
+	}
+	return m.Sender + ": " + rest
 }
 
 var (

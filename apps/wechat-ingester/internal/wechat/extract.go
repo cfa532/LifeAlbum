@@ -188,6 +188,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 	messageAttachments := map[string]map[int64]*archive.Attachment{}
+	noteBlocks := map[string]map[int64][]archive.NoteItem{}
 
 	arc, err := archive.Open(archiveRoot)
 	if err != nil {
@@ -260,7 +261,23 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				if !mediaType[lt] {
 					text = decodeContent(r["mc"], int(toInt(r["flag"])))
 				} else if lt == appMsgType {
-					text = appMsgTitle(decodeContent(r["mc"], int(toInt(r["flag"]))))
+					content := decodeContent(r["mc"], int(toInt(r["flag"])))
+					text = appMsgTitle(content)
+					// A note's <des> is only its opening line; keep the whole
+					// text, and its pictures, videos and files when captured.
+					if sub == noteSubType {
+						if items := parseNote(content); len(items) > 0 {
+							if full := noteText(items); full != "" {
+								text = full
+							}
+							if capture != nil {
+								if noteBlocks[suffix] == nil {
+									noteBlocks[suffix] = map[int64][]archive.NoteItem{}
+								}
+								noteBlocks[suffix][seq] = capture.noteItems(items, suffix, archive.SenderID(talker), ct/msgTimeDiv(ct))
+							}
+						}
+					}
 				}
 				sender := owner
 				if !fromMe {
@@ -361,6 +378,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
 			if capture != nil {
 				conv.Messages[len(conv.Messages)-1].Attachment = messageAttachments[suffix][m.Seq]
+				conv.Messages[len(conv.Messages)-1].Items = noteBlocks[suffix][m.Seq]
 			}
 			sum.Messages++
 		}

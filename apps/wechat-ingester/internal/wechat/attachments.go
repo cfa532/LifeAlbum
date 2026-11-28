@@ -33,13 +33,33 @@ type attachmentCapture struct {
 	byMD5   map[string][]*archive.Attachment
 	voices  map[string]*archive.Attachment
 	paths   map[string]string
-	missing int
+	// recFiles indexes note folders (see recFolder): folder -> file name
+	// within it (Img/3, V/4.mp4, ...) -> stored item.
+	recFiles map[string]map[string]*archive.Attachment
+	missing  int
+}
+
+// indexNoteFile records a stored file that WeChat saved for a note block.
+// A note's pictures are found by the checksum of their decoded image, which
+// is what the note lists, so the preview's MD5 also leads to the original.
+func (c *attachmentCapture) indexNoteFile(item *archive.Attachment, relative string) {
+	folder, rest := recFolder(relative)
+	if folder == "" {
+		return
+	}
+	if c.recFiles[folder] == nil {
+		c.recFiles[folder] = map[string]*archive.Attachment{}
+	}
+	c.recFiles[folder][rest] = item
+	if item.Preview != nil && item.Preview.MD5 != "" {
+		c.byMD5[item.Preview.MD5] = append(c.byMD5[item.Preview.MD5], item)
+	}
 }
 
 var attachmentHashRE = regexp.MustCompile(`[0-9a-fA-F]{32}`)
 
 func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers map[string]string, store AttachmentStore, img ImageKey, ffmpeg string) (*attachmentCapture, error) {
-	c := &attachmentCapture{store: store, byName: map[string][]*archive.Attachment{}, byHash: map[string][]*archive.Attachment{}, byMD5: map[string][]*archive.Attachment{}, voices: map[string]*archive.Attachment{}, paths: map[string]string{}}
+	c := &attachmentCapture{store: store, byName: map[string][]*archive.Attachment{}, byHash: map[string][]*archive.Attachment{}, byMD5: map[string][]*archive.Attachment{}, voices: map[string]*archive.Attachment{}, paths: map[string]string{}, recFiles: map[string]map[string]*archive.Attachment{}}
 	msgDir := filepath.Join(filepath.Dir(dbDir), "msg")
 	// An absent msg/ holds no local files, exactly like AddFile's missing-file
 	// case: journaled captures still resolve below and text backup proceeds.
@@ -93,12 +113,19 @@ func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers ma
 		case "mp3", "m4a", "wav", "silk", "amr":
 			kind = "audio"
 		}
+		if isRecImage(rel) {
+			kind, format = "image", "wechat-dat"
+		}
 		item, e := store.AddFile("file/"+rel, path, entry.Name(), kind, format, conversation)
 		if e != nil {
 			return e
 		}
 		if item == nil {
 			return nil
+		}
+		if format == "wechat-dat" && item.Format != format {
+			// Captured as a plain file before note pictures were recognized.
+			item.Kind, item.Format = kind, format
 		}
 		c.paths[item.ID] = rel
 		c.byName[entry.Name()] = append(c.byName[entry.Name()], item)
@@ -113,6 +140,7 @@ func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers ma
 				return e
 			}
 		}
+		c.indexNoteFile(item, rel)
 		count++
 		if count%2000 == 0 {
 			fmt.Printf("captured %d local attachment files\n", count)
@@ -132,6 +160,7 @@ func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers ma
 			continue
 		}
 		c.paths[item.ID] = item.RelativePath
+		c.indexNoteFile(item, item.RelativePath)
 		c.byName[item.Name] = append(c.byName[item.Name], item)
 		for _, hash := range attachmentHashRE.FindAllString(item.Name, -1) {
 			c.byHash[strings.ToLower(hash)] = append(c.byHash[strings.ToLower(hash)], item)
@@ -311,26 +340,8 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 				}
 			}
 		}
-		// Link the stored item, not the per-message file-name copy below:
-		// deletion cutoffs keep or drop an attachment's packs by these links.
-		if resolved.ConversationID == "" {
-			resolved.ConversationID = conversation
-		} else if resolved.ConversationID != conversation {
-			known := false
-			for _, value := range resolved.ConversationIDs {
-				if value == conversation {
-					known = true
-					break
-				}
-			}
-			if !known {
-				resolved.ConversationIDs = append(resolved.ConversationIDs, conversation)
-			}
-		}
-		if resolved.ConversationTimes == nil {
-			resolved.ConversationTimes = map[string]int64{}
-		}
-		resolved.ConversationTimes[conversation] = max(resolved.ConversationTimes[conversation], when)
+		// Link the stored item, not the per-message file-name copy below.
+		linkAttachment(resolved, conversation, when)
 		// A cover standing in for a video that was never downloaded: the apps
 		// draw WeChat bubbles from the thumbnail, so the message's copy names
 		// the cover as its own thumbnail. The stored item stays unchanged.
@@ -395,6 +406,29 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 		return c.lookup(packed, body, c.videoCover)
 	}
 	return nil
+}
+
+// linkAttachment records that a stored item belongs to conversation's message
+// at when. Deletion cutoffs keep or drop an attachment's packs by these links.
+func linkAttachment(item *archive.Attachment, conversation string, when int64) {
+	if item.ConversationID == "" {
+		item.ConversationID = conversation
+	} else if item.ConversationID != conversation {
+		known := false
+		for _, value := range item.ConversationIDs {
+			if value == conversation {
+				known = true
+				break
+			}
+		}
+		if !known {
+			item.ConversationIDs = append(item.ConversationIDs, conversation)
+		}
+	}
+	if item.ConversationTimes == nil {
+		item.ConversationTimes = map[string]int64{}
+	}
+	item.ConversationTimes[conversation] = max(item.ConversationTimes[conversation], when)
 }
 
 // lookup tries pick on the candidates for each hash a message names: first

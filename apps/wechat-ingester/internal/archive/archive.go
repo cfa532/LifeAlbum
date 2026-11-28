@@ -103,6 +103,19 @@ type ManifestMessage struct {
 	Text       string      `json:"text,omitempty"`
 	Media      *MediaEntry `json:"media,omitempty"`
 	Attachment *Attachment `json:"attachment,omitempty"`
+	// Items are the blocks of a rich message (a WeChat note), in order. Text
+	// still carries the whole note's text for search and older clients.
+	Items []NoteItem `json:"items,omitempty"`
+}
+
+// NoteItem is one block of a note: text, or a picture, video or file. The
+// attachment is present only when the computer had the file; a block WeChat
+// never downloaded keeps its kind and name so the apps can say so.
+type NoteItem struct {
+	Kind       string      `json:"kind"` // text, image, video, file, other
+	Text       string      `json:"text,omitempty"`
+	Name       string      `json:"name,omitempty"`
+	Attachment *Attachment `json:"attachment,omitempty"`
 }
 
 // Attachment metadata lives only inside the encrypted chat catalog/months.

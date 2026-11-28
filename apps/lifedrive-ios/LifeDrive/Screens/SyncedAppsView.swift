@@ -28,11 +28,7 @@ struct SyncedAppsView: View {
                 }
             }
             if model.weChatShown { WeChatBackupSection() }
-            if !ChatArchives.archives(for: .line, in: model.backupObjects).isEmpty {
-                NavigationLink { ChatListView(app: .line) } label: {
-                    Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
-                }
-            }
+            if model.lineShown { LineBackupSection() }
         }
     }
 
@@ -68,7 +64,7 @@ struct SyncedAppsView: View {
             }
         }
         // Pushed archive paths belong to this exact account/device scope.
-        .id(sync.scopeID.uuidString + (model.weChatShown ? ".wechat" : ".hidden"))
+        .id(sync.scopeID.uuidString + (model.weChatShown ? ".wechat" : "") + (model.lineShown ? ".line" : ""))
     }
 }
 
@@ -214,6 +210,127 @@ private struct WeChatBackupSection: View {
                 enabled = value
                 enabledScope = scope
                 ChatBackupCache.save(value, scope: scope, app: "WeChat")
+                failure = nil
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private struct Control: Decodable { let version: Int; let backup: Bool }
+    private struct Status: Decodable { let version: Int; let last_backup: String; let computer: String? }
+}
+
+/// LINE's capture switch and status, mirroring WeChat but simpler: LINE Tier-1
+/// is a plaintext media bucket with no unlockable chat accounts, so there is no
+/// account list or chat-backup password.
+private struct LineBackupSection: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var enabled: Bool?
+    @State private var enabledScope = ""
+    @State private var saving = false
+    @State private var controlRevision = 0
+    @State private var summary: ChatBackupSummary?
+    @State private var summaryScope = ""
+    @State private var failure: String?
+
+    private var cacheScope: String { (model.identity?.cacheIdentity ?? "unpaired") + ".g\(model.contentGeneration)" }
+    private var confirmedEnabled: Bool? {
+        (enabledScope == cacheScope ? enabled : nil) ?? ChatBackupCache.enabled(scope: cacheScope, app: "LINE")
+    }
+    private var confirmedSummary: ChatBackupSummary? {
+        (summaryScope == cacheScope ? summary : nil) ?? ChatBackupCache.summary(scope: cacheScope, app: "LINE")
+    }
+
+    @State private var revisionStamp: String?
+    @State private var revisionValue = ""
+    private var revision: String {
+        let objects = model.backupObjects
+        let stamp = objects.isEmpty ? "empty" : "\(model.contentGeneration):\(objects.count):\(objects.first!.id):\(objects.last!.id)"
+        if revisionStamp == stamp { return revisionValue }
+        revisionStamp = stamp
+        revisionValue = objects.filter { $0.parentPath == "/LINE" }
+            .map { $0.path + ":" + $0.contentID }.sorted().joined(separator: "|")
+        return revisionValue
+    }
+
+    var body: some View {
+        Section {
+            if let confirmedEnabled {
+                Toggle(isOn: Binding(get: { confirmedEnabled }, set: save)) {
+                    HStack(spacing: 8) {
+                        Text(L("Back up LINE"))
+                        if saving { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(saving || model.identity?.household == nil)
+            } else {
+                HStack {
+                    Text(L("Back up LINE")); Spacer()
+                    if failure == nil { ProgressView().controlSize(.small) }
+                }
+            }
+            if let confirmedSummary {
+                if let lastBackup = confirmedSummary.lastBackup {
+                    LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
+                    if !confirmedSummary.computer.isEmpty { LabeledContent(L("Computer"), value: confirmedSummary.computer) }
+                } else {
+                    Text(L("No LINE backup yet.")).foregroundStyle(.secondary)
+                }
+            } else {
+                Text(L("Loading…")).foregroundStyle(.secondary)
+            }
+            if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
+        } header: { Text(L("LINE backup")) } footer: {
+            Text(L("Your Mac running LINE Backup copies new LINE chat photos and videos while this switch is on, before LINE expires them. Keep the Mac connected to your node."))
+        }
+        .task(id: cacheScope + ":" + revision) { await load() }
+    }
+
+    private func load() async {
+        guard let identity = model.identity, identity.household != nil, !saving else { return }
+        let client = DriveClient(identity: identity, backups: true)
+        let scope = cacheScope
+        let requestedControlRevision = controlRevision
+        do {
+            let value: Bool
+            if let data = try await client.chatBackupJSON(app: "LINE", name: "control") {
+                let control = try JSONDecoder().decode(Control.self, from: data)
+                guard control.version == 1 else { throw HouseholdError(L("This backup uses a format this app does not support. Update LePan.")) }
+                value = control.backup
+            } else { value = false }
+            try Task.checkCancellation()
+            guard scope == cacheScope, !saving, requestedControlRevision == controlRevision else { return }
+            enabled = value
+            enabledScope = scope
+            ChatBackupCache.save(value, scope: scope, app: "LINE")
+            let latest: ChatBackupSummary
+            if let data = try await client.chatBackupJSON(app: "LINE", name: "status") {
+                let status = try JSONDecoder().decode(Status.self, from: data)
+                guard status.version == 1 else { throw HouseholdError(L("This backup uses a format this app does not support. Update LePan.")) }
+                latest = ChatBackupSummary(lastBackup: ISO8601DateFormatter().date(from: status.last_backup), computer: status.computer ?? "")
+            } else { latest = ChatBackupSummary(lastBackup: nil, computer: "") }
+            try Task.checkCancellation()
+            guard scope == cacheScope, !saving, requestedControlRevision == controlRevision else { return }
+            summary = latest
+            summaryScope = scope
+            ChatBackupCache.save(latest, scope: scope, app: "LINE")
+            failure = nil
+        } catch is CancellationError { }
+        catch { if scope == cacheScope, !saving, requestedControlRevision == controlRevision { failure = error.localizedDescription } }
+    }
+
+    private func save(_ value: Bool) {
+        guard let identity = model.identity, !saving else { return }
+        controlRevision += 1
+        saving = true
+        let scope = cacheScope
+        Task {
+            defer { saving = false }
+            do {
+                try await DriveClient(identity: identity, backups: true).setChatBackup(value, app: "LINE")
+                guard scope == cacheScope else { return }
+                enabled = value
+                enabledScope = scope
+                ChatBackupCache.save(value, scope: scope, app: "LINE")
                 failure = nil
             } catch { failure = error.localizedDescription }
         }

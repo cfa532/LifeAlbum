@@ -42,6 +42,8 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
     private val controls = MediaController(context)
     private var ready = false
     private var released = false
+    private var videoWidth = 0
+    private var videoHeight = 0
     init {
         preparation(true)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -59,14 +61,22 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
             false
         }
         player.setOnVideoSizeChangedListener { _, w, h -> post {
-            if (w > 0 && h > 0 && width > 0 && height > 0) {
-                val scale = minOf(width.toFloat() / w, height.toFloat() / h)
-                surface.layoutParams = LayoutParams((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Gravity.CENTER)
-            }
+            if (w > 0 && h > 0) { videoWidth = w; videoHeight = h; requestLayout() }
         } }
         player.setOnErrorListener { _, _, _ -> preparation(false);if (!released) failure(L("This media could not be played.")); true }
         try { player.setDataSource(source); player.prepareAsync() }
         catch (_: Exception) { preparation(false);failure(L("This media could not be played.")) }
+    }
+    // Fit on every measure, as StreamPlayer does, so a rotation that now keeps this
+    // view re-fits the film to the new screen instead of keeping the old size.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (videoWidth <= 0 || videoHeight <= 0 || measuredWidth <= 0 || measuredHeight <= 0) return
+        val scale = minOf(measuredWidth.toFloat() / videoWidth, measuredHeight.toFloat() / videoHeight)
+        surface.measure(
+            MeasureSpec.makeMeasureSpec((videoWidth * scale).toInt().coerceIn(1, measuredWidth), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((videoHeight * scale).toInt().coerceIn(1, measuredHeight), MeasureSpec.EXACTLY)
+        )
     }
     fun close() { if (released) return; released = true; controls.hide(); source.close(); player.release() }
     override fun start() { if (ready && !released) player.start() }

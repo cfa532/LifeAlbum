@@ -1,4 +1,4 @@
-package main
+package line
 
 // Media type detection by file header ("magic bytes"). LINE's desktop media
 // cache stores files under content-addressed hash names with no extension, so

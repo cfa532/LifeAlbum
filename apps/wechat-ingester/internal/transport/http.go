@@ -208,6 +208,10 @@ type Hooks struct {
 	Plan      Planner
 	Fetch     Fetcher
 	Deletions func(string, string) (any, error)
+	// Line, when set, serves /line-ingest: a plaintext media bundle (the LINE
+	// media archive) written straight into the backup area, distinct from the
+	// encrypted /chat-ingest path.
+	Line Ingestor
 }
 
 func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error), hooks ...Hooks) http.Handler {
@@ -239,6 +243,9 @@ func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, contr
 	}
 	if chat != nil {
 		mux.HandleFunc("/chat-ingest", bundleHandler(token, tmpRoot, maxBytes, chat))
+	}
+	if len(hooks) > 0 && hooks[0].Line != nil {
+		mux.HandleFunc("/line-ingest", bundleHandler(token, tmpRoot, maxBytes, hooks[0].Line))
 	}
 	if len(hooks) > 0 && hooks[0].Plan != nil {
 		mux.HandleFunc("/chat-plan", func(w http.ResponseWriter, r *http.Request) {

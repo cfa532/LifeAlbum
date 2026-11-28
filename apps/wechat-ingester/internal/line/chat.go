@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"wechat-ingester/internal/archive"
@@ -248,6 +249,11 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 	if md.Kind == "" {
 		return
 	}
+	// Media messages often carry only a placeholder space (e.g. U+3000) as
+	// their text; treat whitespace-only as empty so the marker shows.
+	if strings.TrimSpace(msg.Text) == "" {
+		msg.Text = ""
+	}
 	marker := func(s string) {
 		if msg.Text == "" {
 			msg.Text = s
@@ -264,7 +270,10 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 				}
 			}
 		}
+		// No thumbnail available: render as a text marker, never a broken
+		// image box (that needs Type 0, since the base type was image).
 		marker("[Photo]")
+		msg.Type = 0
 	case "file":
 		if md.Name != "" {
 			marker("[File] " + md.Name)

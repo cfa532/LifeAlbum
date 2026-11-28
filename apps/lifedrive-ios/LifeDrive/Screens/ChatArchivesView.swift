@@ -352,6 +352,7 @@ private struct ChatMessagePage: View {
     @State private var pullingNewer=false
     @State private var pageVisible=false
     @State private var selectedAttachment: ChatAttachment?
+    @State private var openNote: ChatMessage?
     @State private var refreshedCover: ChatCoverRefresh?
     @State private var searching = false
     @State private var jump: ChatJump?
@@ -446,6 +447,7 @@ private struct ChatMessagePage: View {
             jump: jump,
             newest: newest,
             onAttachment: { selectedAttachment = $0 },
+            onNote: { openNote = $0 },
             onEarlier: { await loadMonth(waitForRefresh: true) },
             onNewer: {
                 guard pageVisible, !pullingNewer else { return }
@@ -470,6 +472,9 @@ private struct ChatMessagePage: View {
                 .onDisappear {
                     refreshedCover = ChatCoverRefresh(id: attachment.id)
                 }
+        }
+        .sheet(item: $openNote) { note in
+            ChatNoteSheet(items: note.items ?? [], archive: chat.archive, key: key)
         }
         .task {await openChat()}
         .background(canvas)
@@ -860,6 +865,7 @@ private struct ChatMessageTable: UIViewControllerRepresentable, Equatable {
     let jump: ChatJump?
     let newest: ChatNewest?
     let onAttachment: (ChatAttachment) -> Void
+    let onNote: (ChatMessage) -> Void
     let onEarlier: () async -> Void
     let onNewer: () async -> Void
 
@@ -1118,7 +1124,7 @@ private final class ChatMessageTableController: UITableViewController {
         let message = content.messages[indexPath.row]
         let previousTime = indexPath.row > 0 ? content.messages[indexPath.row - 1].time : nil
         let chat = content.chat, key = content.key, model = content.model
-        let onAttachment = content.onAttachment
+        let onAttachment = content.onAttachment, onNote = content.onNote
         let coverRevision = content.refreshedCover.flatMap { $0.id == message.attachment?.id ? $0.revision : nil }
         let avatar = chat.avatar(for: message)
         let width = min(560, max(100, tableView.bounds.width - 112))
@@ -1134,7 +1140,8 @@ private final class ChatMessageTableController: UITableViewController {
                 }
                 ChatBubble(message: message, showSender: chat.isRoom, avatar: avatar,
                            fallbackName: message.sender.isEmpty ? chat.name : message.sender,
-                           maxWidth: width, chat: chat, key: key, coverRevision: coverRevision, onAttachment: onAttachment)
+                           maxWidth: width, chat: chat, key: key, coverRevision: coverRevision, onAttachment: onAttachment,
+                           onNote: { onNote(message) })
             }
             .environmentObject(model)
             .id(message.id)
@@ -1154,6 +1161,7 @@ private struct ChatBubble: View {
     let key: SymmetricKey
     let coverRevision: UUID?
     let onAttachment: (ChatAttachment) -> Void
+    let onNote: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     private var fill: Color {
@@ -1175,8 +1183,7 @@ private struct ChatBubble: View {
                     }
                     Group {
                         if let items=message.items {
-                            ChatNoteContent(items: items, archive: chat.archive, key: key,
-                                            revision: coverRevision, onOpen: onAttachment)
+                            ChatNoteCard(items: items, archive: chat.archive, key: key, onOpen: onNote)
                         } else if let attachment=message.attachment {
                             ChatAttachmentBubble(attachment: attachment, archive: chat.archive, key: key,
                                                  revision: coverRevision, onOpen: onAttachment)
@@ -1211,9 +1218,77 @@ private struct ChatBubble: View {
 }
 
 
-/// A WeChat note inside its bubble: its blocks in order. Pictures, videos and
-/// files open like any chat attachment; media the computer never saved (WeChat
-/// downloads a note's media only when the note is opened) is named instead.
+/// A WeChat note in its bubble, drawn like WeChat's own card: the first line as
+/// the title, the next two as a summary, up to four of its pictures and videos,
+/// and "Note". A tap opens the whole note (ChatNoteSheet). Android: ChatNoteCard.
+private struct ChatNoteCard: View {
+    let items: [ChatNoteItem]
+    let archive: ChatArchive
+    let key: SymmetricKey
+    let onOpen: () -> Void
+
+    var body: some View {
+        let lines = items.compactMap(\.text).flatMap { $0.components(separatedBy: .newlines) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let media = items.filter { $0.kind == "image" || $0.kind == "video" }.prefix(4)
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let title = lines.first { Text(title).lineLimit(1) }
+                if lines.count > 1 {
+                    Text(lines.dropFirst().joined(separator: "\n")).font(.subheadline)
+                        .foregroundStyle(.secondary).lineLimit(2)
+                }
+                if !media.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(Array(media.enumerated()), id: \.offset) { _, item in
+                            Group {
+                                if let attachment = item.attachment {
+                                    ChatGalleryPreview(attachment: attachment, archive: archive, key: key)
+                                } else {
+                                    Color(.secondarySystemFill)
+                                }
+                            }
+                            .frame(width: 53, height: 53).clipShape(RoundedRectangle(cornerRadius: 2))
+                        }
+                    }
+                }
+                Text(L("Note")).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(width: 226, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The whole note, opened from its card. Its pictures open in the viewer above it.
+private struct ChatNoteSheet: View {
+    let items: [ChatNoteItem]
+    let archive: ChatArchive
+    let key: SymmetricKey
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: ChatAttachment?
+    @State private var revision: UUID?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ChatNoteContent(items: items, archive: archive, key: key, revision: revision) { selected = $0 }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+            .navigationTitle(L("Note")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } } }
+            .sheet(item: $selected) { attachment in
+                ChatAttachmentViewer(attachment: attachment, archive: archive, key: key)
+                    .onDisappear { revision = UUID() }
+            }
+        }
+    }
+}
+
+/// A WeChat note's blocks in order. Pictures, videos and files open like any
+/// chat attachment; media the computer never saved (WeChat downloads a note's
+/// media only when the note is opened) is named instead.
 private struct ChatNoteContent: View {
     let items: [ChatNoteItem]
     let archive: ChatArchive
@@ -1223,7 +1298,6 @@ private struct ChatNoteContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(L("Note"), systemImage: "note.text").font(.caption).foregroundStyle(.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 if let attachment = item.attachment {
                     ChatAttachmentBubble(attachment: attachment, archive: archive, key: key,

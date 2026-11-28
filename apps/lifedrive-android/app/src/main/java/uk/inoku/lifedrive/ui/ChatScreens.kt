@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
@@ -731,14 +734,52 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
     }
 }
 
-/** A WeChat note inside its bubble (iOS: ChatNoteContent): its blocks in order. Pictures,
- * videos and files open like any chat attachment; media the computer never saved (WeChat
- * downloads a note's media only when the note is opened) is named instead. */
+/** A WeChat note in its bubble, drawn like WeChat's own card (iOS: ChatNoteCard): the first
+ * line as the title, the next two as a summary, up to four of its pictures and videos, and
+ * "Note". A tap opens the whole note (ChatNoteDialog). */
+@Composable private fun ChatNoteCard(items:List<ChatNoteItem>,textColor:Color,textStyle:androidx.compose.ui.text.TextStyle,
+                                      model:AppModel,archive:ChatArchive,key:ByteArray,open:()->Unit) {
+    val secondary=MaterialTheme.colorScheme.onSurfaceVariant
+    val lines=remember(items){items.flatMap{it.text.lines()}.map{it.trim()}.filter{it.isNotEmpty()}}
+    val media=remember(items){items.filter{it.kind=="image"||it.kind=="video"}.take(4)}
+    Column(Modifier.width(226.dp).clickable(onClick=open),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        lines.firstOrNull()?.let{Text(it,color=textColor,style=textStyle,maxLines=1,overflow=TextOverflow.Ellipsis)}
+        if(lines.size>1)Text(lines.drop(1).joinToString("\n"),style=MaterialTheme.typography.bodyMedium,color=secondary,
+            maxLines=2,overflow=TextOverflow.Ellipsis)
+        if(media.isNotEmpty())Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            for(item in media){
+                val tile=Modifier.size(53.dp)
+                val attachment=item.attachment
+                if(attachment!=null)ChatGalleryPreview(model,ChatGalleryItem(attachment,archive),key,tile)
+                else Box(tile.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+            }
+        }
+        Text(L("Note"),style=MaterialTheme.typography.bodySmall,color=secondary)
+    }
+}
+
+/** The whole note, opened from its card (iOS: ChatNoteSheet). Its pictures open in the viewer above it. */
+@Composable private fun ChatNoteDialog(items:List<ChatNoteItem>,model:AppModel,archive:ChatArchive,key:ByteArray,dismiss:()->Unit) {
+    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize()){
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
+                PageBar(L("Note"),dismiss)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)){
+                    ChatNoteContent(items,MaterialTheme.colorScheme.onSurface,
+                        MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp),model,archive,key)
+                }
+            }
+        }
+    }
+}
+
+/** A WeChat note's blocks in order (iOS: ChatNoteContent). Pictures, videos and files open
+ * like any chat attachment; media the computer never saved (WeChat downloads a note's media
+ * only when the note is opened) is named instead. */
 @Composable private fun ChatNoteContent(items:List<ChatNoteItem>,textColor:Color,textStyle:androidx.compose.ui.text.TextStyle,
                                          model:AppModel,archive:ChatArchive,key:ByteArray) {
     val secondary=MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(L("Note"),style=MaterialTheme.typography.bodySmall,color=secondary)
         for(item in items){
             val attachment=item.attachment
             when {
@@ -778,13 +819,15 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
                 }
                 val textColor=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface
                 val textStyle=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp)
+                var noteOpen by remember(message.id){mutableStateOf(false)}
                 if(message.attachment!=null && message.items==null){
                     ChatAttachmentBubble(model,message.attachment,chat.archive,key)
                 } else Box {
                     Column(Modifier.background(fill,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=10.dp)) {
                         val items=message.items
                         if(items!=null){
-                            ChatNoteContent(items,textColor,textStyle,model,chat.archive,key)
+                            ChatNoteCard(items,textColor,textStyle,model,chat.archive,key){noteOpen=true}
+                            if(noteOpen)ChatNoteDialog(items,model,chat.archive,key){noteOpen=false}
                         } else {
                             SelectionContainer {Text(linkedText(message.bubbleText(chat.isRoom)),color=textColor,style=textStyle)}
                             if(message.type in listOf(3,34,43,47)){Text(L("Attachment unavailable for this message"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -959,10 +1002,17 @@ private fun attachmentDetails(context:android.content.Context,attachment:ChatAtt
 
 private val chatLinkStyles=TextLinkStyles(SpanStyle(color=Color(0xFF576B95)))
 
-/** Bubble text whose http(s) links open in the browser through LocalUriHandler. */
+/** Bubble text whose http(s) links open in the browser through LocalUriHandler. Long links
+ * show their start and "…"; the tap opens the whole link. */
 private fun linkedText(text:String):AnnotatedString = buildAnnotatedString {
-    append(text)
-    for(range in ChatLinks.ranges(text))addLink(LinkAnnotation.Url(text.substring(range),chatLinkStyles),range.first,range.last+1)
+    var cursor=0
+    for(range in ChatLinks.ranges(text)){
+        append(text.substring(cursor,range.first))
+        val link=text.substring(range)
+        withLink(LinkAnnotation.Url(link,chatLinkStyles)){append(ChatLinks.shortened(link))}
+        cursor=range.last+1
+    }
+    append(text.substring(cursor))
 }
 
 private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {

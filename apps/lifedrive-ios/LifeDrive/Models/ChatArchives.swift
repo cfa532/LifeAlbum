@@ -157,14 +157,27 @@ struct ChatNoteItem: Codable, Hashable, Sendable {
 enum ChatLinks {
     private static let pattern=try! NSRegularExpression(pattern:"https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",options:.caseInsensitive)
 
-    /// text with its http(s) links tappable.
+    /// Links longer than this show their start and "…"; the tap opens the whole link.
+    static let shownLength=40
+
+    /// text with its http(s) links tappable, long links shortened.
     static func linked(_ text:String) -> AttributedString {
-        var result=AttributedString(text)
+        var result=AttributedString()
+        var cursor=text.startIndex
         for range in ranges(in:text) {
-            guard let url=URL(string:String(text[range])),let target=Range(range,in:result) else{continue}
-            result[target].link=url
+            result+=AttributedString(text[cursor..<range.lowerBound])
+            let link=String(text[range])
+            var shown=AttributedString(shortened(link))
+            shown.link=URL(string:link)
+            result+=shown
+            cursor=range.upperBound
         }
+        result+=AttributedString(text[cursor...])
         return result
+    }
+
+    static func shortened(_ link:String) -> String {
+        link.count>shownLength ? String(link.prefix(shownLength-1))+"…" : link
     }
 
     static func ranges(in text:String) -> [Range<String.Index>] {

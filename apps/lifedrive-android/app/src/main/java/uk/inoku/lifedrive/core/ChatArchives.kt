@@ -78,6 +78,9 @@ data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sende
 
 /** Explicit http(s) URLs in chat text (iOS: ChatLinks). ASCII URL characters only, so CJK text or punctuation written right after a link is not part of it. */
 object ChatLinks {
+    /** Links longer than this show their start and "…"; the tap opens the whole link. */
+    const val SHOWN_LENGTH=40
+    fun shortened(link:String)=if(link.length>SHOWN_LENGTH)link.take(SHOWN_LENGTH-1)+"…" else link
     private val pattern=Regex("https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",RegexOption.IGNORE_CASE)
     fun ranges(text:String):List<IntRange> = pattern.findAll(text).mapNotNull { match ->
         var end=match.range.last

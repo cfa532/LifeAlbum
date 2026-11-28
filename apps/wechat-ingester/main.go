@@ -1233,6 +1233,10 @@ func cmdLinePush(args []string) error {
 	fmt.Printf("LINE media push%s\n  cache: %s\n", tag, *cache)
 	fmt.Printf("  scanned %d, candidates %d; new to send: %d of %d (%.1f MiB)\n",
 		res.Scanned, res.Candidate, len(send), len(res.New), float64(bytes)/(1<<20))
+	if res.Errors > 0 {
+		fmt.Printf("  WARNING: %d cache entries were unreadable — likely macOS privacy (TCC).\n", res.Errors)
+		fmt.Printf("           Grant Full Disk Access to the program running this, then retry.\n")
+	}
 	if len(send) == 0 {
 		fmt.Println("  nothing new to send.")
 		return nil

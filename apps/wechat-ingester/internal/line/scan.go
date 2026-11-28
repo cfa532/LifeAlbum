@@ -45,6 +45,7 @@ type ScanResult struct {
 	Cached    int // candidates classified from the state index (not re-read)
 	Opaque    int // large non-media (encrypted .eimg, internal blobs) skipped
 	Duplicate int // media already archived, or a duplicate within this scan
+	Errors    int // directory entries the walk could not read (e.g. permission)
 	New       []Media
 }
 
@@ -72,6 +73,10 @@ func Scan(root string, st *State, minBytes int64) (*ScanResult, error) {
 	seen := map[string]bool{} // content hashes seen in this scan (intra-run dedup)
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
+			// A single unreadable entry (permission, a race with LINE writing)
+			// is skipped, but counted so the caller can tell "nothing to do"
+			// apart from "could not read the cache".
+			res.Errors++
 			return nil
 		}
 		if d.IsDir() || !d.Type().IsRegular() {

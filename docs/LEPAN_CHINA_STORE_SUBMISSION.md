@@ -301,8 +301,52 @@ channel keeps its own series and its self-updater.
   keeps Google Play), deployed as release `20261113-144246-yyb`.
 - Pending: store-update routine for future china releases (bump china flavor,
   sign, upload a new version through 申请上架); Mate30 tester-import test and
-  demo-drive content whenever needed. Agreed fallback if rejected again on the
+  demo-drive content whenever needed.
+- 2026-11-17 to 11-28: Apple China-mainland compliance for the iOS app
+  (6814447480), all three items now closed. AIGC Services Declaration:
+  Active, "No" (no AI chatbots/generation features). Security Assessment:
+  Active, "No" (no E2E-encrypted IM — the WeChat chat backup is a read-only
+  personal archive — and no AIGC distribution). ICP Filing Number submitted
+  and accepted after the app name alignment: MIIT matching compares the LIVE
+  primary store name, so release 0.7.33 first renamed the app globally to
+  LePan乐盘 (English/primary name; zh-Hans LePan乐盘, zh-Hant LePan樂盤, ja
+  LePan; primary language stays English U.S. — this ASC build exposes no
+  primary-language switch), then the compliance form accepted
+  京ICP备2026073601号-2A (submitted by the developer in their own browser
+  session after ASC login stopped working in the automation browser).
+- 2026-11-28: with the next iOS version (0.7.34+), the English/primary name
+  reverts to "LePan" (developer edited in ASC; zh-Hans stays LePan乐盘 to
+  match the MIIT filing, zh-Hant LePan樂盤, ja LePan). Open question to watch
+  at that submission: if Apple's ICP validation compares the primary name
+  rather than the zh-Hans name, the MIIT-mismatch error will return — the fix
+  is reverting the English name to LePan乐盘; the stored ICP number itself is
+  unaffected. Agreed fallback if rejected again on the
   体验问题: the developer imports the identity file on the Mate30 personally
   (`~/Desktop/lepan-tester-20261110.identity.json`, or the review identity
   from https://lepan.org.cn/review/), records connected + offline screen
   videos, and uploads them with the next resubmission.
+- 2026-11-28: first run of the 应用宝 store-update routine (sixth submission
+  overall). New version **0.1.36 (versionCode 39)** built from main `7e9a0dc`
+  (everything through the 0.1.39 Play/direct release plus the WeChat-notes
+  cards commit) in a detached worktree; the china flavor version had been
+  staged since `658d64a` (2026-11-12), so no source change was needed. Signed
+  by the developer: `/private/tmp/LePan-china-0.1.36-39.apk`, SHA-256
+  `6df36fb1a448676fe44af64c442f998cfa7cb46a49ea17e71c19b29f45e43131`;
+  certificate SHA-256/MD5 match the filing. The console has moved to
+  **app.open.qq.com** (open.android.myapp.com no longer resolves at all);
+  the update flow is now 申请更新 → 修改 on that console. The APK is
+  arm64-only, so it went to the 64位安装包 slot and the 32位槽 was set to
+  不上传 (matching the Google Play arm64-only decision); the console accepted
+  版本标识 39 in the 64-bit slot. 版本特性说明 keeps the proven
+  【审核测试方法】 text and replaces the old 【应用简介】 with a 【本次更新】
+  list (436/500 chars). Submit required developer phone-SMS verification
+  (code entered by the developer in the browser). Status after submit:
+  「您的应用更新申请正在审核中」with a 撤回 button, 隐私合规「检测中」.
+  Console quirks this round: the in-app-browser file chooser is unsupported
+  and `python3 -m http.server` sends no CORS headers — serving the APK from
+  a loopback server that adds `Access-Control-Allow-Origin: *` and injecting
+  it into the hidden file input via DataTransfer + change event works; a page
+  re-render resets the 64-bit upload radio UI even though the uploaded
+  package card survives — always verify the card (版本标识 39) before
+  submitting; Playwright clicks on the antd radios time out while the page is
+  re-rendering — CUA coordinate clicks (after scrollIntoView) work reliably.

@@ -93,6 +93,8 @@ func main() {
 		err = cmdChatPush(os.Args[2:])
 	case "line-push":
 		err = cmdLinePush(os.Args[2:])
+	case "line-chat-push":
+		err = cmdLineChatPush(os.Args[2:])
 	case "chat-verify":
 		err = cmdChatVerify(os.Args[2:])
 	case "chat-send":
@@ -1354,6 +1356,91 @@ func cmdLinePush(args []string) error {
 		return err
 	}
 	fmt.Printf("  pushed %d files; node stored %d; archive now tracks %d media.\n", len(send), pushed.MediaStored, len(st.Archived))
+	return nil
+}
+
+// cmdLineChatPush builds a LINE chat archive from the iOS Line.sqlite and ships
+// it through the same encrypted chat-archive pipeline as WeChat (chatarchive.
+// Build + /chat-ingest with app="LINE"), so the apps render LINE by chat. This
+// is the Tier-2 text pass; media attachment is layered on later.
+func cmdLineChatPush(args []string) error {
+	fs := newFlags("line-chat-push")
+	lineDB := fs.String("db", "", "decrypted iOS Line.sqlite")
+	ugDB := fs.String("ug", "", "iOS UnifiedGroup.sqlite for group names (optional)")
+	owner := fs.String("owner", "line", "stable account id for this LINE account")
+	passwordFile := fs.String("password-file", "", "file holding the chat-backup password (first line)")
+	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "line-chat"), "where this computer keeps each archive's key.json")
+	endpoint := fs.String("endpoint", "", "node chat ingest URL, e.g. http://127.0.0.1:18787/chat-ingest")
+	token := fs.String("token", "", "shared ingest token")
+	tokenFile := fs.String("token-file", "", "private file holding the shared ingest token")
+	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *lineDB == "" || *passwordFile == "" {
+		return fmt.Errorf("line-chat-push: -db and -password-file are required")
+	}
+	if *tokenFile != "" {
+		b, e := os.ReadFile(*tokenFile)
+		if e != nil {
+			return e
+		}
+		*token = strings.TrimSpace(string(b))
+	}
+	pw, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	password := strings.TrimRight(strings.SplitN(string(pw), "\n", 2)[0], "\r")
+
+	const app = "LINE"
+	accountState := filepath.Join(*stateDir, chatarchive.AccountFolder(app, *owner))
+	key, keyFile, err := chatarchive.LoadOrCreateKey(filepath.Join(accountState, "key.json"), password)
+	if err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wci-linechat-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	plain := filepath.Join(work, "plain")
+	conversations, messages, err := line.ExtractChats(*lineDB, *ugDB, plain)
+	if err != nil {
+		return err
+	}
+	computer, _ := os.Hostname()
+	dir := *out
+	if dir == "" {
+		dir = filepath.Join(work, "encrypted")
+	}
+	m, err := chatarchive.Build(plain, dir, app, *owner, computer, key, keyFile)
+	if err != nil {
+		return err
+	}
+	if err := chatarchive.BuildHistory(dir, m, key); err != nil {
+		return err
+	}
+	m.Delta = *endpoint != ""
+	manifestJSON, err := json.MarshalIndent(m, "", " ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), manifestJSON, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("LINE chat archive: %d conversations, %d messages (extracted %d/%d)\n", m.Conversations, m.Messages, conversations, messages)
+	if *endpoint == "" {
+		return nil
+	}
+	if *token == "" {
+		return fmt.Errorf("line-chat-push: -token is required to send to -endpoint")
+	}
+	if err := sendChatSnapshot(dir, m, *endpoint, *token, filepath.Join(work, "chat.tgz")); err != nil {
+		return err
+	}
+	fmt.Println("pushed LINE chat archive to the node.")
 	return nil
 }
 

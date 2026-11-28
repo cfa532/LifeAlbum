@@ -78,10 +78,11 @@ func num(v any) int64 {
 	}
 }
 
-// hashID derives a stable, non-identifying id from a LINE mid.
+// hashID derives a stable, non-identifying id from a LINE mid. The archive
+// format requires a full 64-hex (sha256) conversation/sender id.
 func hashID(mid string) string {
 	sum := sha256.Sum256([]byte("line:" + mid))
-	return hex.EncodeToString(sum[:8])
+	return hex.EncodeToString(sum[:])
 }
 
 // ExtractChats reads Line.sqlite and writes archive.Conversation JSON files

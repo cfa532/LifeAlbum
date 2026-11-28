@@ -302,9 +302,6 @@ final class AppModel: ObservableObject {
     }
     private var fileChanges: [UUID: FileChange] = [:]
     private var listingRevision = 0
-    // Backup receipts must not discard a Files refresh while photos sync.
-    // Manual mutations still invalidate both areas through listingRevision.
-    private var backupContentRevision = 0
     private var refreshSequence = 0
     private var hasBackupListing = false
     private var backupListingComplete = false
@@ -786,9 +783,8 @@ final class AppModel: ObservableObject {
         }
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
-            // Invalidate reads begun before this commit so they cannot erase
-            // the new row. This does not wait for a full-library sync to finish.
-            self.backupContentRevision += 1
+            // The stamp from noteChanged keeps this row when a listing begun
+            // before this commit returns without it (see refreshBackups).
             self.noteChanged([object])
             self.backupObjects.removeAll { $0.path == object.path }
             self.backupObjects.append(object)
@@ -1081,15 +1077,27 @@ final class AppModel: ObservableObject {
             }
         }
         let revision = listingRevision
-        let backupRevision = backupContentRevision
+        let started = Date()
         func isCurrent() -> Bool {
             !Task.isCancelled && backupListingRequestID == requestID &&
-                revision == listingRevision && backupRevision == backupContentRevision && sameDevice(as: expected)
+                revision == listingRevision && sameDevice(as: expected)
         }
         Task { await refreshTrash(backupClient, backups: true, automatically: automatically, expected: expected) }
         do {
-            let listed = try await backupClient.list(requireComplete: true)
+            var listed = try await backupClient.list(requireComplete: true)
             guard isCurrent() else { return }
+            // Backups this phone stored while the node was listing are newer
+            // than the listing, so they are kept over it. They used to make the
+            // whole listing be discarded instead: on a slow node, with photos
+            // uploading, a refresh then never showed another device's folder.
+            let stored = backupObjects.filter {
+                (observedTimes[Self.observedTimeKey($0.path, backups: true)] ?? .distantPast) >= started
+            }
+            if !stored.isEmpty {
+                let paths = Set(stored.map(\.path))
+                listed.removeAll { paths.contains($0.path) }
+                listed += stored
+            }
             noteSeen(listed)
             backupObjects = applyingFileChanges(to: listed, backups: true)
             hasBackupListing = true

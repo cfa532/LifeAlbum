@@ -330,6 +330,10 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
     var attachments by remember{mutableStateOf(false)}
     var searching by remember{mutableStateOf(false)}
     var positionedInitial by remember(pageID){mutableStateOf(opening?.messages?.isNotEmpty()==true)}
+    // The newest message shown when the chat opened. Messages after it, loaded
+    // while opening, move the chat to its end once; with none, it stays put.
+    var openingLast by remember(pageID){mutableStateOf(opening?.messages?.lastOrNull())}
+    var openingSettled by remember(pageID){mutableStateOf(false)}
     fun currentPage()=pageScope=="${model.identity?.scope}:${model.contentGeneration}" && cacheEpoch==ChatPageCache.epoch
     fun rememberMessages(position:Int=list.firstVisibleItemIndex,offset:Int=list.firstVisibleItemScrollOffset){
         if(!currentPage())return
@@ -355,11 +359,18 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
                 it.time==anchor.time && it.fromMe==anchor.fromMe && it.sender==anchor.sender && it.type==anchor.type && it.text==anchor.text && it.attachment?.id==anchor.attachment?.id
             }
         }
+        val shown=openingLast
+        val arrived=!openingSettled && shown!=null && rows.isNotEmpty() && withContext(Dispatchers.Default){
+            // Message IDs carry no order, so "newer" means rows after the one shown last.
+            val at=rows.indexOfLast{it.id==shown.id}
+            if(at>=0)at<rows.lastIndex else rows.last().time?.let{time->shown.time?.let{time.isAfter(it)}}==true
+        }
         currentCoroutineContext().ensureActive()
         if(!currentPage())throw CancellationException()
+        if(!openingSettled && (shown==null || arrived))openingLast=rows.lastOrNull()
         val target=when{
             position!=null->position.coerceIn(0,rows.size) to offset
-            !positionedInitial || atBottom->rows.size to 0
+            !positionedInitial || atBottom || arrived->rows.size to 0
             anchorIndex>=0->anchorIndex+1 to anchorOffset
             else->0 to anchorOffset
         }
@@ -454,7 +465,9 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
                     failure=null
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){failure=e.message?:e.toString()}
-                finally{loading=false}
+                // The first refresh after opening is the last load that may move
+                // the chat to newly arrived messages; later ones keep the place.
+                finally{loading=false;openingSettled=true}
             }
         }finally{completion.complete(Unit);if(refreshCompletion===completion)refreshCompletion=null}
     }
@@ -718,6 +731,28 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
     }
 }
 
+/** A WeChat note inside its bubble (iOS: ChatNoteContent): its blocks in order. Pictures,
+ * videos and files open like any chat attachment; media the computer never saved (WeChat
+ * downloads a note's media only when the note is opened) is named instead. */
+@Composable private fun ChatNoteContent(items:List<ChatNoteItem>,textColor:Color,textStyle:androidx.compose.ui.text.TextStyle,
+                                         model:AppModel,archive:ChatArchive,key:ByteArray) {
+    val secondary=MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text(L("Note"),style=MaterialTheme.typography.bodySmall,color=secondary)
+        for(item in items){
+            val attachment=item.attachment
+            when {
+                attachment!=null -> ChatAttachmentBubble(model,attachment,archive,key)
+                item.text.isNotEmpty() -> SelectionContainer{Text(linkedText(item.text),color=textColor,style=textStyle)}
+                item.kind!="text" -> Column {
+                    Text(when(item.kind){"image"->L("[Photo]");"video"->L("[Video]");else->item.name.ifEmpty{L("[File]")}},color=textColor,style=textStyle)
+                    Text(L("Not saved on the computer"),style=MaterialTheme.typography.bodySmall,color=secondary)
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun ChatBubble(message: ChatMessage, chat: ChatSummary,model:AppModel,key:ByteArray) {
     if (message.type == 10000) {
         Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 40.dp), style = MaterialTheme.typography.bodySmall,
@@ -741,13 +776,19 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
                 if (chat.isRoom && !message.fromMe && message.sender.isNotEmpty()) {
                     Text(message.sender, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if(message.attachment!=null){
+                val textColor=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface
+                val textStyle=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp)
+                if(message.attachment!=null && message.items==null){
                     ChatAttachmentBubble(model,message.attachment,chat.archive,key)
                 } else Box {
                     Column(Modifier.background(fill,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=10.dp)) {
-                        SelectionContainer {Text(linkedText(message.bubbleText(chat.isRoom)),color=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface,
-                            style=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp))}
-                        if(message.type in listOf(3,34,43,47)){Text(L("Attachment unavailable for this message"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                        val items=message.items
+                        if(items!=null){
+                            ChatNoteContent(items,textColor,textStyle,model,chat.archive,key)
+                        } else {
+                            SelectionContainer {Text(linkedText(message.bubbleText(chat.isRoom)),color=textColor,style=textStyle)}
+                            if(message.type in listOf(3,34,43,47)){Text(L("Attachment unavailable for this message"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                        }
                     }
                     Box(Modifier.align(if (message.fromMe) Alignment.TopEnd else Alignment.TopStart)
                         .offset(x = if (message.fromMe) 6.dp else (-6).dp, y = 14.dp).size(6.dp, 12.dp).background(fill, tail))

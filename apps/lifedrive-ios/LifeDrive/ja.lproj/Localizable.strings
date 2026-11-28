@@ -736,6 +736,8 @@
 "Not connected" = "未接続";
 "Not now" = "後で";
 "Not resolved" = "未解決";
+"Not saved on the computer" = "パソコンに保存されていません";
+"Note" = "ノート";
 "Nothing here yet" = "まだ何もありません";
 "Nothing is being transferred" = "転送中の項目はありません";
 "Nothing to approve. Files sent over your request links wait here until you keep or discard them." = "確認待ちのファイルはありません。受取リンクから届くファイルは、保存または破棄するまでここに表示されます。";
@@ -1528,6 +1530,7 @@
 "Zoom" = "ズーム";
 "[Call]" = "[通話]";
 "[Contact card]" = "[連絡先カード]";
+"[File]" = "[ファイル]";
 "[Location]" = "[位置情報]";
 "[Message]" = "[メッセージ]";
 "[Photo]" = "[写真]";

@@ -736,6 +736,8 @@
 "Not connected" = "Not connected";
 "Not now" = "Not now";
 "Not resolved" = "Not resolved";
+"Not saved on the computer" = "Not saved on the computer";
+"Note" = "Note";
 "Nothing here yet" = "Nothing here yet";
 "Nothing is being transferred" = "Nothing is being transferred";
 "Nothing to approve. Files sent over your request links wait here until you keep or discard them." = "Nothing to approve. Files sent over your request links wait here until you keep or discard them.";
@@ -1528,6 +1530,7 @@
 "Zoom" = "Zoom";
 "[Call]" = "[Call]";
 "[Contact card]" = "[Contact card]";
+"[File]" = "[File]";
 "[Location]" = "[Location]";
 "[Message]" = "[Message]";
 "[Photo]" = "[Photo]";

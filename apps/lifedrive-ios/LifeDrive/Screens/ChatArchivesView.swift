@@ -355,12 +355,20 @@ private struct ChatMessagePage: View {
     @State private var refreshedCover: ChatCoverRefresh?
     @State private var searching = false
     @State private var jump: ChatJump?
+    /// The newest message shown when the chat opened. Messages newer than it,
+    /// loaded while opening, move the chat to its end once; with none, the
+    /// chat stays where it opened.
+    @State private var openingLast: Int?
+    @State private var openingSettled = false
+    @State private var newest: ChatNewest?
 
     init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?,opening:CachedChatMessages?) {
         self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
         self.initial=initial;self.opening=opening
         let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
-        _messages = State(initialValue: Self.visibleMessages(opening?.messages ?? [], after: cutoff))
+        let shown = Self.visibleMessages(opening?.messages ?? [], after: cutoff)
+        _messages = State(initialValue: shown)
+        _openingLast = State(initialValue: shown.last?.id)
         _loadedMonthNames=State(initialValue:opening?.months ?? [])
         _monthVersions=State(initialValue:opening?.monthVersions ?? [:])
         _readingPosition = State(initialValue: ChatReadingPosition(id: opening?.position))
@@ -405,6 +413,10 @@ private struct ChatMessagePage: View {
         try checkCurrentPage()
         if messages.isEmpty {readingPosition.id=position}
         if update.0 {invalidatedHeightIDs=update.1;messages=rows;messageRevision &+= 1}
+        if !openingSettled, let last=rows.last?.id {
+            if let shown=openingLast, last>shown {newest=ChatNewest(id:last)}
+            if openingLast.map({last>$0}) ?? true {openingLast=last}
+        }
     }
 
     private var currentChat: ChatSummary { avatarSource ?? chat }
@@ -432,6 +444,7 @@ private struct ChatMessagePage: View {
             loading: loading,
             refreshedCover: refreshedCover,
             jump: jump,
+            newest: newest,
             onAttachment: { selectedAttachment = $0 },
             onEarlier: { await loadMonth(waitForRefresh: true) },
             onNewer: {
@@ -631,7 +644,9 @@ private struct ChatMessagePage: View {
     private func refreshContents() async {
         guard !loading, let identity=model.identity else{return}
         loading=true
-        defer{loading=false}
+        // The first refresh after opening is the last load that may move the
+        // chat to newly arrived messages; later ones keep the reader's place.
+        defer{loading=false;openingSettled=true}
         do {
             let cutoff = try await refreshIndex()
             let client=DriveClient(identity:identity,backups:true)
@@ -722,6 +737,11 @@ private final class ChatReadingPosition {
 }
 
 /// Scroll the table to one message; a new value repeats a jump to the same one.
+/// Newer messages arrived while the chat was opening; show the newest.
+private struct ChatNewest: Equatable {
+    let id: Int
+}
+
 private struct ChatJump: Equatable {
     let id: Int
     let token = UUID()
@@ -838,6 +858,7 @@ private struct ChatMessageTable: UIViewControllerRepresentable, Equatable {
     let loading: Bool
     let refreshedCover: ChatCoverRefresh?
     let jump: ChatJump?
+    let newest: ChatNewest?
     let onAttachment: (ChatAttachment) -> Void
     let onEarlier: () async -> Void
     let onNewer: () async -> Void
@@ -846,7 +867,7 @@ private struct ChatMessageTable: UIViewControllerRepresentable, Equatable {
         lhs.revision==rhs.revision && lhs.chat.archive.index.contentID==rhs.chat.archive.index.contentID &&
         lhs.chat.name==rhs.chat.name && lhs.chat.isRoom==rhs.chat.isRoom &&
         lhs.canLoadEarlier==rhs.canLoadEarlier && lhs.loading==rhs.loading &&
-        lhs.refreshedCover==rhs.refreshedCover && lhs.jump==rhs.jump
+        lhs.refreshedCover==rhs.refreshedCover && lhs.jump==rhs.jump && lhs.newest==rhs.newest
     }
 
     func makeUIViewController(context: Context) -> ChatMessageTableController {
@@ -937,8 +958,9 @@ private final class ChatMessageTableController: UITableViewController {
             previous?.chat.archive.index.contentID != next.chat.archive.index.contentID
         let headerChanged = (tableView.tableHeaderView != nil) != next.canLoadEarlier
         let jumped = next.jump != nil && next.jump != previous?.jump
+        let toNewest = next.newest != nil && next.newest != previous?.newest
         earlierButton.isEnabled = !next.loading
-        guard changed || headerChanged || jumped else {
+        guard changed || headerChanged || jumped || toNewest else {
             content = next
             if let refresh = next.refreshedCover, refresh != previous?.refreshedCover {
                 for path in tableView.indexPathsForVisibleRows ?? []
@@ -961,6 +983,7 @@ private final class ChatMessageTableController: UITableViewController {
         } else if let anchor {
             pendingAnchor = .message(anchor.id, anchor.offset)
         }
+        if toNewest, !next.messages.isEmpty { pendingAnchor = .bottom }
         // A search result sits a little below the top, clear of the bar.
         if jumped, let id = next.jump?.id { pendingAnchor = .message(id, 80) }
         if changed {
@@ -1151,7 +1174,10 @@ private struct ChatBubble: View {
                         Text(message.sender).font(.caption).foregroundStyle(.secondary)
                     }
                     Group {
-                        if let attachment=message.attachment {
+                        if let items=message.items {
+                            ChatNoteContent(items: items, archive: chat.archive, key: key,
+                                            revision: coverRevision, onOpen: onAttachment)
+                        } else if let attachment=message.attachment {
                             ChatAttachmentBubble(attachment: attachment, archive: chat.archive, key: key,
                                                  revision: coverRevision, onOpen: onAttachment)
                         } else {
@@ -1184,6 +1210,38 @@ private struct ChatBubble: View {
     }
 }
 
+
+/// A WeChat note inside its bubble: its blocks in order. Pictures, videos and
+/// files open like any chat attachment; media the computer never saved (WeChat
+/// downloads a note's media only when the note is opened) is named instead.
+private struct ChatNoteContent: View {
+    let items: [ChatNoteItem]
+    let archive: ChatArchive
+    let key: SymmetricKey
+    let revision: UUID?
+    let onOpen: (ChatAttachment) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(L("Note"), systemImage: "note.text").font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                if let attachment = item.attachment {
+                    ChatAttachmentBubble(attachment: attachment, archive: archive, key: key,
+                                         revision: revision, onOpen: onOpen)
+                } else if let text = item.text, !text.isEmpty {
+                    Text(ChatLinks.linked(text)).textSelection(.enabled)
+                        .tint(Color(red: 0x57/255, green: 0x6B/255, blue: 0x95/255))
+                } else if item.kind != "text" {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.kind == "image" ? L("[Photo]") : item.kind == "video" ? L("[Video]")
+                             : (item.name.flatMap { $0.isEmpty ? nil : $0 } ?? L("[File]")))
+                        Text(L("Not saved on the computer")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
 
 private struct ChatAttachmentsView:View {
     let archives:[ChatArchive]

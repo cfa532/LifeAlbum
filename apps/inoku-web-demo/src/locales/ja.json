@@ -1659,5 +1659,8 @@
   "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
   "LifeDrive was updated.": "LeDriveが更新されました。",
   "Reload": "再読み込み",
-  "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。"
+  "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。",
+  "Note": "ノート",
+  "[File]": "[ファイル]",
+  "Not saved on the computer": "パソコンに保存されていません"
 }

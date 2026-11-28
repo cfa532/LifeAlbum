@@ -106,6 +106,9 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     let text: String
     var senderID: String = ""
     var attachment: ChatAttachment? = nil
+    /// The blocks of a WeChat note, in order; nil for every other message.
+    /// `text` still holds the note's whole text for search and the chat list.
+    var items: [ChatNoteItem]? = nil
 
     func bubbleText(inGroup:Bool) -> String {
         guard inGroup,type==1,let newline=text.firstIndex(of:"\n") else{return displayText}
@@ -136,20 +139,33 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
 
     /// The bubble text with its http(s) links tappable (Android: ChatLinks).
     func linkedBubbleText(inGroup:Bool) -> AttributedString {
-        let text=bubbleText(inGroup:inGroup)
-        var result=AttributedString(text)
-        for range in ChatLinks.ranges(in:text) {
-            guard let url=URL(string:String(text[range])),let target=Range(range,in:result) else{continue}
-            result[target].link=url
-        }
-        return result
+        ChatLinks.linked(bubbleText(inGroup:inGroup))
     }
+}
+
+/// One block of a WeChat note: text, or a picture, video or file. The
+/// attachment is absent when the computer never had the file.
+struct ChatNoteItem: Codable, Hashable, Sendable {
+    let kind: String
+    let text: String?
+    let name: String?
+    let attachment: ChatAttachment?
 }
 
 /// Explicit http(s) URLs in chat text. ASCII URL characters only, so CJK text
 /// or punctuation written right after a link is not part of it.
 enum ChatLinks {
     private static let pattern=try! NSRegularExpression(pattern:"https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",options:.caseInsensitive)
+
+    /// text with its http(s) links tappable.
+    static func linked(_ text:String) -> AttributedString {
+        var result=AttributedString(text)
+        for range in ranges(in:text) {
+            guard let url=URL(string:String(text[range])),let target=Range(range,in:result) else{continue}
+            result[target].link=url
+        }
+        return result
+    }
 
     static func ranges(in text:String) -> [Range<String.Index>] {
         pattern.matches(in:text,range:NSRange(text.startIndex...,in:text)).compactMap { match in
@@ -324,7 +340,8 @@ enum ChatArchives {
             attachment.name=(title.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent
         }
         return ChatMessage(id:id,time:dates.date(row.time),fromMe:row.from_me ?? false,sender:row.sender ?? "",
-                           type:row.type ?? 1,subType:row.sub_type ?? 0,text:row.text ?? "",senderID:row.sender_id ?? "",attachment:row.attachment)
+                           type:row.type ?? 1,subType:row.sub_type ?? 0,text:row.text ?? "",senderID:row.sender_id ?? "",attachment:row.attachment,
+                           items:row.items?.isEmpty == false ? row.items : nil)
     }
 
     private static let windowLimitKey=CodingUserInfoKey(rawValue:"chat-opening-limit")!
@@ -396,6 +413,7 @@ enum ChatArchives {
             let sub_type: Int?
             let text: String?
             let attachment: ChatAttachment?
+            let items: [ChatNoteItem]?
         }
     }
 }

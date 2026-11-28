@@ -1659,5 +1659,8 @@
   "Use 0 for unlimited downloads": "填 0 表示不限下载次数",
   "LifeDrive was updated.": "乐盘已更新。",
   "Reload": "重新加载",
-  "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。"
+  "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。",
+  "Note": "笔记",
+  "[File]": "[文件]",
+  "Not saved on the computer": "电脑上未保存"
 }

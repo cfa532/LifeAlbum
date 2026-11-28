@@ -1660,7 +1660,10 @@
     "Use 0 for unlimited downloads": "Use 0 for unlimited downloads",
     "LifeDrive was updated.": "LePan was updated.",
     "Reload": "Reload",
-    "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes."
+    "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
+    "Note": "Note",
+    "[File]": "[File]",
+    "Not saved on the computer": "Not saved on the computer"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3323,7 +3326,10 @@
     "Use 0 for unlimited downloads": "填 0 表示不限下载次数",
     "LifeDrive was updated.": "乐盘已更新。",
     "Reload": "重新加载",
-    "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。"
+    "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。",
+    "Note": "笔记",
+    "[File]": "[文件]",
+    "Not saved on the computer": "电脑上未保存"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4986,7 +4992,10 @@
     "Use 0 for unlimited downloads": "填入 0 表示不限下載次數",
     "LifeDrive was updated.": "樂盤已更新。",
     "Reload": "重新載入",
-    "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。"
+    "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。",
+    "Note": "筆記",
+    "[File]": "[檔案]",
+    "Not saved on the computer": "電腦上未儲存"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6649,6 +6658,9 @@
     "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
     "LifeDrive was updated.": "LePanが更新されました。",
     "Reload": "再読み込み",
-    "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。"
+    "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。",
+    "Note": "ノート",
+    "[File]": "[ファイル]",
+    "Not saved on the computer": "パソコンに保存されていません"
   }
 }

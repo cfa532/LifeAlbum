@@ -1659,5 +1659,8 @@
   "Use 0 for unlimited downloads": "填入 0 表示不限下載次數",
   "LifeDrive was updated.": "樂盤已更新。",
   "Reload": "重新載入",
-  "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。"
+  "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。",
+  "Note": "筆記",
+  "[File]": "[檔案]",
+  "Not saved on the computer": "電腦上未儲存"
 }

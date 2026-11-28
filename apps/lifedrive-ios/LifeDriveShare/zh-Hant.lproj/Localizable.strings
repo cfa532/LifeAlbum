@@ -736,6 +736,8 @@
 "Not connected" = "未連接";
 "Not now" = "暫不";
 "Not resolved" = "未解析";
+"Not saved on the computer" = "電腦上未儲存";
+"Note" = "筆記";
 "Nothing here yet" = "這裡還沒有內容";
 "Nothing is being transferred" = "沒有正在傳輸的內容";
 "Nothing to approve. Files sent over your request links wait here until you keep or discard them." = "沒有待核准的檔案。透過收件連結傳送的檔案會在這裡等待你保留或捨棄。";
@@ -1528,6 +1530,7 @@
 "Zoom" = "縮放";
 "[Call]" = "[通話]";
 "[Contact card]" = "[名片]";
+"[File]" = "[檔案]";
 "[Location]" = "[位置]";
 "[Message]" = "[訊息]";
 "[Photo]" = "[圖片]";

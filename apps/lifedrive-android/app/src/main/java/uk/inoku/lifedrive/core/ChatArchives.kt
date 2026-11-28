@@ -45,8 +45,15 @@ data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, va
         else senderAvatars[message.senderId] ?: avatar.takeUnless { isRoom }
 }
 
+/** One block of a WeChat note: text, or a picture, video or file (iOS: ChatNoteItem).
+ * The attachment is null when the computer never had the file. */
+data class ChatNoteItem(val kind: String, val text: String = "", val name: String = "", val attachment: ChatAttachment? = null)
+
+/** [items] are a WeChat note's blocks in order, null for every other message;
+ * [text] still holds the note's whole text for search and the chat list. */
 data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String,
-                       val senderId: String = "", val attachment: ChatAttachment? = null, val id: String = "") {
+                       val senderId: String = "", val attachment: ChatAttachment? = null, val id: String = "",
+                       val items: List<ChatNoteItem>? = null) {
     fun bubbleText(inGroup:Boolean):String {
         if(!inGroup || type!=1 || !text.contains('\n'))return display
         val line=text.substringBefore('\n').trimEnd('\r')
@@ -230,6 +237,7 @@ object ChatArchives {
     private fun message(reader: JsonReader, fallbackID: String): ChatMessage {
         var time = ""; var fromMe = false; var sender = ""; var type = 1
         var text = ""; var senderID = ""; var id = fallbackID; var attachment: ChatAttachment? = null
+        var items: List<ChatNoteItem>? = null
         reader.beginObject()
         while (reader.hasNext()) {
             val name = reader.nextName()
@@ -243,6 +251,13 @@ object ChatArchives {
                 "sender_id" -> senderID = reader.nextString()
                 "cache_id" -> id = reader.nextString().ifEmpty { fallbackID }
                 "attachment" -> attachment = ChatAttachment.from(jsonValue(reader) as JSONObject)
+                "items" -> items = (jsonValue(reader) as JSONArray).let { array ->
+                    (0 until array.length()).map { index ->
+                        val item = array.getJSONObject(index)
+                        ChatNoteItem(item.optString("kind"), item.optString("text"), item.optString("name"),
+                            item.optJSONObject("attachment")?.let(ChatAttachment::from))
+                    }
+                }.takeIf { it.isNotEmpty() }
                 else -> reader.skipValue()
             }
         }
@@ -252,7 +267,7 @@ object ChatArchives {
             if (type == 49 && a.kind == "file" && title.substringAfterLast('.', "").isNotEmpty() && a.originalName.isEmpty())
                 a.copy(name = title, originalName = title, originalExtension = title.substringAfterLast('.').lowercase()) else a
         }
-        return ChatMessage(date(time), fromMe, sender, type, text, senderID, file, id)
+        return ChatMessage(date(time), fromMe, sender, type, text, senderID, file, id, items)
     }
 
     private fun jsonValue(reader: JsonReader): Any = when (reader.peek()) {

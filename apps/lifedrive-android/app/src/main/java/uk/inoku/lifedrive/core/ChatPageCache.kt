@@ -204,7 +204,9 @@ object ChatPageCache {
         override fun encode(value:CachedChatMessages)=JSONObject().put("months",JSONArray(value.months)).put("position",value.position).put("offset",value.offset)
             .put("month_versions",JSONObject(value.monthVersions))
             .put("messages",JSONArray(value.messages.map{row->JSONObject().put("time",row.time?.toString()).put("from_me",row.fromMe).put("sender",row.sender)
-                .put("type",row.type).put("text",row.text).put("sender_id",row.senderId).put("cache_id",row.id).also{objectValue->row.attachment?.let{objectValue.put("attachment",attachment(it))}}}))
+                .put("type",row.type).put("text",row.text).put("sender_id",row.senderId).put("cache_id",row.id).also{objectValue->row.attachment?.let{objectValue.put("attachment",attachment(it))}}
+                .also{objectValue->row.items?.let{items->objectValue.put("items",JSONArray(items.map{item->JSONObject().put("kind",item.kind).put("text",item.text).put("name",item.name)
+                    .also{block->item.attachment?.let{block.put("attachment",attachment(it))}}}))}}}))
         override fun decode(value:JSONObject)=CachedChatMessages(ChatArchives.messages(value.toString().toByteArray()),
             value.getJSONArray("months").let{array->(0 until array.length()).map{array.getString(it)}},value.optInt("position"),value.optInt("offset"),
             value.optJSONObject("month_versions")?.let{versions->versions.keys().asSequence().associateWith{versions.getString(it)}}.orEmpty())

@@ -1659,5 +1659,8 @@
   "Use 0 for unlimited downloads": "Use 0 for unlimited downloads",
   "LifeDrive was updated.": "LeDrive was updated.",
   "Reload": "Reload",
-  "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes."
+  "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
+  "Note": "Note",
+  "[File]": "[File]",
+  "Not saved on the computer": "Not saved on the computer"
 }

@@ -19,6 +19,11 @@ final class PhotoBackupController {
     private var revision = UUID()
     private var lastAttempt = Date.distantPast
     private var ready = false
+    /// The node answered that it cannot take photo uploads (it has no direct
+    /// HTTPS endpoint). That answer is as settled as a success, so it is asked
+    /// again hourly, not every minute: each attempt is three node calls, and on
+    /// a slow node two phones retrying every minute kept it busy most of the time.
+    private var refusedByNode = false
     private var initialized = false
     private var lastCredential: HouseholdCredential?
     var statusChanged: ((String) -> Void)?
@@ -33,7 +38,8 @@ final class PhotoBackupController {
             plan = Plan(scope: scope, credential: credential, generation: generation, root: root, wifiOnly: wifiOnly)
         } else { plan = nil }
         if initialized && plan == desired && credential == lastCredential &&
-            (work != nil || Date().timeIntervalSince(lastAttempt) < (ready ? 3600 : 60)) { return }
+            (work != nil || Date().timeIntervalSince(lastAttempt) < (ready || refusedByNode ? 3600 : 60)) { return }
+        refusedByNode = false
         let old = desired
         let existing = try? PhotoBackupStore.read().configuration
         let reusable = plan.map { existing?.scope == $0.scope && existing?.generation == $0.generation && existing?.wifiOnly == $0.wifiOnly && existing?.nodeID == $0.credential.nodeID && existing?.root == $0.root } ?? false
@@ -117,6 +123,7 @@ final class PhotoBackupController {
                     if #available(iOS 26.5, *) { try? PHPhotoLibrary.shared().setUploadJobExtensionEnabled(false) }
                 }
                 if (error as? HouseholdError)?.message == "photo uploads need a direct HTTPS endpoint on this node" {
+                    refusedByNode = true
                     statusChanged?(L("Your node needs a secure photo upload address. Regular backup is still available."))
                 } else {
                     statusChanged?(L("Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again."))

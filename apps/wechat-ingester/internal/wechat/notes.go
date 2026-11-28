@@ -144,7 +144,13 @@ func (c *attachmentCapture) noteItems(items []noteData, talkerHash, conversation
 					block.Attachment = &copy
 				}
 			} else if thumb != nil {
-				block.Attachment = c.linkNoteFile(thumb, conversation, when)
+				// Only the small picture was saved. It is still the bubble's
+				// thumbnail: the apps show a WeChat picture only through
+				// one, and Img/<n>_t has no "_t.dat" name to be recognized by.
+				linked := c.linkNoteFile(thumb, conversation, when)
+				copy := *linked
+				copy.Thumbnail = thumb.Preview
+				block.Attachment = &copy
 			}
 			out = append(out, block)
 		case 4:

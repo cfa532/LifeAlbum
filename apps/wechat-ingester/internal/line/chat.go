@@ -150,6 +150,10 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, med
 	if err := os.MkdirAll(convDir, 0o755); err != nil {
 		return 0, 0, err
 	}
+	// Build every conversation in memory first. Media attachment parts get their
+	// pack file names only when the media archive is flushed, and the parts are
+	// shared pointers, so the conversations must be serialized AFTER that flush.
+	var built []archive.Conversation
 	for _, ch := range chats {
 		mid := str(ch["ZMID"])
 		if mid == "" {
@@ -172,15 +176,24 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, med
 		if n == 0 {
 			continue
 		}
+		built = append(built, conv)
+		messages += n
+	}
+	if media != nil {
+		if err := media.Finish(); err != nil {
+			return 0, 0, err
+		}
+	}
+	for _, conv := range built {
 		data, err := json.Marshal(conv)
 		if err != nil {
 			return 0, 0, err
 		}
-		if err := os.WriteFile(filepath.Join(convDir, hashID(mid)+".json"), data, 0o600); err != nil {
+		// conv.Talker is hashID(mid): a stable, non-identifying file name.
+		if err := os.WriteFile(filepath.Join(convDir, conv.Talker+".json"), data, 0o600); err != nil {
 			return 0, 0, err
 		}
 		conversations++
-		messages += n
 	}
 	return conversations, messages, nil
 }

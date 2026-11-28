@@ -1266,14 +1266,17 @@ func cmdLinePush(args []string) error {
 		fmt.Printf("  WARNING: %d cache entries were unreadable — likely macOS privacy (TCC).\n", res.Errors)
 		fmt.Printf("           Grant Full Disk Access to the program running this, then retry.\n")
 	}
-	if len(send) == 0 {
-		fmt.Println("  nothing new to send.")
-		return nil
-	}
 	if *dryRun {
+		if len(send) == 0 {
+			fmt.Println("  nothing new to send.")
+		}
 		return nil
 	}
 	if *endpoint == "" || *token == "" {
+		if len(send) == 0 {
+			fmt.Println("  nothing new to send.")
+			return nil
+		}
 		return fmt.Errorf("line-push: -endpoint and -token are required to send")
 	}
 	// Honor the phone's "Back up LINE" switch before sending anything.
@@ -1297,6 +1300,11 @@ func cmdLinePush(args []string) error {
 	}
 	defer os.RemoveAll(work)
 	stage := filepath.Join(work, "media")
+	// Ensure the staging dir exists even with no new media, so a status-only
+	// run (the _computer sidecar alone) still bundles and refreshes the node.
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		return err
+	}
 	for _, m := range send {
 		rel := m.RelPath()
 		if err := line.CopyInto(filepath.Join(stage, rel), m.SrcPath, m.MTime); err != nil {
@@ -1332,6 +1340,10 @@ func cmdLinePush(args []string) error {
 	}
 	if !pushed.OK {
 		return fmt.Errorf("node line ingest failed: %s", pushed.Error)
+	}
+	if len(send) == 0 {
+		fmt.Println("  no new media; refreshed the backup status on the node.")
+		return nil
 	}
 	// Record what the node accepted so re-runs skip it.
 	now := time.Now().UTC().Format(time.RFC3339)

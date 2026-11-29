@@ -114,10 +114,8 @@ final class AutoSync: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
     @Published private(set) var limitedPhotos = false
-    @Published private(set) var deviceName = ""
     /// The device folder last recorded on the node for this enrollment.
     private var reportedRoot = ""
-    @Published private(set) var userName = ""
     @Published private(set) var scopeID = UUID()
     @Published var error: String?
 
@@ -277,9 +275,6 @@ final class AutoSync: ObservableObject {
         }
         sourceStates = [:]
         reportedRoot = ""
-        deviceName = identity.label
-        let displayName = identity.household?.displayName ?? ""
-        userName = displayName.isEmpty ? identity.uid : displayName
         error = stored != nil && decoded == nil ? L("Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent.") : nil
         self.client = client
         photoCredential = identity.household
@@ -319,8 +314,6 @@ final class AutoSync: ObservableObject {
         preferences = SyncPreferences()
         sourceStates = [:]
         error = nil
-        deviceName = ""
-        userName = ""
         publish()
         updateIdleStatus()
     }

@@ -21,11 +21,6 @@ struct AutoSyncView: View {
         var id: String { rawValue }
     }
 
-    private var currentUserName: String {
-        guard let profile = model.profile, !profile.displayName.isEmpty else { return sync.userName }
-        return profile.displayName
-    }
-
     var body: some View {
         Form {
             Section {
@@ -114,18 +109,6 @@ struct AutoSyncView: View {
             } header: {
                 Text(L("Auto sync on"))
                     .textCase(nil)
-            }
-
-            Section(L("Destination")) {
-                LabeledContent(L("User"), value: currentUserName)
-                LabeledContent(L("This device"), value: model.identity?.label ?? sync.deviceName)
-                LabeledContent(L("Node"), value: model.nodeLabel ?? nodeID)
-                    .lineLimit(1).truncationMode(.middle)
-                    .copyNodeIDOnLongPress(nodeID)
-                ForEach(SyncSource.allCases) { source in
-                    LabeledContent(source.name, value: sync.sourceDestination(source))
-                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                }
             }
         }
         .navigationTitle(L("Auto sync"))

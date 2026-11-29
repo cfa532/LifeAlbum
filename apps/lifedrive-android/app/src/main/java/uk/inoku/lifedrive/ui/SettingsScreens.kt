@@ -578,7 +578,7 @@ private fun syncedSourceName(source: String): String = when (source) {
  * are saved, and when a pass last completed.
  */
 /** Match SwiftUI's adaptive labeled rows: long values move below their label. */
-@Composable private fun AutoSyncValueRow(title: String, value: String, running: Boolean = false, path: Boolean = false, stacked: Boolean = false) {
+@Composable private fun AutoSyncValueRow(title: String, value: String, running: Boolean = false, stacked: Boolean = false) {
     val style = MaterialTheme.typography.bodyLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -593,8 +593,7 @@ private fun syncedSourceName(source: String): String = when (source) {
                 Text(title, style = style)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(value, style = style, color = secondary, maxLines = if (path) 1 else Int.MAX_VALUE,
-                        overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Clip)
+                    Text(value, style = style, color = secondary)
                 }
             }
         } else {
@@ -658,7 +657,6 @@ private fun syncedSourceName(source: String): String = when (source) {
             folders = folders + uri.toString(); prefs.edit().putStringSet("folders", folders).commit(); schedule()
         } catch (e: Exception) { model.message = e.message }
     } }
-    val root = prefs.getString("root", "/Phone sync ${credential.scope.take(16)}").orEmpty()
     Column { PageBar(L("Auto sync"), back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             InsetSection(L("Photos"), L("Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata."), separated = true, emphasizedHeader = true) {
@@ -713,14 +711,6 @@ private fun syncedSourceName(source: String): String = when (source) {
             }
             InsetSection(L("Auto sync on"), emphasizedHeader = true) {
                 ToggleRow(L("Wi-Fi only"), wifi) { wifi = it; prefs.edit().putBoolean("wifi", it).commit(); Backups.stop(model.context, credential); Backups.schedule(model.context, credential) }
-            }
-            InsetSection(L("Destination"), separated = true, emphasizedHeader = true) {
-                AutoSyncValueRow(L("User"), model.profile.optString("display_name").ifEmpty { "—" })
-                AutoSyncValueRow(L("This device"), credential.label)
-                // Truncated in the middle, as on iOS: the ends of an ID or a path are what tell them apart.
-                NodeIdentityRow(model, credential.node)
-                AutoSyncValueRow(L("Photos"), "$root/Photos", path = true)
-                AutoSyncValueRow(L("Android Files"), "$root/Files", path = true)
             }
             Spacer(Modifier.height(16.dp))
         }

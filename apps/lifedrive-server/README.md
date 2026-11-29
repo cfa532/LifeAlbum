@@ -121,6 +121,12 @@ On November 23 the direct APK advanced to Android **0.1.39 (42)**, CID
 `dcbb585a5f39401951f27f843485a32e8b1e107d9ac319e55870b7f266bb4457`,
 carrying the refined share composer, compact confirmation, and side-by-side Copy
 link and Share controls. The release manifest is refreshed without an npm release.
+On November 29 the direct APK advanced to Android **0.1.40 (43)**, CID
+`QmT3ykikMZLrYwgoRSBmYPGF3d8J1GJGGJsKPqL4Bat93o`, size 12,257,658 bytes, SHA-256
+`3b78fa3f83828df32977864377e0872cda483c8b0e8f4357fe478708e08672aa`,
+carrying LINE chat backup, the chat-backup setup guides in Files, WeChat notes as
+cards, full-screen video through rotation, and shared-drive busy and download
+fixes. The release manifest is refreshed without an npm release.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

@@ -365,13 +365,16 @@ private fun siteUrl(path: String) =
     LaunchedEffect(model.weChatShown) {
         if (!model.weChatShown && chatApp == ChatApp.WeChat.folder) chatApp = ""
     }
+    LaunchedEffect(model.lineShown) {
+        if (!model.lineShown && chatApp == ChatApp.Line.folder) chatApp = ""
+    }
     var discard by remember { mutableStateOf<DriveObject?>(null) }
     var contextItem by remember { mutableStateOf<DriveObject?>(null) }
     var actionItem by remember { mutableStateOf<DriveObject?>(null) }
     var itemAction by remember { mutableStateOf("") }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
     if (archive.isNotEmpty()) { FilesScreen(model, initialPath = archive, area = "backups", back = { archive = "" }); return }
-    ChatApp.byFolder(chatApp)?.takeIf { it != ChatApp.WeChat || model.weChatShown }?.let { app -> ChatListScreen(model, app) { chatApp = "" }; return }
+    ChatApp.byFolder(chatApp)?.takeIf { (it != ChatApp.WeChat || model.weChatShown) && (it != ChatApp.Line || model.lineShown) }?.let { app -> ChatListScreen(model, app) { chatApp = "" }; return }
     BackHandler(source.isNotEmpty()) { source = "" }
     val folders = model.backups.filter { it.folder }
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
@@ -394,9 +397,7 @@ private fun siteUrl(path: String) =
                 SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) }
                 }
             if (source.isEmpty() && model.weChatShown) WeChatBackupSection(model) { chatApp = it.folder }
-            if (source.isEmpty() && ChatArchives.archives(ChatApp.Line, model.backups).isNotEmpty()) InsetSection {
-                SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum, detail = "", action = { chatApp = ChatApp.Line.folder })
-            }
+            if (source.isEmpty() && model.lineShown) LineBackupSection(model) { chatApp = it.folder }
             if (source.isNotEmpty()) {
                 SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }
@@ -681,8 +682,9 @@ private fun syncedSourceName(source: String): String = when (source) {
                 SourceStatus(model, "Files", files)
             }
             var changingWeChat by remember(credential.scope) { mutableStateOf(false) }
+            var changingLine by remember(credential.scope) { mutableStateOf(false) }
             val weChatScope = rememberCoroutineScope()
-            InsetSection(L("Chat backup"), L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."), emphasizedHeader = true) {
+            InsetSection(L("Chat backup"), L("Show WeChat or LINE in Synced. Backup stays off until you enable it there."), emphasizedHeader = true) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L("WeChat"), Modifier.weight(1f))
                     Switch(checked = model.weChatShown, enabled = !changingWeChat && !model.hasWeChatArchive && credential.transport != "legacy", onCheckedChange = { visible ->
@@ -692,6 +694,19 @@ private fun syncedSourceName(source: String): String = when (source) {
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) { model.message = e.message }
                             finally { changingWeChat = false }
+                        }
+                    })
+                }
+                InsetDivider()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(L("LINE"), Modifier.weight(1f))
+                    Switch(checked = model.lineShown, enabled = !changingLine && !model.hasLineArchive && credential.transport != "legacy", onCheckedChange = { visible ->
+                        changingLine = true
+                        weChatScope.launch {
+                            try { model.setLineVisible(visible) }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { model.message = e.message }
+                            finally { changingLine = false }
                         }
                     })
                 }
@@ -822,5 +837,15 @@ private fun syncedSourceName(source: String): String = when (source) {
         if (backupTime.isNotEmpty()) SettingsListRow(L("Last backup"), backupTime)
         if (computer.isNotEmpty()) SettingsListRow(L("Computer"), computer)
         failure?.let { Note(it, error = true) }
+    }
+}
+
+/** LINE's Tier-2 chat archive in Synced: no capture switch (the computer pushes
+ *  the chats), just navigation into them once a backup exists. Revealed by the
+ *  LINE switch in settings before the first backup arrives. */
+@Composable private fun LineBackupSection(model: AppModel, open: (ChatApp) -> Unit) {
+    InsetSection(L("LINE backup"), L("Your LINE chats appear here after your Mac backs them up. Chats are encrypted with your chat backup password.")) {
+        if (model.hasLineArchive) SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum, detail = "", action = { open(ChatApp.Line) })
+        else Note(L("No LINE backup yet."))
     }
 }

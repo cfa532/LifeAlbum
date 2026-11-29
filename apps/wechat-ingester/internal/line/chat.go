@@ -17,6 +17,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +38,7 @@ type msgMeta struct {
 	Type int    `json:"type"`
 	Kind string `json:"kind"` // image|audio|sticker|file|other
 	Name string `json:"name"` // original filename for files
+	Size int64  `json:"size"` // original byte size for files (0 if unknown)
 }
 
 // loadMeta reads the media-metadata JSON (may be absent → empty map).
@@ -126,7 +129,7 @@ func hashID(mid string) string {
 // readable UnifiedGroup.sqlite exists beside Line.sqlite, supplies group names.
 // Media attachment is a later pass; this produces the conversation and message
 // skeleton (text, sender, time, type).
-func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, media *chatarchive.MediaArchive) (conversations, messages int, err error) {
+func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, filesDir, outDir string, media *chatarchive.MediaArchive) (conversations, messages int, err error) {
 	users, err := userNames(lineDB)
 	if err != nil {
 		return 0, 0, err
@@ -143,6 +146,11 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, med
 	if err != nil {
 		return 0, 0, err
 	}
+	pics, err := userPics(lineDB)
+	if err != nil {
+		return 0, 0, err
+	}
+	avatars := newAvatarFetcher()
 	chats, err := sqlRows(lineDB, "select Z_PK, ZMID, ZTYPE from ZCHAT where ZMID is not null;")
 	if err != nil {
 		return 0, 0, err
@@ -170,12 +178,19 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, med
 			}
 		}
 		pk := num(ch["Z_PK"])
-		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK, meta, thumbDir, media)
+		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK, meta, thumbDir, filesDir, media)
 		if err != nil {
 			return 0, 0, err
 		}
 		if n == 0 {
 			continue
+		}
+		// A 1:1 chat shows the contact's profile picture; group pictures are not
+		// exposed as a URL in LINE's DB, so a group keeps no avatar for now.
+		if !isRoom {
+			if pic := pics[mid]; pic != "" {
+				conv.Avatar = avatars.get(pic)
+			}
 		}
 		built = append(built, conv)
 		messages += n
@@ -200,7 +215,7 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, outDir string, med
 }
 
 // buildConversation reads one chat's messages into an archive.Conversation.
-func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string, meta map[int64]msgMeta, thumbDir string, media *chatarchive.MediaArchive) (archive.Conversation, int, error) {
+func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string, meta map[int64]msgMeta, thumbDir, filesDir string, media *chatarchive.MediaArchive) (archive.Conversation, int, error) {
 	rows, err := sqlRows(lineDB, fmt.Sprintf(
 		"select Z_PK, ZTIMESTAMP, ZCONTENTTYPE, ZSENDER, ZTEXT, ZID from ZMESSAGE where ZCHAT=%d order by ZTIMESTAMP asc;", chatPK))
 	if err != nil {
@@ -233,7 +248,7 @@ func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom boo
 			Type:     mapType(int(num(r["ZCONTENTTYPE"]))),
 			Text:     str(r["ZTEXT"]),
 		}
-		attachMedia(&msg, meta[pk], talker, thumbDir, media, t)
+		attachMedia(&msg, meta[pk], talker, thumbDir, filesDir, media, t)
 		conv.Messages = append(conv.Messages, msg)
 	}
 	conv.UpdatedAt = latest
@@ -245,7 +260,7 @@ func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom boo
 // readable marker in the text, since their bytes are not recovered in this pass
 // (files/voice are end-to-end encrypted and may be expired). A caption already
 // in the text is kept.
-func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDir string, media *chatarchive.MediaArchive, when time.Time) {
+func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDir, filesDir string, media *chatarchive.MediaArchive, when time.Time) {
 	if md.Kind == "" {
 		return
 	}
@@ -281,6 +296,16 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 		marker("[Photo]")
 		msg.Type = 0
 	case "file":
+		// LINE never writes a message file to disk in the clear (the iPhone
+		// backup excludes it; the Mac cache keeps only an encrypted blob), so
+		// real bytes come only from a file the user exported from LINE into
+		// filesDir. When a match is there, attach it; otherwise keep an index
+		// marker with the name so the record still shows what was sent.
+		if att := attachExportedFile(media, filesDir, md, conversation, when); att != nil {
+			msg.Attachment = att
+			msg.Type = 49 // file message, matching the archive/app file convention
+			return
+		}
 		if md.Name != "" {
 			marker("[File] " + md.Name)
 		} else {
@@ -294,6 +319,37 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 		marker("[Sticker]")
 		msg.Type = 0
 	}
+}
+
+// attachExportedFile looks in filesDir for a file the user exported from LINE
+// and attaches its real bytes to the message. It matches by the original
+// filename, and additionally by byte size when LINE recorded one, so a same-named
+// but different file is never attached in place of the real one. Returns nil when
+// nothing suitable is found (the caller then keeps an index-only marker).
+func attachExportedFile(media *chatarchive.MediaArchive, filesDir string, md msgMeta, conversation string, when time.Time) *archive.Attachment {
+	if media == nil || filesDir == "" || md.Name == "" {
+		return nil
+	}
+	path := filepath.Join(filesDir, md.Name)
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return nil
+	}
+	if md.Size > 0 && info.Size() != md.Size {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(md.Name), "."))
+	att, err := media.AddBytes(fmt.Sprintf("line-file-%d", md.PK), data, md.Name, "file", ext, conversation, when)
+	if err != nil {
+		return nil
+	}
+	att.OriginalName = md.Name
+	att.OriginalExtension = ext
+	return att
 }
 
 // mapType turns a LINE content type into the archive's message type. Text and
@@ -326,6 +382,65 @@ func userNames(db string) (map[string]string, error) {
 		m[str(r["ZMID"])] = str(r["name"])
 	}
 	return m, nil
+}
+
+// userPics maps a user mid to its profile-picture path (ZPICTUREURL), a path
+// like "/0h…" or "/r/talk/p/u…" that LINE serves from its public image CDN.
+func userPics(db string) (map[string]string, error) {
+	rows, err := sqlRows(db, "select ZMID, coalesce(ZPICTUREURL,'') p from ZUSER where ZMID is not null and ZPICTUREURL is not null and ZPICTUREURL<>'';")
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]string{}
+	for _, r := range rows {
+		m[str(r["ZMID"])] = str(r["p"])
+	}
+	return m, nil
+}
+
+// avatarFetcher downloads LINE profile pictures from the public image CDN,
+// caching by path so a contact shared across chats is fetched once. Profile
+// pictures are public (no auth), and the "/preview" variant is a small (~10 KB)
+// thumbnail, the right size for a chat-list avatar.
+type avatarFetcher struct {
+	client *http.Client
+	cache  map[string][]byte
+}
+
+func newAvatarFetcher() *avatarFetcher {
+	return &avatarFetcher{client: &http.Client{Timeout: 15 * time.Second}, cache: map[string][]byte{}}
+}
+
+// get returns the avatar bytes for a ZPICTUREURL path, or nil when it is empty
+// or cannot be fetched. A missing avatar is never fatal: the chat simply shows
+// no picture, exactly as before.
+func (a *avatarFetcher) get(picPath string) []byte {
+	if a == nil || picPath == "" {
+		return nil
+	}
+	if v, ok := a.cache[picPath]; ok {
+		return v
+	}
+	data := a.download(picPath)
+	a.cache[picPath] = data // cache misses too, so a dead path is not retried
+	return data
+}
+
+func (a *avatarFetcher) download(picPath string) []byte {
+	url := "https://obs.line-scdn.net" + picPath + "/preview"
+	resp, err := a.client.Get(url)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // 1 MiB ceiling
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return data
 }
 
 // userPKtoMID maps ZUSER.Z_PK to its mid, for resolving ZMESSAGE.ZSENDER.

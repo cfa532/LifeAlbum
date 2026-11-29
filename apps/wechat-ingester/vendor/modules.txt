@@ -7,3 +7,6 @@ github.com/klauspost/compress/internal/cpuinfo
 github.com/klauspost/compress/internal/snapref
 github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
+# howett.net/plist v1.0.1
+## explicit; go 1.12
+howett.net/plist

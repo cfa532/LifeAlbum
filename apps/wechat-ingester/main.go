@@ -95,6 +95,8 @@ func main() {
 		err = cmdLinePush(os.Args[2:])
 	case "line-chat-push":
 		err = cmdLineChatPush(os.Args[2:])
+	case "line-decrypt":
+		err = cmdLineDecrypt(os.Args[2:])
 	case "chat-verify":
 		err = cmdChatVerify(os.Args[2:])
 	case "chat-send":
@@ -1356,6 +1358,32 @@ func cmdLinePush(args []string) error {
 		return err
 	}
 	fmt.Printf("  pushed %d files; node stored %d; archive now tracks %d media.\n", len(send), pushed.MediaStored, len(st.Archived))
+	return nil
+}
+
+// cmdLineDecrypt decrypts LINE's files out of an encrypted iOS backup into a
+// plain output directory. It runs in the FDA-granted wci binary so a scheduled
+// run can read the TCC-protected MobileSync backup without Full Disk Access on
+// python. The decrypted output is then read by line-chat-push (no FDA needed).
+func cmdLineDecrypt(args []string) error {
+	fs := newFlags("line-decrypt")
+	backup := fs.String("backup", "", "iOS backup directory (…/MobileSync/Backup/<udid>)")
+	passwordFile := fs.String("password-file", "", "file holding the iPhone backup-encryption password")
+	out := fs.String("out", "", "directory to write the decrypted LINE DBs and thumbs into")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *backup == "" || *passwordFile == "" || *out == "" {
+		return fmt.Errorf("line-decrypt: -backup, -password-file and -out are required")
+	}
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		return err
+	}
+	n, err := line.DecryptBackup(*backup, *passwordFile, *out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("LINE files in backup: %d; decrypted LINE DBs + thumbs -> %s\n", n, *out)
 	return nil
 }
 

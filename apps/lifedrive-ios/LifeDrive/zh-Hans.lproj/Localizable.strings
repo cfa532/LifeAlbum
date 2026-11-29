@@ -1663,3 +1663,6 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}”请求加入。请用核对码 {1} 确认。";
 "← → to browse · Esc to close" = "← → 浏览 · Esc 关闭";
+"Back up LINE" = "备份 LINE";
+"No LINE backup yet." = "尚无 LINE 备份。";
+"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "开启后，你的 Mac 会备份 LINE 聊天记录。请保持 Mac 与节点连接。聊天记录用你的聊天备份密码加密。";

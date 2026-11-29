@@ -1377,6 +1377,7 @@ func cmdLineChatPush(args []string) error {
 	token := fs.String("token", "", "shared ingest token")
 	tokenFile := fs.String("token-file", "", "private file holding the shared ingest token")
 	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
+	force := fs.Bool("force", false, "push even when the phone's Back up LINE switch is off")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1389,6 +1390,25 @@ func cmdLineChatPush(args []string) error {
 			return e
 		}
 		*token = strings.TrimSpace(string(b))
+	}
+	// Honor the phone's "Back up LINE" switch before doing any work: no
+	// control.json (never turned on) means off, so a scheduled run stays idle
+	// until the user enables it. Only gate when actually pushing to a node.
+	// The chat archive ships to /chat-ingest, but the LINE on/off intent lives
+	// at the sibling /line-control (GetLineControl derives it from /line-ingest).
+	if *endpoint != "" && !*force {
+		if *token == "" {
+			return fmt.Errorf("line-chat-push: -token is required to check the backup switch")
+		}
+		lineEndpoint := strings.TrimSuffix(*endpoint, "/chat-ingest") + "/line-ingest"
+		ctrl, err := transport.GetLineControl(lineEndpoint, *token)
+		if err != nil {
+			return fmt.Errorf("line-chat-push: could not read the backup switch: %w", err)
+		}
+		if !ctrl.Backup {
+			fmt.Println("Back up LINE is off; nothing to do.")
+			return nil
+		}
 	}
 	pw, err := os.ReadFile(*passwordFile)
 	if err != nil {

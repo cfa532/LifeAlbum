@@ -684,7 +684,7 @@ private fun syncedSourceName(source: String): String = when (source) {
             var changingWeChat by remember(credential.scope) { mutableStateOf(false) }
             var changingLine by remember(credential.scope) { mutableStateOf(false) }
             val weChatScope = rememberCoroutineScope()
-            InsetSection(L("Chat backup"), L("Show WeChat or LINE in Synced. Backup stays off until you enable it there."), emphasizedHeader = true) {
+            InsetSection(L("Chat backup"), L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."), emphasizedHeader = true) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L("WeChat"), Modifier.weight(1f))
                     Switch(checked = model.weChatShown, enabled = !changingWeChat && !model.hasWeChatArchive && credential.transport != "legacy", onCheckedChange = { visible ->
@@ -844,8 +844,66 @@ private fun syncedSourceName(source: String): String = when (source) {
  *  the chats), just navigation into them once a backup exists. Revealed by the
  *  LINE switch in settings before the first backup arrives. */
 @Composable private fun LineBackupSection(model: AppModel, open: (ChatApp) -> Unit) {
-    InsetSection(L("LINE backup"), L("Your LINE chats appear here after your Mac backs them up. Chats are encrypted with your chat backup password.")) {
-        if (model.hasLineArchive) SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum, detail = "", action = { open(ChatApp.Line) })
-        else Note(L("No LINE backup yet."))
+    val identity = model.identity ?: return
+    val controlScope = "${identity.scope}:${model.contentGeneration}"
+    val scope = rememberCoroutineScope()
+    var enabled by remember(controlScope) { mutableStateOf(ChatBackup.cachedEnabled(model.context, identity, "LINE")) }
+    var saving by remember(controlScope) { mutableStateOf(false) }
+    var controlRevision by remember(controlScope) { mutableIntStateOf(0) }
+    var summary by remember(controlScope) { mutableStateOf(ChatBackup.cachedSummary(model.context, identity, "LINE")) }
+    val backupTime = summary?.optString("last_backup")?.let { value -> runCatching {
+        java.time.OffsetDateTime.parse(value).atZoneSameInstant(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
+    }.getOrDefault("") }.orEmpty()
+    val computer = summary?.optString("computer").orEmpty()
+    var failure by remember(controlScope) { mutableStateOf<String?>(null) }
+    val revision = model.backups.filter { it.parent == "/LINE" }.joinToString("|") { it.path + ":" + it.cid }
+    LaunchedEffect(controlScope, revision) {
+        if (model.identity?.transport == "legacy" || saving) return@LaunchedEffect
+        val requestedControlRevision = controlRevision
+        fun current() = model.identity?.scope == identity.scope && controlScope == "${identity.scope}:${model.contentGeneration}" && requestedControlRevision == controlRevision && !saving
+        try {
+            val client = model.client("backups")
+            val value = ChatBackup.json(client, "control", "LINE")?.getBoolean("backup") ?: false
+            currentCoroutineContext().ensureActive()
+            if (!current()) return@LaunchedEffect
+            enabled = value
+            ChatBackup.rememberEnabled(model.context, identity, enabled == true, "LINE")
+            val status = ChatBackup.json(client, "status", "LINE") ?: org.json.JSONObject().put("version", 1)
+            currentCoroutineContext().ensureActive()
+            if (!current()) return@LaunchedEffect
+            summary = status
+            ChatBackup.rememberSummary(model.context, identity, status, "LINE")
+            failure = null
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { if (current()) failure = e.message }
+    }
+    InsetSection {
+        SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum,
+            detail = backupTime.ifEmpty { if (summary == null) L("Loading…") else L("No LINE backup yet.") },
+            action = { open(ChatApp.Line) })
+        InsetDivider()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(L("Back up LINE"))
+                if (saving) { Spacer(Modifier.width(8.dp)); CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) }
+            }
+            if (enabled != null) Switch(checked = enabled == true, enabled = !saving, onCheckedChange = { value ->
+                controlRevision++
+                saving = true
+                scope.launch {
+                    try {
+                        ChatBackup.set(model.client("backups"), value, model.context.cacheDir, "LINE")
+                        if (model.identity?.scope != identity.scope || controlScope != "${identity.scope}:${model.contentGeneration}") return@launch
+                        enabled = value; failure = null
+                        ChatBackup.rememberEnabled(model.context, identity, value, "LINE")
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { failure = e.message }
+                    finally { saving = false }
+                }
+            }) else if (failure == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+        if (computer.isNotEmpty()) SettingsListRow(L("Computer"), computer)
+        failure?.let { Note(it, error = true) }
     }
 }

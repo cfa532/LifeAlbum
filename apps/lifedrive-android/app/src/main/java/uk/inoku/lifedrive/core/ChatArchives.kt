@@ -333,33 +333,35 @@ data class ChatAttachment(val id:String,val name:String,val kind:String,val form
 object ChatBackup {
     private fun preferences(context: Context, identity: Credential) = context.getSharedPreferences(
         "chat-control-${identity.scope}-g${ContentReset.generation(context, identity)}", Context.MODE_PRIVATE)
-    fun cachedEnabled(context: Context, identity: Credential): Boolean? = preferences(context, identity).let {
-        if (it.contains("WeChat")) it.getBoolean("WeChat", false) else null
+    // app is the backup folder name ("WeChat" or "LINE"); each keeps its own
+    // cached switch and status so one app's state never masks the other's.
+    fun cachedEnabled(context: Context, identity: Credential, app: String = "WeChat"): Boolean? = preferences(context, identity).let {
+        if (it.contains(app)) it.getBoolean(app, false) else null
     }
-    fun rememberEnabled(context: Context, identity: Credential, enabled: Boolean) {
-        preferences(context, identity).edit().putBoolean("WeChat", enabled).apply()
+    fun rememberEnabled(context: Context, identity: Credential, enabled: Boolean, app: String = "WeChat") {
+        preferences(context, identity).edit().putBoolean(app, enabled).apply()
     }
-    fun cachedSummary(context:Context,identity:Credential):JSONObject? = runCatching {
-        preferences(context,identity).getString("WeChat-status",null)?.let(::JSONObject)
+    fun cachedSummary(context:Context,identity:Credential,app: String = "WeChat"):JSONObject? = runCatching {
+        preferences(context,identity).getString("$app-status",null)?.let(::JSONObject)
     }.getOrNull()
-    fun rememberSummary(context:Context,identity:Credential,status:JSONObject) {
-        preferences(context,identity).edit().putString("WeChat-status",status.toString()).apply()
+    fun rememberSummary(context:Context,identity:Credential,status:JSONObject,app: String = "WeChat") {
+        preferences(context,identity).edit().putString("$app-status",status.toString()).apply()
     }
-    suspend fun json(client: DriveClient, name: String): JSONObject? {
-        val item = client.backupObject("/WeChat/$name.json") ?: return null
+    suspend fun json(client: DriveClient, name: String, app: String = "WeChat"): JSONObject? {
+        val item = client.backupObject("/$app/$name.json") ?: return null
         return JSONObject(ChatArchives.read(client, item).toString(Charsets.UTF_8)).also {
             check(it.getInt("version") == 1) { L("This chat backup uses a format this app does not support. Update LePan.") }
         }
     }
 
-    suspend fun set(client: DriveClient, enabled: Boolean, cache: java.io.File) {
+    suspend fun set(client: DriveClient, enabled: Boolean, cache: java.io.File, app: String = "WeChat") {
         client.prepareBackupUploads()
-        val existing = client.backupObject("/WeChat/control.json")
+        val existing = client.backupObject("/$app/control.json")
         val file = java.io.File.createTempFile("chat-control-", ".json", cache)
         try {
             file.writeText(JSONObject().put("version", 1).put("backup", enabled)
                 .put("updated_at", OffsetDateTime.now().toString()).toString())
-            client.upload(file, "/WeChat", name = "control.json", replacing = existing?.cid.orEmpty())
+            client.upload(file, "/$app", name = "control.json", replacing = existing?.cid.orEmpty())
             // Account-level queue metadata has no storage_area echo.
             client.household.call("backups.commit", mapOf("storage_area" to "backups"))
         } finally { file.delete() }

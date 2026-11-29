@@ -431,28 +431,16 @@ final class AppModel: ObservableObject {
     }
 
     /// The setup switch is local to this enrollment (an existing archive shows on
-    /// every enrollment); capture remains a separate shared switch.
+    /// every enrollment); capture remains a separate shared switch. Revealing the
+    /// section drops the backup's user guide in Files; turning capture on in Synced
+    /// refreshes it (placeChatGuide), so the guide tracks the current app version.
     func setWeChatVisible(_ visible: Bool) async throws {
-        guard let expected = identity, expected.household != nil, let files = client else {
+        guard let expected = identity, expected.household != nil else {
             throw HouseholdError(L("Not connected"))
         }
         // Visibility belongs to this phone. Never change the shared capture switch
         // merely because another device wants to view the same user's archives.
-        if visible {
-            let objects = try await files.list(requireComplete: true)
-            // Any existing language edition, even moved into a folder, suppresses creation.
-            if !objects.contains(where: { !$0.isFolder && WeChatGuide.names.contains($0.displayName) }) {
-                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                defer { try? FileManager.default.removeItem(at: folder) }
-                for guide in try WeChatGuide.files() {
-                    guard identity?.cacheIdentity == expected.cacheIdentity else { throw CancellationError() }
-                    let file = folder.appendingPathComponent(guide.name)
-                    try guide.text.write(to: file)
-                    _ = try await files.upload(file, into: "/", kind: "file") { _ in }
-                }
-            }
-        }
+        if visible { await placeChatGuide("WeChat") }
         guard identity?.cacheIdentity == expected.cacheIdentity else { throw CancellationError() }
         UserDefaults.standard.set(visible, forKey: "lifedrive.wechat-visible." + expected.cacheIdentity)
         weChatVisible = visible
@@ -460,14 +448,42 @@ final class AppModel: ObservableObject {
         await refreshBackups(automatically: true)
     }
 
+    /// Drop a chat backup's user guide into the drive's Files when that backup is
+    /// turned on, overwriting a copy already at the root so an app update refreshes
+    /// the guide. English always, plus the phone's language when the app is
+    /// translated into it. Best effort: a failure here never blocks the switch.
+    func placeChatGuide(_ app: String) async {
+        guard let expected = identity, let client else { return }
+        do {
+            let present = try await client.list(requireComplete: true)
+                .filter { !$0.isFolder && $0.parentPath == "/" }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chat-guide-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            for guide in try ChatGuide.files(app) {
+                guard identity?.cacheIdentity == expected.cacheIdentity else { return }
+                let file = folder.appendingPathComponent(guide.name)
+                try guide.text.write(to: file)
+                let existing = present.first { $0.displayName == guide.name }
+                _ = try await client.upload(file, into: "/", kind: driveKind(for: guide.name),
+                                            replacingContentID: existing?.contentID) { _ in }
+            }
+            await refresh(automatically: true)
+        } catch {
+            message = phrase(error)
+        }
+    }
+
     /// Reveal LINE's setup in Synced for this phone. Visibility is local to this
     /// enrollment (an existing archive shows on every one); the capture switch is
-    /// the separate shared control written on Synced. LINE's media bucket needs
-    /// no guide files uploaded (its computer helper is the signed LINE Backup app).
+    /// the separate shared control written on Synced. Revealing the section drops
+    /// LINE's user guide in Files, as WeChat's does; turning capture on refreshes it.
     func setLineVisible(_ visible: Bool) async throws {
         guard let expected = identity, expected.household != nil else {
             throw HouseholdError(L("Not connected"))
         }
+        if visible { await placeChatGuide("LINE") }
+        guard identity?.cacheIdentity == expected.cacheIdentity else { throw CancellationError() }
         UserDefaults.standard.set(visible, forKey: "lifedrive.line-visible." + expected.cacheIdentity)
         lineVisible = visible
         await refresh(automatically: true)

@@ -828,6 +828,7 @@ private fun syncedSourceName(source: String): String = when (source) {
                         if(model.identity?.scope!=identity.scope || controlScope!="${identity.scope}:${model.contentGeneration}")return@launch
                         enabled = value; failure = null
                         ChatBackup.rememberEnabled(model.context, identity, value)
+                        if (value) model.placeChatGuide("WeChat")
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failure = e.message }
                     finally { saving = false }
@@ -897,6 +898,7 @@ private fun syncedSourceName(source: String): String = when (source) {
                         if (model.identity?.scope != identity.scope || controlScope != "${identity.scope}:${model.contentGeneration}") return@launch
                         enabled = value; failure = null
                         ChatBackup.rememberEnabled(model.context, identity, value, "LINE")
+                        if (value) model.placeChatGuide("LINE")
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failure = e.message }
                     finally { saving = false }

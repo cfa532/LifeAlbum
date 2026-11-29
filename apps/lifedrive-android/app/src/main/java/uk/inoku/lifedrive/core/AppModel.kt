@@ -381,36 +381,51 @@ class AppModel(val context: Context) {
         if (paired.transport == "legacy") nameLegacyOwner(name.trim())
         placeGuide()
     }
+    /** Revealing the section drops the backup's user guide in Files; turning
+     *  capture on in Synced refreshes it (placeChatGuide), so the guide tracks the
+     *  current app version. Showing or hiding on one phone must not pause another
+     *  phone's backups. */
     suspend fun setWeChatVisible(visible: Boolean) {
         val expected = identity ?: error(L("Not connected"))
-        val files = client()
-        withContext(Dispatchers.IO) {
-            // Showing or hiding this account's backups on one phone must not pause the other phone's backups.
-            if (visible) {
-                val objects = files.list()
-                if (objects.none { !it.folder && it.name in WeChatGuide.names }) {
-                    val folder = File(context.cacheDir, "wechat-guide-${System.nanoTime()}").apply { mkdirs() }
-                    try {
-                        for (guide in WeChatGuide.files(context)) {
-                            check(identity?.scope == expected.scope) { L("This request belongs to another identity.") }
-                            files.upload(File(folder, guide.name).apply { writeBytes(guide.text) }, "/")
-                        }
-                    } finally { folder.deleteRecursively() }
-                }
-            }
-        }
+        if (visible) placeChatGuide("WeChat")
         if (identity?.scope != expected.scope) return
         check(settings().edit().putBoolean("wechat-visible", visible).commit())
         weChatVisible = visible
         refresh(); refreshBackups()
     }
 
-    /** LINE has no setup guides to upload, so revealing it is just a preference. */
+    /** Revealing LINE drops its user guide in Files, as WeChat's does; turning
+     *  capture on refreshes it. */
     suspend fun setLineVisible(visible: Boolean) {
-        identity ?: error(L("Not connected"))
+        val expected = identity ?: error(L("Not connected"))
+        if (visible) placeChatGuide("LINE")
+        if (identity?.scope != expected.scope) return
         check(settings().edit().putBoolean("line-visible", visible).commit())
         lineVisible = visible
         refresh(); refreshBackups()
+    }
+
+    /** Drop a chat backup's user guide into the drive's Files when that backup is
+     *  turned on, overwriting a copy already at the root so an app update refreshes
+     *  the guide. English always, plus the phone's language when the app is
+     *  translated. Best effort: a failure here never blocks the switch. */
+    suspend fun placeChatGuide(app: String) {
+        val expected = identity ?: return
+        val files = client()
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val present = files.list().filter { !it.folder && it.parent == "/" }
+                val folder = File(context.cacheDir, "chat-guide-${System.nanoTime()}").apply { mkdirs() }
+                try {
+                    for (guide in ChatGuide.files(context, app)) {
+                        check(identity?.scope == expected.scope) { L("This request belongs to another identity.") }
+                        val existing = present.firstOrNull { it.name == guide.name }?.cid.orEmpty()
+                        files.upload(File(folder, guide.name).apply { writeBytes(guide.text) }, "/", replacing = existing)
+                    }
+                } finally { folder.deleteRecursively() }
+            }
+            if (identity?.scope == expected.scope) refresh()
+        }
     }
 
     /** First pairing leaves the user guide in the drive's Files: English, and the phone's language when it is translated.

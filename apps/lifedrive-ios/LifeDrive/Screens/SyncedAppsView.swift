@@ -211,6 +211,7 @@ private struct WeChatBackupSection: View {
                 enabledScope = scope
                 ChatBackupCache.save(value, scope: scope, app: "WeChat")
                 failure = nil
+                if value { await model.placeChatGuide("WeChat") }
             } catch { failure = error.localizedDescription }
         }
     }
@@ -338,6 +339,7 @@ private struct LineBackupSection: View {
                 enabledScope = scope
                 ChatBackupCache.save(value, scope: scope, app: "LINE")
                 failure = nil
+                if value { await model.placeChatGuide("LINE") }
             } catch { failure = error.localizedDescription }
         }
     }

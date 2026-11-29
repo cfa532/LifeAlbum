@@ -60,17 +60,19 @@ for f in "$LINE_OUT_DIR/"*Messages__Line.sqlite; do [[ -f "$f" ]] && line_db="$f
 for f in "$LINE_OUT_DIR/"*Messages__UnifiedGroup.sqlite; do [[ -f "$f" ]] && ug_db="$f"; done
 [[ -n "$line_db" ]] || { log "no Line.sqlite in backup; nothing to push."; exit 0; }
 
-# 2b. Only push a consistent snapshot. iOS backs up LINE's WAL-mode SQLite files
-#     raw and non-atomically, so a backup taken while LINE is writing is torn: the
-#     main file's header page count runs ahead of its body with an empty -wal, so
-#     SQLite reports the database "malformed" and whole tables the snapshot missed
-#     are simply gone — notably ZUSER, which supplies every 1:1 chat's name and
-#     avatar. Those pages are absent from the backup, so no recovery can rebuild
-#     them, and pushing the partial archive would overwrite the good names and
-#     avatars already on the node with blanks. So when the snapshot is torn we
-#     keep the last good archive and wait for a consistent backup — which iOS can
-#     copy whole once LINE is idle/quit at backup time and its database has
-#     checkpointed.
+# 2b. Keep names/avatars across torn backups with a contacts cache. iOS backs up
+#     LINE's WAL-mode SQLite non-atomically, so a backup taken while LINE is active
+#     is torn: the trailing pages it misses hold ZUSER (contacts) — the source of
+#     every 1:1 chat's name and avatar — while messages (ZMESSAGE) and the chat
+#     list (ZCHAT) survive in earlier pages. A consistent snapshot only occurs once
+#     LINE has checkpointed (idle time; not on force-quit). So on a consistent
+#     snapshot we push it and refresh the contacts cache; on a torn one we recover
+#     the messages and overlay the cached contacts, so names and avatars persist
+#     while messages stay current. With no cache yet (no consistent backup seen),
+#     skip rather than push blanks that would overwrite the node's good data.
+cache_dir="$HOME/.lifealbum-line/cache"; mkdir -p "$cache_dir"
+zuser_cache="$cache_dir/zuser.sql"
+
 line_consistent() {
   local db="$1" users ones
   sqlite3 "$db" 'PRAGMA schema_version;' >/dev/null 2>&1 || return 1
@@ -80,9 +82,34 @@ line_consistent() {
   [ "${ones:-0}" -gt 0 ] && [ "${users:-0}" -eq 0 ] && return 1
   return 0
 }
-if ! line_consistent "$line_db"; then
-  log "LINE backup snapshot is torn (contacts missing); keeping the last good archive. Retake the backup with LINE fully quit so its database checkpoints."
-  exit 0
+
+if line_consistent "$line_db"; then
+  # Complete contacts this time: refresh the cache for future torn backups.
+  if sqlite3 "$line_db" ".dump ZUSER" > "$zuser_cache.tmp" 2>/dev/null && [ -s "$zuser_cache.tmp" ]; then
+    mv -f "$zuser_cache.tmp" "$zuser_cache"
+  else
+    rm -f "$zuser_cache.tmp"
+  fi
+else
+  if [ ! -s "$zuser_cache" ]; then
+    log "snapshot torn and no cached contacts yet; keeping the last good archive. Back up after LINE has been idle (e.g. overnight) to seed names and avatars."
+    exit 0
+  fi
+  log "snapshot torn; recovering messages and overlaying cached contacts…"
+  rec="$line_db.recovered"; rm -f "$rec"
+  sqlite3 "$line_db" .recover 2>/dev/null | sqlite3 "$rec" 2>/dev/null || true
+  if ! sqlite3 "$rec" 'PRAGMA schema_version;' >/dev/null 2>&1; then
+    rm -f "$rec"; log "recovery failed; keeping the last good archive."; exit 0
+  fi
+  # Replace the recovered (empty) contacts table with the cached one. ZUSER.Z_PK
+  # is stable across backups, so ZMESSAGE.ZSENDER still resolves to the right name.
+  sqlite3 "$rec" 'DROP TABLE IF EXISTS ZUSER;' 2>/dev/null
+  sqlite3 "$rec" < "$zuser_cache" 2>/dev/null
+  overlaid=$(sqlite3 "$rec" 'select count(*) from ZUSER where ZMID is not null;' 2>/dev/null || echo 0)
+  if [ "${overlaid:-0}" -eq 0 ]; then
+    rm -f "$rec"; log "contact overlay failed; keeping the last good archive."; exit 0
+  fi
+  mv -f "$rec" "$line_db"; rm -f "$line_db-wal" "$line_db-shm"
 fi
 # A torn optional group DB is dropped rather than failing the whole push.
 [[ -n "$ug_db" ]] && ! sqlite3 "$ug_db" 'PRAGMA schema_version;' >/dev/null 2>&1 && ug_db=""

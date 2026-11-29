@@ -19,7 +19,11 @@ def unarchive(objs, uid):
 
 def main():
     db = sys.argv[1]
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    # Plain read-write open (the decrypted DB is a disposable copy): read-only
+    # cannot open a WAL-journaled database, and the Line.sqlite the decrypt
+    # writes keeps its -wal/-shm, so we let SQLite replay the WAL. A plain path
+    # also sidesteps file: URI space-encoding.
+    con = sqlite3.connect(db)
     out = []
     for pk, zid, ct, blob in con.execute(
         "select Z_PK, ZID, ZCONTENTTYPE, ZCONTENTMETADATA from ZMESSAGE where ZCONTENTTYPE in (1,3,7,14)"):

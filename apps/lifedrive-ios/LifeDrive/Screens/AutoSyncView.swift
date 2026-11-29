@@ -9,6 +9,7 @@ struct AutoSyncView: View {
     @State private var choosingFolders = false
     @State private var requestingPhotos = false
     @State private var changingWeChat = false
+    @State private var changingLine = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var consentScope: UUID?
@@ -88,8 +89,24 @@ struct AutoSyncView: View {
                     }
                 }
                 .disabled(changingWeChat || model.hasWeChatArchive || model.identity?.household == nil)
+
+                Toggle(isOn: Binding(get: { model.lineShown }, set: { visible in
+                    changingLine = true
+                    Task {
+                        do { try await model.setLineVisible(visible) }
+                        catch is CancellationError { }
+                        catch { sync.error = error.localizedDescription }
+                        changingLine = false
+                    }
+                })) {
+                    HStack(spacing: 8) {
+                        Text(L("LINE"))
+                        if changingLine { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(changingLine || model.hasLineArchive || model.identity?.household == nil)
             } header: { Text(L("Chat backup")) } footer: {
-                Text(L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."))
+                Text(L("Show WeChat or LINE in Synced. Backup stays off until you enable it there."))
             }
 
             Section {

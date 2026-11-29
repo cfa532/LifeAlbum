@@ -43,6 +43,13 @@ final class AppModel: ObservableObject {
     /// files themselves sit too deep for the capped backup listing.
     var hasWeChatArchive: Bool { backupObjects.contains { !$0.isFolder && $0.path == "/WeChat/status.json" } }
     var weChatShown: Bool { weChatVisible || hasWeChatArchive }
+    @Published private(set) var lineVisible = false
+    /// LINE mirrors WeChat: this phone's switch reveals the setup until the first
+    /// backup, and the node writes /LINE/status.json after each push so the
+    /// backup then shows on every paired client. LINE Tier-1 is a plaintext media
+    /// bucket, so there is no chat-backup password.
+    var hasLineArchive: Bool { backupObjects.contains { !$0.isFolder && $0.path == "/LINE/status.json" } }
+    var lineShown: Bool { lineVisible || hasLineArchive }
     @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
@@ -453,6 +460,20 @@ final class AppModel: ObservableObject {
         await refreshBackups(automatically: true)
     }
 
+    /// Reveal LINE's setup in Synced for this phone. Visibility is local to this
+    /// enrollment (an existing archive shows on every one); the capture switch is
+    /// the separate shared control written on Synced. LINE's media bucket needs
+    /// no guide files uploaded (its computer helper is the signed LINE Backup app).
+    func setLineVisible(_ visible: Bool) async throws {
+        guard let expected = identity, expected.household != nil else {
+            throw HouseholdError(L("Not connected"))
+        }
+        UserDefaults.standard.set(visible, forKey: "lifedrive.line-visible." + expected.cacheIdentity)
+        lineVisible = visible
+        await refresh(automatically: true)
+        await refreshBackups(automatically: true)
+    }
+
     /// First pairing leaves the user guide in the drive's Files: English, and the
     /// phone's language when it is translated. A file already there is left alone,
     /// so pairing a second device does not add duplicates.
@@ -685,6 +706,7 @@ final class AppModel: ObservableObject {
         backupListingRequestID = nil
         identity = nil
         weChatVisible = false
+        lineVisible = false
         NodeConnection.shared.reset()
         foregroundRefresh?.cancel()
         refreshSequence += 1
@@ -739,6 +761,7 @@ final class AppModel: ObservableObject {
         cancelDevicesLoad()
         identity = stored
         weChatVisible = UserDefaults.standard.bool(forKey: "lifedrive.wechat-visible." + stored.cacheIdentity)
+        lineVisible = UserDefaults.standard.bool(forKey: "lifedrive.line-visible." + stored.cacheIdentity)
         contentGeneration = stored.household.map(ContentReset.generation) ?? 0
         let savedBackups = DriveListingCache.readSnapshot(nodeID: stored.cacheIdentity + ".backups")
         backupObjects = savedBackups?.objects ?? []
@@ -1062,10 +1085,14 @@ final class AppModel: ObservableObject {
         let lastSavedPhotoBackup = autoSync.lastSavedPhotoBackup
         if automatically && hasBackupListing && backupListingComplete &&
             (lastSavedPhotoBackup == nil || (listedPhotoBackup ?? "") == lastSavedPhotoBackup) {
-            // Only this phone's uploads make its saved listing stale, but the
-            // WeChat backup is written by another device: list again once its
-            // status file is on the node, so WeChat shows on every client.
-            guard !hasWeChatArchive, (try? await backupClient.backupObject(at: "/WeChat/status.json")) != nil,
+            // Only this phone's uploads make its saved listing stale, but a chat
+            // backup (WeChat, LINE) is written by another device: list again once
+            // its status file is on the node, so it shows on every client.
+            var weChatArrived = false
+            if !hasWeChatArchive { weChatArrived = (try? await backupClient.backupObject(at: "/WeChat/status.json")) != nil }
+            var lineArrived = false
+            if !hasLineArchive { lineArrived = (try? await backupClient.backupObject(at: "/LINE/status.json")) != nil }
+            guard weChatArrived || lineArrived,
                   !Task.isCancelled, sameDevice(as: expected), backupListingRequestID == nil else { return }
         }
         let requestID = UUID()

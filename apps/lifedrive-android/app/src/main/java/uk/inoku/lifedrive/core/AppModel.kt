@@ -62,6 +62,12 @@ class AppModel(val context: Context) {
      *  for the capped backup listing. */
     val hasWeChatArchive get() = backups.any { !it.folder && it.path == "/WeChat/status.json" }
     val weChatShown get() = weChatVisible || hasWeChatArchive
+    var lineVisible by mutableStateOf(false); private set
+    /** LINE is a Tier-2 chat archive pushed by the computer; this phone's switch
+     *  only reveals it in Synced before the first backup. The ingester writes
+     *  /LINE/status.json after each backup, as for WeChat. */
+    val hasLineArchive get() = backups.any { !it.folder && it.path == "/LINE/status.json" }
+    val lineShown get() = lineVisible || hasLineArchive
     var objects by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var backups by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var trash by mutableStateOf<List<DriveObject>>(emptyList()); private set
@@ -182,7 +188,7 @@ class AppModel(val context: Context) {
         ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
         loadFolderSorts()
         loadObservedTimes()
-        try { identity = store.load(); weChatVisible = settings().getBoolean("wechat-visible", false); pairing = identity == null; restoreCache() }
+        try { identity = store.load(); weChatVisible = settings().getBoolean("wechat-visible", false); lineVisible = settings().getBoolean("line-visible", false); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = L("The saved identity could not be opened. Its Android Keystore key is unavailable.") }
         configureNodeConnection()
         identity?.takeIf { it.transport != "legacy" }?.let { Backups.appRestarted(context, it) }
@@ -370,7 +376,7 @@ class AppModel(val context: Context) {
         check(identity == null) { L("Forget the current identity before importing another invitation.") }
         preferences.edit().putString("pairing-name", name.trim()).apply()
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
-        identity = paired; weChatVisible = settings().getBoolean("wechat-visible", false); generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
+        identity = paired; weChatVisible = settings().getBoolean("wechat-visible", false); lineVisible = settings().getBoolean("line-visible", false); generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
         offerPhotoSync = true
         if (paired.transport == "legacy") nameLegacyOwner(name.trim())
         placeGuide()
@@ -396,6 +402,14 @@ class AppModel(val context: Context) {
         if (identity?.scope != expected.scope) return
         check(settings().edit().putBoolean("wechat-visible", visible).commit())
         weChatVisible = visible
+        refresh(); refreshBackups()
+    }
+
+    /** LINE has no setup guides to upload, so revealing it is just a preference. */
+    suspend fun setLineVisible(visible: Boolean) {
+        identity ?: error(L("Not connected"))
+        check(settings().edit().putBoolean("line-visible", visible).commit())
+        lineVisible = visible
         refresh(); refreshBackups()
     }
 
@@ -466,7 +480,7 @@ class AppModel(val context: Context) {
             seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
-        store.forget(); identity = null; weChatVisible = false; appUpdater.clear(); NodeConnection.reset()
+        store.forget(); identity = null; weChatVisible = false; lineVisible = false; appUpdater.clear(); NodeConnection.reset()
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList()

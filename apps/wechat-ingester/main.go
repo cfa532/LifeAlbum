@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"wechat-ingester/internal/key"
 	"wechat-ingester/internal/lepan"
 	"wechat-ingester/internal/lifedrive"
+	"wechat-ingester/internal/line"
 	"wechat-ingester/internal/media"
 	"wechat-ingester/internal/pipeline"
 	"wechat-ingester/internal/source"
@@ -89,6 +91,12 @@ func main() {
 		err = cmdEnroll(os.Args[2:])
 	case "chat-push":
 		err = cmdChatPush(os.Args[2:])
+	case "line-push":
+		err = cmdLinePush(os.Args[2:])
+	case "line-chat-push":
+		err = cmdLineChatPush(os.Args[2:])
+	case "line-decrypt":
+		err = cmdLineDecrypt(os.Args[2:])
 	case "chat-verify":
 		err = cmdChatVerify(os.Args[2:])
 	case "chat-send":
@@ -820,6 +828,8 @@ func cmdServe(args []string) error {
 	}
 
 	var chat transport.Ingestor
+	var lineIngest transport.Ingestor
+	var lineControl func() (bool, error)
 	var control func() (bool, error)
 	var planner transport.Planner
 	var fetcher transport.Fetcher
@@ -884,12 +894,85 @@ func cmdServe(args []string) error {
 			ctrl, _, err := chatarchive.ReadControl(client, "WeChat")
 			return ctrl.Backup, err
 		}
+		// LINE media bucket (/line-ingest): plaintext photos/videos written
+		// straight into a "LINE Media" folder under the device's backup area,
+		// preserving the sender's month/name layout from the bundle. Unlike the
+		// encrypted chat path this stores directly viewable files.
+		lineIngest = func(u *transport.Unpacked) (transport.Result, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			// Learn the owner's content generation, which every backup write
+			// must carry (the chat path opens the client the same way).
+			if err := client.Open(); err != nil {
+				return transport.Result{}, err
+			}
+			base := filepath.Join(u.Dir, transport.ChatRoot)
+			dest := strings.TrimRight(device.SyncRoot, "/") + "/LINE Media"
+			var n int
+			var computer string
+			walkErr := filepath.WalkDir(base, func(p string, d os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.IsDir() || !d.Type().IsRegular() {
+					return nil
+				}
+				rel, err := filepath.Rel(base, p)
+				if err != nil {
+					return err
+				}
+				data, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				// The computer's name travels as a sidecar, not media.
+				if rel == "_computer" {
+					computer = strings.TrimSpace(string(data))
+					return nil
+				}
+				if err := chatarchive.PutBackupFile(client, dest+"/"+filepath.ToSlash(rel), data); err != nil {
+					return fmt.Errorf("line media %s: %w", rel, err)
+				}
+				n++
+				return nil
+			})
+			if walkErr != nil {
+				return transport.Result{}, walkErr
+			}
+			if n > 0 {
+				if err := chatarchive.CommitBackups(client); err != nil {
+					return transport.Result{}, err
+				}
+			}
+			// Record the last backup so a phone shows LINE as backed up on every
+			// device (WriteStatus commits on its own).
+			if err := chatarchive.WriteStatus(client, "LINE", chatarchive.Status{
+				LastBackup: time.Now().Format(time.RFC3339), Computer: computer, Messages: n,
+			}); err != nil {
+				return transport.Result{}, err
+			}
+			return transport.Result{MediaStored: n}, nil
+		}
+		// LINE's on/off intent, opt-in: no control.json means off until the
+		// phone enables "Back up LINE" in Synced.
+		lineControl = func() (bool, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			ctrl, found, err := chatarchive.ReadControl(client, "LINE")
+			if err != nil {
+				return false, err
+			}
+			if !found {
+				return false, nil
+			}
+			return ctrl.Backup, nil
+		}
 		fmt.Printf("chat archives → backup area %s (device %s)\n", device.SyncRoot, device.Label)
 	}
 
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions})
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions, Line: lineIngest, LineControl: lineControl})
 }
 
 func cmdEnroll(args []string) error {
@@ -1118,6 +1201,307 @@ func cmdChatPush(args []string) error {
 		return err
 	}
 	return saveSchedule(true, time.Now().Unix())
+}
+
+// cmdLinePush scans LINE for Mac's media cache and ships the media that is new
+// since the last run to the node's /line-ingest endpoint, which writes it into
+// the owner's backup area ("LINE Media"). It reuses the same enrolled-device
+// serve transport as chat-push; only the node-side write differs (plaintext
+// files, not encrypted chat packs). Run it often: that is what keeps media
+// ahead of LINE's ~1-2 week server-side expiry.
+func cmdLinePush(args []string) error {
+	fs := newFlags("line-push")
+	cache := fs.String("cache", "", "LINE media cache root (default: auto-locate the macOS group container)")
+	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "line"), "where this computer records what it has pushed")
+	endpoint := fs.String("endpoint", "", "node line ingest URL, e.g. http://127.0.0.1:18787/line-ingest")
+	token := fs.String("token", "", "shared ingest token")
+	tokenFile := fs.String("token-file", "", "private file holding the shared ingest token")
+	minBytes := fs.Int64("min-bytes", 16384, "ignore files smaller than this (filters stickers/emoji/UI art)")
+	out := fs.String("out", "", "also keep a local copy of pushed media under here")
+	limit := fs.Int("limit", 0, "cap the number of files sent this run (0 = no cap); oldest first")
+	dryRun := fs.Bool("dry-run", false, "scan and report what would be sent; send nothing")
+	force := fs.Bool("force", false, "push even if the phone's Back up LINE switch is off")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *tokenFile != "" {
+		b, e := os.ReadFile(*tokenFile)
+		if e != nil {
+			return e
+		}
+		*token = strings.TrimSpace(string(b))
+	}
+	if *cache == "" {
+		*cache = line.DefaultCacheRoot()
+	}
+	if *cache == "" {
+		return fmt.Errorf("line-push: could not locate the LINE media cache; pass -cache")
+	}
+	if fi, err := os.Stat(*cache); err != nil || !fi.IsDir() {
+		return fmt.Errorf("line-push: LINE media cache not found at %q: %w", *cache, err)
+	}
+	statePath := filepath.Join(*stateDir, "push-state.json")
+	st, err := line.LoadState(statePath)
+	if err != nil {
+		return err
+	}
+	res, err := line.Scan(*cache, st, *minBytes)
+	if err != nil {
+		return err
+	}
+	// Oldest first, so a capped first run backfills chronologically.
+	sort.Slice(res.New, func(i, j int) bool { return res.New[i].MTime.Before(res.New[j].MTime) })
+	send := res.New
+	if *limit > 0 && len(send) > *limit {
+		send = send[:*limit]
+	}
+	var bytes int64
+	for _, m := range send {
+		bytes += m.Size
+	}
+	tag := ""
+	if *dryRun {
+		tag = " (dry run)"
+	}
+	fmt.Printf("LINE media push%s\n  cache: %s\n", tag, *cache)
+	fmt.Printf("  scanned %d, candidates %d; new to send: %d of %d (%.1f MiB)\n",
+		res.Scanned, res.Candidate, len(send), len(res.New), float64(bytes)/(1<<20))
+	if res.Errors > 0 {
+		fmt.Printf("  WARNING: %d cache entries were unreadable — likely macOS privacy (TCC).\n", res.Errors)
+		fmt.Printf("           Grant Full Disk Access to the program running this, then retry.\n")
+	}
+	if *dryRun {
+		if len(send) == 0 {
+			fmt.Println("  nothing new to send.")
+		}
+		return nil
+	}
+	if *endpoint == "" || *token == "" {
+		if len(send) == 0 {
+			fmt.Println("  nothing new to send.")
+			return nil
+		}
+		return fmt.Errorf("line-push: -endpoint and -token are required to send")
+	}
+	// Honor the phone's "Back up LINE" switch before sending anything.
+	if !*force {
+		ctrl, err := transport.GetLineControl(*endpoint, *token)
+		if err != nil {
+			return fmt.Errorf("line-push: could not read the backup switch: %w", err)
+		}
+		if !ctrl.Backup {
+			fmt.Println("  Back up LINE is off; nothing sent.")
+			return nil
+		}
+	}
+
+	// Stage the selected media into a temp tree in the archive layout, then
+	// bundle and push it. The staging dir is a sibling of the bundle so the
+	// bundle never contains itself.
+	work, err := os.MkdirTemp("", "wci-line-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	stage := filepath.Join(work, "media")
+	// Ensure the staging dir exists even with no new media, so a status-only
+	// run (the _computer sidecar alone) still bundles and refreshes the node.
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		return err
+	}
+	for _, m := range send {
+		rel := m.RelPath()
+		if err := line.CopyInto(filepath.Join(stage, rel), m.SrcPath, m.MTime); err != nil {
+			return err
+		}
+		if *out != "" {
+			if err := line.CopyInto(filepath.Join(*out, rel), m.SrcPath, m.MTime); err != nil {
+				return err
+			}
+		}
+	}
+	// The computer's name travels beside the media so the node's status.json
+	// can show which computer backed up.
+	if host, _ := os.Hostname(); host != "" {
+		if err := os.WriteFile(filepath.Join(stage, "_computer"), []byte(host), 0o600); err != nil {
+			return err
+		}
+	}
+	bundlePath := filepath.Join(work, "line-bundle.tgz")
+	bf, err := os.Create(bundlePath)
+	if err != nil {
+		return err
+	}
+	if err := transport.WriteDirBundle(bf, stage); err != nil {
+		bf.Close()
+		return err
+	}
+	bf.Close()
+
+	pushed, err := transport.Push(*endpoint, *token, bundlePath)
+	if err != nil {
+		return err
+	}
+	if !pushed.OK {
+		return fmt.Errorf("node line ingest failed: %s", pushed.Error)
+	}
+	if len(send) == 0 {
+		fmt.Println("  no new media; refreshed the backup status on the node.")
+		return nil
+	}
+	// Record what the node accepted so re-runs skip it.
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, m := range send {
+		st.Archived[m.Hash] = line.ArchiveRec{Path: "LINE Media/" + m.RelPath(), Bytes: m.Size, Type: m.Type, First: now}
+	}
+	if err := st.Save(statePath); err != nil {
+		return err
+	}
+	fmt.Printf("  pushed %d files; node stored %d; archive now tracks %d media.\n", len(send), pushed.MediaStored, len(st.Archived))
+	return nil
+}
+
+// cmdLineDecrypt decrypts LINE's files out of an encrypted iOS backup into a
+// plain output directory. It runs in the FDA-granted wci binary so a scheduled
+// run can read the TCC-protected MobileSync backup without Full Disk Access on
+// python. The decrypted output is then read by line-chat-push (no FDA needed).
+func cmdLineDecrypt(args []string) error {
+	fs := newFlags("line-decrypt")
+	backup := fs.String("backup", "", "iOS backup directory (…/MobileSync/Backup/<udid>)")
+	passwordFile := fs.String("password-file", "", "file holding the iPhone backup-encryption password")
+	out := fs.String("out", "", "directory to write the decrypted LINE DBs and thumbs into")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *backup == "" || *passwordFile == "" || *out == "" {
+		return fmt.Errorf("line-decrypt: -backup, -password-file and -out are required")
+	}
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		return err
+	}
+	n, err := line.DecryptBackup(*backup, *passwordFile, *out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("LINE files in backup: %d; decrypted LINE DBs + thumbs -> %s\n", n, *out)
+	return nil
+}
+
+// cmdLineChatPush builds a LINE chat archive from the iOS Line.sqlite and ships
+// it through the same encrypted chat-archive pipeline as WeChat (chatarchive.
+// Build + /chat-ingest with app="LINE"), so the apps render LINE by chat. This
+// is the Tier-2 text pass; media attachment is layered on later.
+func cmdLineChatPush(args []string) error {
+	fs := newFlags("line-chat-push")
+	lineDB := fs.String("db", "", "decrypted iOS Line.sqlite")
+	ugDB := fs.String("ug", "", "iOS UnifiedGroup.sqlite for group names (optional)")
+	thumbs := fs.String("thumbs", "", "directory of extracted message thumbnails named <ZID>.thumb (optional)")
+	metaJSON := fs.String("meta", "", "media metadata JSON from line_media_meta.py (optional)")
+	filesDir := fs.String("files", "", "directory of files the user exported from LINE (matched to messages by name and size) to attach real document bytes (optional)")
+	owner := fs.String("owner", "line", "stable account id for this LINE account")
+	passwordFile := fs.String("password-file", "", "file holding the chat-backup password (first line)")
+	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "line-chat"), "where this computer keeps each archive's key.json")
+	endpoint := fs.String("endpoint", "", "node chat ingest URL, e.g. http://127.0.0.1:18787/chat-ingest")
+	token := fs.String("token", "", "shared ingest token")
+	tokenFile := fs.String("token-file", "", "private file holding the shared ingest token")
+	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
+	force := fs.Bool("force", false, "push even when the phone's Back up LINE switch is off")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *lineDB == "" || *passwordFile == "" {
+		return fmt.Errorf("line-chat-push: -db and -password-file are required")
+	}
+	if *tokenFile != "" {
+		b, e := os.ReadFile(*tokenFile)
+		if e != nil {
+			return e
+		}
+		*token = strings.TrimSpace(string(b))
+	}
+	// Honor the phone's "Back up LINE" switch before doing any work: no
+	// control.json (never turned on) means off, so a scheduled run stays idle
+	// until the user enables it. Only gate when actually pushing to a node.
+	// The chat archive ships to /chat-ingest, but the LINE on/off intent lives
+	// at the sibling /line-control (GetLineControl derives it from /line-ingest).
+	if *endpoint != "" && !*force {
+		if *token == "" {
+			return fmt.Errorf("line-chat-push: -token is required to check the backup switch")
+		}
+		lineEndpoint := strings.TrimSuffix(*endpoint, "/chat-ingest") + "/line-ingest"
+		ctrl, err := transport.GetLineControl(lineEndpoint, *token)
+		if err != nil {
+			return fmt.Errorf("line-chat-push: could not read the backup switch: %w", err)
+		}
+		if !ctrl.Backup {
+			fmt.Println("Back up LINE is off; nothing to do.")
+			return nil
+		}
+	}
+	pw, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	password := strings.TrimRight(strings.SplitN(string(pw), "\n", 2)[0], "\r")
+
+	const app = "LINE"
+	accountState := filepath.Join(*stateDir, chatarchive.AccountFolder(app, *owner))
+	key, keyFile, err := chatarchive.LoadOrCreateKey(filepath.Join(accountState, "key.json"), password)
+	if err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wci-linechat-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	mediaArchive, err := chatarchive.OpenMediaArchive(filepath.Join(accountState, "attachments"), key)
+	if err != nil {
+		return err
+	}
+	defer mediaArchive.Close()
+
+	plain := filepath.Join(work, "plain")
+	conversations, messages, err := line.ExtractChats(*lineDB, *ugDB, *thumbs, *metaJSON, *filesDir, plain, mediaArchive)
+	if err != nil {
+		return err
+	}
+	computer, _ := os.Hostname()
+	dir := *out
+	if dir == "" {
+		dir = filepath.Join(work, "encrypted")
+	}
+	m, err := chatarchive.Build(plain, dir, app, *owner, computer, key, keyFile)
+	if err != nil {
+		return err
+	}
+	if err := mediaArchive.Stage(dir, m); err != nil {
+		return err
+	}
+	if err := chatarchive.BuildHistory(dir, m, key); err != nil {
+		return err
+	}
+	m.Delta = *endpoint != ""
+	manifestJSON, err := json.MarshalIndent(m, "", " ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), manifestJSON, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("LINE chat archive: %d conversations, %d messages (extracted %d/%d)\n", m.Conversations, m.Messages, conversations, messages)
+	if *endpoint == "" {
+		return nil
+	}
+	if *token == "" {
+		return fmt.Errorf("line-chat-push: -token is required to send to -endpoint")
+	}
+	if err := sendChatSnapshot(dir, m, *endpoint, *token, filepath.Join(work, "chat.tgz")); err != nil {
+		return err
+	}
+	fmt.Println("pushed LINE chat archive to the node.")
+	return nil
 }
 
 func sendChatSnapshot(dir string, m *chatarchive.Manifest, endpoint, token, bundle string, checks ...func() error) error {

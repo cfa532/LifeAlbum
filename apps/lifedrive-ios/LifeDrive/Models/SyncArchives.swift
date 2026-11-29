@@ -43,7 +43,9 @@ enum SyncArchives {
         for folder in folders {
             let directory = (folder.path as NSString).lastPathComponent
             // Chat app folders appear through Settings → Chat apps instead.
-            if deviceRoots.contains(folder.parentPath), directory != "iOS", ChatApp(rawValue: directory) == nil {
+            // "LINE Media" is the retired Tier-1 media bucket; LINE now lives in
+            // the chat-apps section, so it is not listed as a sync source.
+            if deviceRoots.contains(folder.parentPath), directory != "iOS", directory != "LINE Media", ChatApp(rawValue: directory) == nil {
                 grouped[directory, default: []].append(SyncAppArchive(
                     path: folder.path, deviceRoot: folder.parentPath, isLegacy: false))
             } else if builtInDirectories.contains(directory),

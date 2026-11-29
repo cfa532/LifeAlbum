@@ -151,6 +151,7 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, filesDir, outDir s
 		return 0, 0, err
 	}
 	avatars := newAvatarFetcher()
+	files := indexExportedFiles(filesDir)
 	chats, err := sqlRows(lineDB, "select Z_PK, ZMID, ZTYPE from ZCHAT where ZMID is not null;")
 	if err != nil {
 		return 0, 0, err
@@ -178,7 +179,7 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, filesDir, outDir s
 			}
 		}
 		pk := num(ch["Z_PK"])
-		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK, meta, thumbDir, filesDir, media)
+		conv, n, err := buildConversation(lineDB, pk, mid, name, isRoom, users, senderByPK, meta, thumbDir, files, media)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -215,7 +216,7 @@ func ExtractChats(lineDB, unifiedGroupDB, thumbDir, metaPath, filesDir, outDir s
 }
 
 // buildConversation reads one chat's messages into an archive.Conversation.
-func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string, meta map[int64]msgMeta, thumbDir, filesDir string, media *chatarchive.MediaArchive) (archive.Conversation, int, error) {
+func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom bool, users map[string]string, senderMID map[int64]string, meta map[int64]msgMeta, thumbDir string, files *exportedFiles, media *chatarchive.MediaArchive) (archive.Conversation, int, error) {
 	rows, err := sqlRows(lineDB, fmt.Sprintf(
 		"select Z_PK, ZTIMESTAMP, ZCONTENTTYPE, ZSENDER, ZTEXT, ZID from ZMESSAGE where ZCHAT=%d order by ZTIMESTAMP asc;", chatPK))
 	if err != nil {
@@ -248,7 +249,7 @@ func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom boo
 			Type:     mapType(int(num(r["ZCONTENTTYPE"]))),
 			Text:     str(r["ZTEXT"]),
 		}
-		attachMedia(&msg, meta[pk], talker, thumbDir, filesDir, media, t)
+		attachMedia(&msg, meta[pk], talker, thumbDir, files, media, t)
 		conv.Messages = append(conv.Messages, msg)
 	}
 	conv.UpdatedAt = latest
@@ -260,7 +261,7 @@ func buildConversation(lineDB string, chatPK int64, mid, name string, isRoom boo
 // readable marker in the text, since their bytes are not recovered in this pass
 // (files/voice are end-to-end encrypted and may be expired). A caption already
 // in the text is kept.
-func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDir, filesDir string, media *chatarchive.MediaArchive, when time.Time) {
+func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDir string, files *exportedFiles, media *chatarchive.MediaArchive, when time.Time) {
 	if md.Kind == "" {
 		return
 	}
@@ -298,10 +299,10 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 	case "file":
 		// LINE never writes a message file to disk in the clear (the iPhone
 		// backup excludes it; the Mac cache keeps only an encrypted blob), so
-		// real bytes come only from a file the user exported from LINE into
-		// filesDir. When a match is there, attach it; otherwise keep an index
-		// marker with the name so the record still shows what was sent.
-		if att := attachExportedFile(media, filesDir, md, conversation, when); att != nil {
+		// real bytes come only from a file the user exported from LINE. When a
+		// same-size export is found, attach it; otherwise keep an index marker
+		// with the name so the record still shows what was sent.
+		if att := attachExportedFile(media, files, md, conversation, when); att != nil {
 			msg.Attachment = att
 			msg.Type = 49 // file message, matching the archive/app file convention
 			return
@@ -321,33 +322,100 @@ func attachMedia(msg *archive.ManifestMessage, md msgMeta, conversation, thumbDi
 	}
 }
 
-// attachExportedFile looks in filesDir for a file the user exported from LINE
-// and attaches its real bytes to the message. It matches by the original
-// filename, and additionally by byte size when LINE recorded one, so a same-named
-// but different file is never attached in place of the real one. Returns nil when
-// nothing suitable is found (the caller then keeps an index-only marker).
-func attachExportedFile(media *chatarchive.MediaArchive, filesDir string, md msgMeta, conversation string, when time.Time) *archive.Attachment {
-	if media == nil || filesDir == "" || md.Name == "" {
+// exportedFiles indexes a folder of files the user exported from LINE, keyed by
+// byte size. Size is the reliable fingerprint: exporting preserves a file's
+// bytes, so its size is stable, whereas the OS rewrites the name on a collision
+// (report.docx -> "report 2.docx") and a name alone can't prove identity. The
+// original folder is kept for an exact-name fallback when LINE recorded no size.
+type exportedFiles struct {
+	dir    string
+	bySize map[int64][]string
+}
+
+// indexExportedFiles lists filesDir (non-recursive) once, grouping files by size.
+func indexExportedFiles(dir string) *exportedFiles {
+	idx := &exportedFiles{dir: dir, bySize: map[int64][]string{}}
+	if dir == "" {
+		return idx
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return idx
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		idx.bySize[info.Size()] = append(idx.bySize[info.Size()], p)
+	}
+	return idx
+}
+
+// find returns the path of the exported file for this message, or "" if none.
+// It matches on the exact byte size LINE recorded; when several exported files
+// share that size, it prefers the one still named exactly as LINE recorded it,
+// else the first (a same-size file the OS renamed on a collision is still it).
+func (idx *exportedFiles) find(md msgMeta) string {
+	if idx == nil {
+		return ""
+	}
+	if md.Size > 0 {
+		cands := idx.bySize[md.Size]
+		if len(cands) == 1 {
+			return cands[0]
+		}
+		if len(cands) > 1 {
+			for _, p := range cands {
+				if filepath.Base(p) == md.Name {
+					return p
+				}
+			}
+			return cands[0]
+		}
+		return ""
+	}
+	// Older metadata without a size: fall back to an exact-name lookup.
+	if md.Name == "" || idx.dir == "" {
+		return ""
+	}
+	p := filepath.Join(idx.dir, md.Name)
+	if info, err := os.Stat(p); err == nil && !info.IsDir() {
+		return p
+	}
+	return ""
+}
+
+// attachExportedFile attaches the real bytes of a file the user exported from
+// LINE, located by size (see exportedFiles). The attachment keeps the original
+// LINE filename for display, not the possibly-renamed export. Returns nil when
+// no match is found (the caller then keeps an index-only marker).
+func attachExportedFile(media *chatarchive.MediaArchive, files *exportedFiles, md msgMeta, conversation string, when time.Time) *archive.Attachment {
+	if media == nil || files == nil {
 		return nil
 	}
-	path := filepath.Join(filesDir, md.Name)
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return nil
-	}
-	if md.Size > 0 && info.Size() != md.Size {
+	path := files.find(md)
+	if path == "" {
 		return nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
 		return nil
 	}
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(md.Name), "."))
-	att, err := media.AddBytes(fmt.Sprintf("line-file-%d", md.PK), data, md.Name, "file", ext, conversation, when)
+	name := md.Name
+	if name == "" {
+		name = filepath.Base(path)
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+	att, err := media.AddBytes(fmt.Sprintf("line-file-%d", md.PK), data, name, "file", ext, conversation, when)
 	if err != nil {
 		return nil
 	}
-	att.OriginalName = md.Name
+	att.OriginalName = name
 	att.OriginalExtension = ext
 	return att
 }

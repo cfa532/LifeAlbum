@@ -60,6 +60,30 @@ for f in "$LINE_OUT_DIR/"*Messages__Line.sqlite; do [[ -f "$f" ]] && line_db="$f
 for f in "$LINE_OUT_DIR/"*Messages__UnifiedGroup.sqlite; do [[ -f "$f" ]] && ug_db="$f"; done
 [[ -n "$line_db" ]] || { log "no Line.sqlite in backup; nothing to push."; exit 0; }
 
+# 2b. Repair a torn WAL snapshot. iOS backs up LINE's WAL-mode SQLite files raw,
+#     so a backup taken while LINE is mid-write is inconsistent: the main file's
+#     header page count runs ahead of its body and the decrypted -wal is empty,
+#     which SQLite reports as "database disk image is malformed" even though every
+#     committed row is present in the main file. Rebuild a clean database from it
+#     with SQLite's recovery and read that. The decrypt is byte-faithful; this
+#     only reconciles the inconsistency iOS left in the snapshot, which is the
+#     standard way to read an iOS WAL backup.
+recover_if_torn() {
+  local db="$1"
+  sqlite3 "$db" 'PRAGMA schema_version;' >/dev/null 2>&1 && return 0
+  log "$(basename "$db") is a torn WAL snapshot; recovering it…"
+  local rec="$db.recovered"
+  rm -f "$rec"
+  sqlite3 "$db" .recover 2>/dev/null | sqlite3 "$rec" 2>/dev/null || true
+  if sqlite3 "$rec" 'PRAGMA schema_version;' >/dev/null 2>&1; then
+    mv -f "$rec" "$db"; rm -f "$db-wal" "$db-shm"
+  else
+    rm -f "$rec"; return 1
+  fi
+}
+recover_if_torn "$line_db" || { log "could not recover Line.sqlite; nothing to push."; exit 1; }
+[[ -n "$ug_db" ]] && { recover_if_torn "$ug_db" || { log "could not recover UnifiedGroup.sqlite; dropping it."; ug_db=""; }; }
+
 # 3. Media metadata (file names/sizes). Pure stdlib python reading the decrypted
 #    DB only — no Full Disk Access, no third-party packages.
 meta="$LINE_OUT_DIR/line_media_meta.json"

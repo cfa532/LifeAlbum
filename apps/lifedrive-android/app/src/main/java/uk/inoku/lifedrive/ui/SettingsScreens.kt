@@ -375,8 +375,10 @@ private fun siteUrl(path: String) =
     BackHandler(source.isNotEmpty()) { source = "" }
     val folders = model.backups.filter { it.folder }
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
-    // Chat app folders appear in the Chat backup section instead.
-    val archives = folders.filter { it.parent in roots && it.name != "iOS" && ChatApp.byFolder(it.name) == null || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
+    // Chat app folders appear in the Chat backup section instead. "LINE Media"
+    // is the retired Tier-1 media bucket; LINE now lives in the chat-apps
+    // section, so it is not listed as a sync source.
+    val archives = folders.filter { it.parent in roots && it.name != "iOS" && it.name != "LINE Media" && ChatApp.byFolder(it.name) == null || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
     Column { PageBar(if (source.isEmpty()) L("Synced devices") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
         leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {

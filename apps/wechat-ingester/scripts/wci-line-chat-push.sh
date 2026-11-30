@@ -91,23 +91,21 @@ if line_consistent "$line_db"; then
     rm -f "$zuser_cache.tmp"
   fi
 else
-  if [ ! -s "$zuser_cache" ]; then
-    log "snapshot torn and no cached contacts yet; keeping the last good archive. Back up after LINE has been idle (e.g. overnight) to seed names and avatars."
-    exit 0
-  fi
-  log "snapshot torn; recovering messages and overlaying cached contacts…"
+  log "snapshot torn; recovering messages…"
   rec="$line_db.recovered"; rm -f "$rec"
   sqlite3 "$line_db" .recover 2>/dev/null | sqlite3 "$rec" 2>/dev/null || true
   if ! sqlite3 "$rec" 'PRAGMA schema_version;' >/dev/null 2>&1; then
     rm -f "$rec"; log "recovery failed; keeping the last good archive."; exit 0
   fi
-  # Replace the recovered (empty) contacts table with the cached one. ZUSER.Z_PK
-  # is stable across backups, so ZMESSAGE.ZSENDER still resolves to the right name.
-  sqlite3 "$rec" 'DROP TABLE IF EXISTS ZUSER;' 2>/dev/null
-  sqlite3 "$rec" < "$zuser_cache" 2>/dev/null
-  overlaid=$(sqlite3 "$rec" 'select count(*) from ZUSER where ZMID is not null;' 2>/dev/null || echo 0)
-  if [ "${overlaid:-0}" -eq 0 ]; then
-    rm -f "$rec"; log "contact overlay failed; keeping the last good archive."; exit 0
+  # Overlay cached contacts when we have them, so names/avatars persist across
+  # torn snapshots (ZUSER.Z_PK is stable, so ZMESSAGE.ZSENDER still resolves).
+  # Once any consistent backup has seeded the cache, every later torn backup
+  # restores the same names, so names are never clobbered. Without a cache yet,
+  # push messages with whatever contacts the recovery holds, so recent messages
+  # still sync; the node keeps unchanged conversation files either way.
+  if [ -s "$zuser_cache" ]; then
+    sqlite3 "$rec" 'DROP TABLE IF EXISTS ZUSER;' 2>/dev/null
+    sqlite3 "$rec" < "$zuser_cache" 2>/dev/null
   fi
   mv -f "$rec" "$line_db"; rm -f "$line_db-wal" "$line_db-shm"
 fi

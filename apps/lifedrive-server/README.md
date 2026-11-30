@@ -127,6 +127,11 @@ On November 29 the direct APK advanced to Android **0.1.40 (43)**, CID
 carrying LINE chat backup, the chat-backup setup guides in Files, WeChat notes as
 cards, full-screen video through rotation, and shared-drive busy and download
 fixes. The release manifest is refreshed without an npm release.
+On November 30 the direct APK advanced to Android **0.1.41 (44)**, CID
+`QmV1PFyLEDcyzHpAP5h3zpkBDo2nm8vAkx25TqSGwd5e11`, size 12,257,658 bytes, SHA-256
+`4fce5e7967d1b6fba938b08f3cb754798924596a8e098c1eb1407dec841554b6`,
+carrying ledrive.org share links and the simpler Auto sync screen. The release
+manifest is refreshed without an npm release.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

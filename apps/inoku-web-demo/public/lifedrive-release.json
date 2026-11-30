@@ -5,11 +5,11 @@
   "command": "npx --yes @inoku/lepan@latest --upgrade",
   "androidUpdate": {
     "enabled": true,
-    "versionCode": 43,
-    "versionName": "0.1.40",
+    "versionCode": 44,
+    "versionName": "0.1.41",
     "size": 12257658,
-    "sha256": "3b78fa3f83828df32977864377e0872cda483c8b0e8f4357fe478708e08672aa",
-    "cid": "QmT3ykikMZLrYwgoRSBmYPGF3d8J1GJGGJsKPqL4Bat93o",
+    "sha256": "4fce5e7967d1b6fba938b08f3cb754798924596a8e098c1eb1407dec841554b6",
+    "cid": "QmV1PFyLEDcyzHpAP5h3zpkBDo2nm8vAkx25TqSGwd5e11",
     "mission": "minor"
   }
 }

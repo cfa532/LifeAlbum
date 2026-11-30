@@ -31,7 +31,8 @@ iPhone  --(Finder/USB encrypted backup)-->  Mac MobileSync backup
   from `ZUSER` (`ZCUSTOMNAME`/`ZADDRESSBOOKNAME`/`ZNAME` and `ZPICTUREURL`, the
   latter fetched from LINE's public CDN `obs.line-scdn.net/<path>/preview`);
   messages from `ZMESSAGE`; group names from `ZUNIFIEDGROUP`.
-- **Scheduler**: a launchd agent (`com.inoku.wci-line-chat-push`, every 6 h) runs
+- **Scheduler**: a launchd agent (`com.inoku.wci-line-chat-push`, hourly —
+  `StartInterval` 3600; was 6 h) runs
   the driver `scripts/wci-line-chat-push.sh` (installed at `~/.local/bin/`). It
   honors the phone's "Back up LINE" switch (`/LINE/control.json`). Freshness comes
   from Finder — the job reuses whatever MobileSync backup exists; it never

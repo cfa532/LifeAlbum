@@ -19,6 +19,18 @@ Apple's Simplified Chinese listing deliberately uses **LePan** because Apple
 rejected **乐盘** for that locale. Preserve this platform-specific exception.
 There is no separate Japanese store localization configured.
 
+### LeDrive as a second name
+
+The listing title stays **LePan**; LeDrive is carried as searchable text.
+Apple rejected `LeDrive` and `Le Drive` as app names on 2026-09-21 (taken), so on
+Apple LeDrive can only go in the subtitle and keywords, which change with a new
+app version (not done yet). On Google Play, the default `en-US` listing was sent
+for review on 2026-11-30 with the short description
+“LeDrive: browse files and back up photos to your own Leither storage node.” and
+a full description opening “LePan (LeDrive) keeps your files and memories on
+storage you control.” Other languages are unchanged. The domain `ledrive.org`
+serves share links (see [shared links](LIFEDRIVE_SHARED_LINKS.md)).
+
 Store listing names are separate from installed app labels and supported UI
 languages. Do not change bundle/package identifiers or internal LifeDrive
 identifiers when updating display names.

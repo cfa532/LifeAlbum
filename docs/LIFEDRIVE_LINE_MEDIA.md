@@ -1,5 +1,10 @@
 # LINE media archive (Tier-1)
 
+> **Retired.** Tier-1 is superseded by the Tier-2 chat backup
+> ([LIFEDRIVE_LINE_CHAT_BACKUP.md](LIFEDRIVE_LINE_CHAT_BACKUP.md)), which
+> attributes messages, contacts, avatars and files to each conversation. The
+> "LINE Media" bucket is hidden in both apps. This document is kept for history.
+
 Preserve the photos, videos and voice messages received in LINE chats before
 LINE's servers expire them (chat media is purged roughly 1–2 weeks after it is
 sent; once gone it is unrecoverable). LINE for Mac decodes received media and

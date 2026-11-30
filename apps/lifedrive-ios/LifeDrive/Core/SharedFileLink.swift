@@ -21,7 +21,7 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
             guard let https = canonical.url else { return nil }
             url = https
         }
-        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "lepan.org",
+        guard url.scheme?.lowercased() == "https", ["lepan.org", "ledrive.org"].contains(url.host?.lowercased() ?? ""),
               url.user == nil, url.password == nil, url.port == nil,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = url.path.split(separator: "/", omittingEmptySubsequences: false)

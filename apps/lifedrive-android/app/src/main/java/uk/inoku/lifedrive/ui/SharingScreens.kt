@@ -526,7 +526,7 @@ internal fun shareFailureText(error: Exception): String? {
         try {
             check(input.userInfo == null && input.port == -1)
             val uri = if (input.scheme == "lifedrive" && input.host in listOf("ipfs", "share")) Uri.parse("https://lepan.org/${input.host}${input.encodedPath}" + (input.encodedQuery?.let { "?$it" } ?: "")) else input
-            check(uri.scheme == "https" && uri.host == "lepan.org" && uri.pathSegments.size == 2 && uri.getQueryParameters("n").size <= 1) { L("This is not a LifeDrive share link.") }
+            check(uri.scheme == "https" && uri.host in listOf("lepan.org", "ledrive.org") && uri.pathSegments.size == 2 && uri.getQueryParameters("n").size <= 1) { L("This is not a LifeDrive share link.") }
             node = uri.getQueryParameter("n").orEmpty(); check(node.isEmpty() || node.matches(Regex("[A-Za-z0-9_-]{27}")))
             val id = uri.pathSegments[1]
             when (uri.pathSegments[0]) {

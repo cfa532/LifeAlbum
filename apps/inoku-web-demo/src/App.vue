@@ -1910,7 +1910,7 @@ function parseSharedLink(text:string):{token:string;node:string;cid:string;name:
       const token=url.hash.match(/^#share=([A-Za-z0-9_-]{22,64})$/)?.[1],node=url.searchParams.get("n")||"";
       return token&&isNodeId(node)?{token,node,cid:"",name:""}:null;
     }
-    if(url.protocol!=="https:"||url.hostname!=="lepan.org")return null;
+    if(url.protocol!=="https:"||(url.hostname!=="lepan.org"&&url.hostname!=="ledrive.org"))return null;
     const [empty,kind,value,extra]=url.pathname.split("/");
     if(empty!==""||extra!==undefined||!value)return null;
     const node=url.searchParams.get("n")||"";

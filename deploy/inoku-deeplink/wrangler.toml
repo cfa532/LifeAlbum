@@ -19,10 +19,15 @@ routes = [
   { pattern = "lepan.org/ja/*", zone_name = "lepan.org" },
   { pattern = "lepan.org/.well-known/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/apple-app-site-association", zone_name = "lepan.org" },
+  { pattern = "lepan.org/.well-known/assetlinks.json", zone_name = "lepan.org" },
   { pattern = "lepan.org/share/*", zone_name = "lepan.org" },
   { pattern = "lepan.org/ipfs/*", zone_name = "lepan.org" },
   { pattern = "lepan.org/download", zone_name = "lepan.org" },
-  { pattern = "lepan.org/download/*", zone_name = "lepan.org" }
+  { pattern = "lepan.org/download/*", zone_name = "lepan.org" },
+  # The whole ledrive.org host. The Worker keeps share/IPFS links and the two
+  # association files there and redirects every other path to lepan.org. A
+  # custom domain makes Cloudflare create the DNS record and certificate.
+  { pattern = "ledrive.org", custom_domain = true }
 ]
 
 # Bundle the existing compact app icon with the download page.

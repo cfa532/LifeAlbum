@@ -169,7 +169,14 @@ server-selected translation remains readable. Localized responses use private re
 bundled into the Worker at `/download/app-icon.png`; platform icons are inline
 SVGs. These page changes do not require a LifeDrive installer release.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
-`applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
+`applinks:lepan.org` and `applinks:ledrive.org`. The Worker also serves
+`/.well-known/assetlinks.json` for Android App Links with three signers: Play's
+original and upgraded app-signing keys and the direct APK key (lepan.org served
+none before 2026-11-30, so Android never verified its links). `ledrive.org` is a
+Worker custom domain: `/share/*`, `/ipfs/*` and the two association files are
+served there exactly as on lepan.org, and every other path redirects (301) to
+lepan.org. All three clients accept either host; links they create still use
+lepan.org. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
 For token shares the Worker redirects desktop browsers to the HTTP client
 with the sender node ID and the token in the URL fragment. On iOS the landing

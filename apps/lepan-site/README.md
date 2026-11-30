@@ -47,6 +47,13 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Redeployed on 2026-11-30 as Worker version `6e25e724-5670-4b93-82f8-08459c34a25b`
+from `deploy/inoku-deeplink` (repository Wrangler 4.92.0): added the
+`ledrive.org` custom domain (share/IPFS links and association files; every
+other path redirects to lepan.org) and `/.well-known/assetlinks.json` on both
+domains. Help pages unchanged. Verified live; Google's Digital Asset Links API
+returns three statements for each domain.
+
 Redeployed on 2026-11-17 as Worker version `3db60e04-b2b7-4c43-aae3-b292e0cd1a95`
 from `deploy/inoku-deeplink` (repository Wrangler 4.92.0), from 85cd24f: the
 support page's "Use LePan away from home" section now describes three levels

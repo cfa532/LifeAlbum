@@ -573,9 +573,11 @@ The following require device acceptance before a production release:
   needs bytes beyond the preview range. Android media codecs differ from iOS.
 - Background scheduling is controlled by Android and the phone manufacturer;
   it does not reproduce Apple's BGContinuedProcessingTask UI or guarantees.
-- Verified HTTPS links require an `lepan.org/.well-known/assetlinks.json` entry
-  for the chosen production signing certificate. The custom LifeDrive URI
-  routes are declared independently. No domain configuration was published.
+- Verified HTTPS links on `lepan.org` and `ledrive.org` rely on the
+  `/.well-known/assetlinks.json` that `deploy/inoku-deeplink/worker.js` serves,
+  which lists the Play app-signing and direct-APK certificates. A new signing
+  key must be added there. The custom LifeDrive URI routes are declared
+  independently.
 
 Android API references: [Storage Access Framework](https://developer.android.com/guide/topics/providers/document-provider),
 [background data transfer](https://developer.android.com/develop/background-work/background-tasks/data-transfer-options),

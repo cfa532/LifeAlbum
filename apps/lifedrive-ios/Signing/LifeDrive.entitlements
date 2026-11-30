@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:lepan.org</string>
+		<string>applinks:ledrive.org</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>

@@ -10,6 +10,23 @@ const association = {
   },
 };
 
+// Android App Links verification for the manifest's autoVerify filter. One
+// package, three signers: Google Play's original app-signing key (still in
+// Play's own Asset Links snippet), Play's upgraded classical key, and the
+// direct APK's key (Play Console > App integrity > App signing).
+const assetLinks = [{
+  relation: ["delegate_permission/common.handle_all_urls"],
+  target: {
+    namespace: "android_app",
+    package_name: "uk.inoku.lifedrive",
+    sha256_cert_fingerprints: [
+      "A9:43:B6:81:67:7B:EB:5F:6C:A7:24:9C:E2:DB:36:0D:0E:5E:CD:8E:30:2D:DC:6A:66:43:79:88:4B:BC:46:D6",
+      "C9:A6:94:68:92:99:58:42:34:C2:F3:52:C1:71:20:9B:04:5B:25:40:19:20:4D:33:B6:19:9F:82:20:ED:88:EB",
+      "94:D9:A7:DC:08:44:58:EA:04:E7:94:11:82:0A:E6:1A:80:CB:91:43:FF:1C:6B:8F:59:07:53:24:C9:26:89:01",
+    ],
+  },
+}];
+
 const installerFiles = new Map([
   ["/download/LePan-Setup-windows-x64.exe", "LePan-Setup-windows-x64.exe"],
   ["/download/LePan-Setup-macos-arm64.pkg", "LePan-Setup-macos-arm64.pkg"],
@@ -77,6 +94,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405 });
+    // ledrive.org is a second name for shared links only; the site lives on lepan.org.
+    if (url.hostname === "ledrive.org" &&
+        !/^\/(share|ipfs)\/|^\/(\.well-known\/)?apple-app-site-association$|^\/\.well-known\/assetlinks\.json$/.test(url.pathname)) {
+      url.hostname = "lepan.org";
+      return Response.redirect(url.toString(), 301);
+    }
     if (url.pathname === "/index.html") {
       url.pathname = "/";
       return Response.redirect(url.toString(), 308);
@@ -147,6 +170,11 @@ export default {
     if (url.pathname === androidPackage.path) return downloadInstaller(request, androidPackage.file, androidPackage);
     if (["/.well-known/apple-app-site-association", "/apple-app-site-association"].includes(url.pathname)) {
       return new Response(request.method === "HEAD" ? null : JSON.stringify(association), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },
+      });
+    }
+    if (url.pathname === "/.well-known/assetlinks.json") {
+      return new Response(request.method === "HEAD" ? null : JSON.stringify(assetLinks), {
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },
       });
     }

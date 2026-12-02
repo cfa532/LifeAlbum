@@ -19,7 +19,7 @@ if [[ $target == both || $target == shanghai ]]; then
   echo "== lepan.org.cn (Shanghai)"
   python3 deploy/lepan-china/build.py
   release="$(date +%Y%m%d-%H%M%S)-site"
-  rsync -a -e "ssh -i $KEY" deploy/lepan-china/dist/ "$HOST:$WEB/releases/$release/"
+  rsync -a --exclude .DS_Store -e "ssh -i $KEY" deploy/lepan-china/dist/ "$HOST:$WEB/releases/$release/"
   scp -i "$KEY" deploy/lepan-china/nginx.conf "$HOST:/etc/nginx/sites-available/lepan.org.cn"
   # Files are made readable for nginx, the config is validated before anything changes; the release switch is atomic and old releases stay for rollback.
   ssh -i "$KEY" "$HOST" "chmod -R a+rX $WEB/releases/$release && nginx -t && systemctl reload nginx && ln -sfn $WEB/releases/$release $WEB/current.new && mv -T $WEB/current.new $WEB/current && readlink $WEB/current"

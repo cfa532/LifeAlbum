@@ -84,6 +84,28 @@ were preserved.
 
 ## Deployment record
 
+2026-12-02: published release `20261202-085853-site`, built from the working tree
+that became the commit after 8c0eb09, matching lepan.org Worker version
+`39ab3b5f`. The GitHub topic now links the public source repository
+cfa532/LifeAlbum and only says that the source code is there. All 21 files'
+SHA-256 matched the build. Verified live on the Chinese and English support
+pages, homepages, privacy, data deletion and the download choosers. Nginx
+validation passed. Previous release `20261202-002440-site` kept for rollback.
+Committed and pushed to main after the deploys.
+
+2026-12-02: published release `20261202-002440-site`, built from the working tree
+that became the commit after 8c0eb09, matching lepan.org Worker version
+`ab35e16f`. The support page (Chinese and English) gains a GitHub topic in
+"需要时再深入了解" / "Learn more as you need it", linking the public
+cfa532/lifedrive-installer repository. All 21 files' SHA-256 matched the build.
+`build.py` no longer copies `.DS_Store` and `deploy/deploy-sites.sh` excludes it
+from the upload, so this release carries none; six earlier releases on the
+server still contain one. Verified live on the Chinese and English support
+pages, homepages, privacy, data deletion and the download choosers, with CSS and
+the ICP footer. Nginx validation passed. Previous release
+`20261117-115052-ports` kept for rollback. Committed and pushed to main after
+the deploys.
+
 2026-11-11: published release `20261111-142626-leither-port` from 6d38359:
 step 5 and the homepage say to forward the port "to the port of Leither
 service". Checksums matched; verified live on the Chinese and English

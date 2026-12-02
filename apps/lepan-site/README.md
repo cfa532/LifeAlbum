@@ -47,6 +47,25 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Redeployed later on 2026-12-02 as Worker version `39ab3b5f-974a-42a6-88dd-8692070b1776`
+(same directory, Wrangler and working-tree state): now that the source
+repository is public, the GitHub topic links `cfa532/LifeAlbum` only and says
+that LePan's source code is there; the installer, Releases, user-manual and
+issue-tracker links are gone. All four languages. Verified live, and the
+lepan.org.cn mirror release `20261202-085853-site` was published at the same
+time. For about a minute after the deploy, one Cloudflare data center (PDX)
+still returned the previous version while another (SJC) returned the new one,
+so check more than one request right after publishing.
+
+Redeployed on 2026-12-02 as Worker version `ab35e16f-6ed5-476f-a440-0cd3f8b911ab`
+from `deploy/inoku-deeplink` (repository Wrangler 4.92.0), from the working tree
+that became the commit after 8c0eb09: the support page's "Learn more as you
+need it" section gains a GitHub topic, placed before Troubleshooting, in all
+four languages. It links the public `cfa532/lifedrive-installer` repository, its
+Releases, its English user manual and its issue tracker. Only the four support
+pages changed. Verified live; the lepan.org.cn mirror release
+`20261202-002440-site` was published the same day. GitHub Pages were not touched.
+
 Redeployed on 2026-11-30 as Worker version `6e25e724-5670-4b93-82f8-08459c34a25b`
 from `deploy/inoku-deeplink` (repository Wrangler 4.92.0): added the
 `ledrive.org` custom domain (share/IPFS links and association files; every

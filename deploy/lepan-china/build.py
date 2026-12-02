@@ -11,7 +11,7 @@ icp_footer = '<p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noope
 (out / 'en').mkdir(parents=True, exist_ok=True)
 (out / 'assets').mkdir(exist_ok=True)
 shutil.copyfile(source / 'assets/icon.png', out / 'assets/icon.png')
-shutil.copytree(source / 'assets/screens', out / 'assets/screens', dirs_exist_ok=True)
+shutil.copytree(source / 'assets/screens', out / 'assets/screens', dirs_exist_ok=True, ignore=shutil.ignore_patterns('.DS_Store'))
 css = (source / 'style.css').read_text() + '\n.language-switch{white-space:nowrap}html[lang="zh-CN"] .home h1{letter-spacing:-.02em}html[lang="zh-CN"] body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}\n'
 (out / 'style.css').write_text(css)
 shutil.copyfile(source / 'site.js', out / 'site.js')

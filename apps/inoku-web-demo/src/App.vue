@@ -151,7 +151,7 @@ const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
 
-const activeView=ref<View>("files"), networkVisit=ref(0), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), trashViewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified"), sortAscending=ref(false);
+const activeView=ref<View>("files"), networkVisit=ref(0), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), trashViewMode=ref<"grid"|"list">("grid"), sortBy=ref("Name"), sortAscending=ref(true);
 const requestedFilePage=ref(1), filePageSize=ref(50), filesHeading=ref<HTMLElement|null>(null);
 const folderLoading=ref(false), folderLoadError=ref(""), searchLoading=ref(false), folderChoicesLoading=ref(false);
 let folderListingRun=0, searchListingRun=0, folderChoicesRun=0, trashListingRun=0;
@@ -211,9 +211,11 @@ const currentFolder=computed(()=>folderId.value?items.value.find(i=>i.id===folde
 const crumbs=computed(()=>{const out:Item[]=[];let cur=currentFolder.value;while(cur){out.unshift(cur);cur=cur.parentId?items.value.find(i=>i.id===cur?.parentId)??null:null}return out});
 // One direction for every key, as the phone apps sort: ascending comparison
 // per key with a name tiebreak, flipped whole by the toolbar's arrow toggle.
-function sorted(values:Item[]){
+// Files opens by name, A to Z, like the phones; the Trash page has no sort control
+// of its own and stays newest first, as the phones' trash opens.
+function sorted(values:Item[],key=sortBy.value,ascending=sortAscending.value){
   // Track the selected key and direction even if sorting does not call the comparator.
-  const key=sortBy.value,direction=sortAscending.value?1:-1;
+  const direction=ascending?1:-1;
   const compare=(a:Item,b:Item)=>key==="Name"?a.name.localeCompare(b.name):key==="Size"?(a.sizeBytes-b.sizeBytes||a.name.localeCompare(b.name)):key==="Type"?(a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name)):((key==="Original date"?(a.originalAt??a.modifiedAt)-(b.originalAt??b.modifiedAt):a.modifiedAt-b.modifiedAt)||a.name.localeCompare(b.name));
   return [...values].sort((a,b)=>compare(a,b)*direction);
 }
@@ -227,7 +229,7 @@ const selectedItems=computed(()=>folderItems.value.filter(item=>selectedIds.valu
 const folderSelected=computed(()=>folderItems.value.length>0&&selectedItems.value.length===folderItems.value.length);
 const indexedSearch=ref<{query:string;ids:Set<string>}|null>(null);
 const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(!indexedSearch.value||indexedSearch.value.query!==q||searchContents.value||!i.remoteId||indexedSearch.value.ids.has(i.remoteId))&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q)||contentMatches.value.has(i.id))))});
-const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt)));
+const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt),"Recently modified",false));
 const thumbnailItems=computed(()=>activeView.value==="files"?pagedFolderItems.value:activeView.value==="search"?searchItems.value:[]);
 const networkShareItem=ref<{drive:NetworkDrive;entry:NetworkEntry}|null>(null);
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
@@ -1512,7 +1514,7 @@ function removeTransfer(t:Transfer){
 }
 function clearCompleted(){if(!completeTransfers.value.length||!confirm(t("Clear completed transfers from this activity list?")))return;transfers.value=transfers.value.filter(t=>t.status!=="complete");notify(t("Completed transfers cleared."))}
 function setKindFilter(kind:"all"|Kind){kindFilter.value=kind;if(kind==="all")protectionFilter.value="all"}
-function resetFilters(){kindFilter.value="all";protectionFilter.value="all";sortBy.value="Recently modified";sortAscending.value=false}
+function resetFilters(){kindFilter.value="all";protectionFilter.value="all";sortBy.value="Name";sortAscending.value=true}
 function itemLocation(item:Item){return items.value.find(parent=>parent.id===item.parentId)?.name??t("Files")}
 function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
 async function openSharedItem(){

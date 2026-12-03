@@ -274,13 +274,18 @@ class AppModel(val context: Context) {
     private fun fileSortKey(path: String, area: String, deleted: Boolean) =
         listOf(identity?.scope ?: "unpaired", area, if (deleted) "trash" else "folder", path).joinToString("\u001f")
 
+    // A folder with no saved choice: Files and network drives by name, A to Z; backups and
+    // both trashes by modified date, newest first. The same defaults as iOS.
+    private fun defaultFileSort(area: String, deleted: Boolean) =
+        if (area == "backups" || deleted) FileSort("Date", false) else FileSort("Name", true)
+
     fun fileSort(path: String, area: String, deleted: Boolean): FileSort =
-        folderSorts[fileSortKey(path, area, deleted)] ?: FileSort("Date", false)
+        folderSorts[fileSortKey(path, area, deleted)] ?: defaultFileSort(area, deleted)
 
     fun chooseFileSort(path: String, area: String, deleted: Boolean, field: String) {
         if (field !in setOf("Date", "Original date", "Name", "Size", "Type")) return
         val key = fileSortKey(path, area, deleted)
-        val current = folderSorts[key] ?: FileSort("Date", false)
+        val current = folderSorts[key] ?: defaultFileSort(area, deleted)
         folderSorts[key] = if (current.field == field) current.copy(ascending = !current.ascending)
         else current.copy(field = field)
         persistFolderSorts()

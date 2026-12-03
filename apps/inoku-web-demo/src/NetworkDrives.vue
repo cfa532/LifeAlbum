@@ -26,7 +26,8 @@ const entries = ref<NetworkEntry[]>([]);
 const loading = ref(false), error = ref("");
 const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
-const sortBy = ref("Recently modified"), ascending = ref(false);
+// Opens by name, A to Z, as Files and the phones do.
+const sortBy = ref("Name"), ascending = ref(true);
 const page = ref(1), pageSize = ref(50);
 const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean; videoWaiting?: boolean; progress?: number | null } | null>(null);
 const busy = ref("");

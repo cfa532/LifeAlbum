@@ -1218,8 +1218,7 @@ final class AppModel: ObservableObject {
         return false
     }
 
-    /// The same choices the web client offers in its files toolbar, led by the
-    /// date order it also opens on.
+    /// The same choices the web client offers in its files toolbar.
     enum SortOrder: String, CaseIterable, Identifiable, Codable {
         case date = "Date"
         case originalDate = "Original date"
@@ -1236,8 +1235,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Each folder remembers its own ordering for the current identity and
-    /// storage area. A folder with no saved choice keeps the established
-    /// default: newest first.
+    /// storage area. A folder with no saved choice opens on its area's default.
     private static let sortPreferencesStoreKey = "lifedrive.files.sortPreferences.v1"
     @Published private var sortPreferences: [String: SortPreference] = {
         guard let data = UserDefaults.standard.data(forKey: sortPreferencesStoreKey),
@@ -1257,15 +1255,23 @@ final class AppModel: ObservableObject {
             .joined(separator: "\u{1F}")
     }
 
+    /// Files and network drives open by name, A to Z, the way people find a
+    /// document they filed. Backups and both trashes open newest first, since
+    /// what matters there is what changed or went most recently.
+    private func defaultSortPreference(area: DriveArea, deleted: Bool) -> SortPreference {
+        if case .files = area, !deleted { return SortPreference(order: .name, ascending: true) }
+        return SortPreference(order: .date, ascending: false)
+    }
+
     func sortPreference(for parentPath: String, area: DriveArea = .files, deleted: Bool = false) -> SortPreference {
         sortPreferences[sortPreferenceKey(for: parentPath, area: area, deleted: deleted)]
-            ?? SortPreference(order: .date, ascending: false)
+            ?? defaultSortPreference(area: area, deleted: deleted)
     }
 
     func chooseSort(_ order: SortOrder, for parentPath: String, area: DriveArea = .files,
                     deleted: Bool = false) {
         let key = sortPreferenceKey(for: parentPath, area: area, deleted: deleted)
-        var preference = sortPreferences[key] ?? SortPreference(order: .date, ascending: false)
+        var preference = sortPreferences[key] ?? defaultSortPreference(area: area, deleted: deleted)
         if preference.order == order { preference.ascending.toggle() }
         else { preference.order = order }
         sortPreferences[key] = preference

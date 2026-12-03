@@ -486,6 +486,8 @@ class AppModel(val context: Context) {
         identity?.let { held ->
             WorkManager.getInstance(context).cancelAllWorkByTag(held.scope)
             context.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
+            // The workers cancelled above leave their rows as they were; nothing will finish them.
+            context.getSharedPreferences("file-copies-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("metadata-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
             File(context.cacheDir, "drive-${held.scope}").deleteRecursively()
             CoverCache.forget(context, held.scope)

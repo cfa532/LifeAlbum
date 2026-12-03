@@ -471,7 +471,7 @@ final class NodeConnection: ObservableObject {
     /// first attempt did land and only its reply was lost. Without an ID the node
     /// would use each attempt's nonce, and the change would simply run twice.
     nonisolated static func replayable(_ op: String, _ values: [String: String]) -> Bool {
-        readOnly(op) || (["folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge"].contains(op)
+        readOnly(op) || (["folder_create", "object_move", "object_copy", "backup_copy_to_files", "object_trash", "trash_restore", "object_purge"].contains(op)
                          && values["operation_id"] != nil)
     }
     nonisolated static func readOnly(_ op: String) -> Bool {

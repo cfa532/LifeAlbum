@@ -409,13 +409,6 @@ actor DriveClient {
         return (record["object"].flatMap { tagged($0) })
     }
 
-    func createNetworkCopyFolder(named name: String, in parent: String) async throws {
-        let result = try await run("folder_create", ["name": name, "parent_path": parent])
-        guard result["object"] != nil, result["changed"]?.boolValue != false else {
-            throw HouseholdError(L("An item with that name already exists in the destination folder."))
-        }
-    }
-
     func move(_ path: String, to parent: String, named name: String) async throws {
         _ = try await run("object_move", ["source_path": path, "destination_parent": parent, "name": name])
     }

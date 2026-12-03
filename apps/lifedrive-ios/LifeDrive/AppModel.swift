@@ -144,14 +144,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var fileCopies: [FileCopyActivity] = []
     private var copyTasks: [UUID: Task<Void, Never>] = [:]
     private var lastCopyTask: Task<Void, Never>?
-    private lazy var copyBackground: ContinuedTransferExecution = {
-        let background = ContinuedTransferExecution(.copies)
-        background.didExpire = { [weak self] in
-            self?.cancelFileCopies()
-            self?.message = L("Copying was interrupted. Try Copy to Files again.")
-        }
-        return background
-    }()
+    /// Keeps sending copy orders after the app leaves the screen (iOS 26). When
+    /// iOS ends it, the orders not yet sent wait with the suspended app and go out
+    /// when it is back; the node keeps a receipt for each, so one cut off in flight
+    /// is repeated safely. Nothing about that is the person's concern.
+    private lazy var copyBackground = ContinuedTransferExecution(.copies)
 
     /// Keeps emptying a trash after the app leaves the screen (iOS 26). The
     /// system Stop button or expiry ends it between items; what was deleted
@@ -169,20 +166,27 @@ final class AppModel: ObservableObject {
         copyBackground.finish(success: false)
     }
 
-    private func enqueueFileCopy(name: String, destination: String, background: Bool = true,
+    /// In-Files copies are sent one after another inside the background session.
+    /// A network-drive copy (`watchesNode`) is one order the node then carries out
+    /// by itself, possibly for hours: its row only watches, so it neither waits for
+    /// other copies nor holds them up, and needs no background session.
+    private func enqueueFileCopy(name: String, destination: String, watchesNode: Bool = false,
                                  operation: @escaping @MainActor (UUID) async throws -> Void) {
         guard let expected = identity else { message = L("Connect to your node first."); return }
         let generation = contentGeneration
-        let id = UUID(), previous = lastCopyTask
+        let id = UUID(), previous = watchesNode ? nil : lastCopyTask
         fileCopies.append(FileCopyActivity(id: id, name: name, destination: destination, fileName: name))
-        if background { _ = copyBackground.request() }
+        if !watchesNode { _ = copyBackground.request() }
         let task = Task { [weak self] in
             await previous?.value
             guard let self else { return }
             defer {
+                // The last in-Files copy ends the background session; a network
+                // watch still running does not need it.
+                let last = self.copyTasks[id] != nil && self.lastCopyTask == self.copyTasks[id]
                 self.copyTasks[id] = nil
                 self.fileCopies.removeAll { $0.id == id }
-                if self.fileCopies.isEmpty { self.copyBackground.finish(success: true); self.lastCopyTask = nil }
+                if last { self.copyBackground.finish(success: true); self.lastCopyTask = nil }
             }
             guard !Task.isCancelled, self.identity == expected, self.contentGeneration == generation else { return }
             do { try await operation(id) }
@@ -190,7 +194,8 @@ final class AppModel: ObservableObject {
                 if !Task.isCancelled, self.identity == expected, self.contentGeneration == generation { self.report(error) }
             }
         }
-        copyTasks[id] = task; lastCopyTask = task
+        copyTasks[id] = task
+        if !watchesNode { lastCopyTask = task }
     }
 
     func startFileCopy(_ objects: [DriveObject], to destination: String) {
@@ -200,68 +205,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func startNetworkCopy(_ target: NetworkShareTarget, to destination: String, named name: String) async {
-        // A node that copies whole folders by itself needs no background session:
-        // the work runs there whatever happens to this phone. Ask before
-        // enqueueing, because the session request belongs to the phone-driven
-        // path only.
-        var nodeRunsIt = false
-        if let client, let capabilities = try? await client.householdCall("network.list") {
-            nodeRunsIt = capabilities["import_folder"]?.boolValue == true
-        }
-        enqueueFileCopy(name: name, destination: destination, background: !nodeRunsIt) { [weak self] id in
+    func startNetworkCopy(_ target: NetworkShareTarget, to destination: String, named name: String) {
+        enqueueFileCopy(name: name, destination: destination, watchesNode: true) { [weak self] id in
             guard let self else { return }
             try await self.copyNetworkToFiles(target, to: destination, named: name) { file, bytes, total in
                 guard let index = self.fileCopies.firstIndex(where: { $0.id == id }) else { return }
                 self.fileCopies[index].fileName = file
                 self.fileCopies[index].bytes = bytes; self.fileCopies[index].total = total
-                if total > 0 { self.copyBackground.update(fraction: Double(bytes) / Double(total), message: file) }
             }
-        }
-    }
-
-    /// The node copies the whole tree itself: one command starts the job, and
-    /// this loop only watches while the app is open. When the app is not open
-    /// nothing is lost; the files appear in the destination folder regardless.
-    private func runNodeFolderImport(_ client: DriveClient, target: NetworkShareTarget, to parent: String,
-                                     named name: String, progress: (String, Int64, Int64) -> Void) async throws {
-        let begun = try await client.householdCall("network.import_folder",
-            ["id": target.drive.id, "path": target.entry.path, "destination_parent": parent, "name": name,
-             "operation_id": UUID().uuidString])
-        guard let jobID = begun["job_id"]?.stringValue, !jobID.isEmpty else {
-            throw HouseholdError(L("The node refused this request."))
-        }
-        // The command took; say so at once, because this may be the last moment
-        // the person looks at the app before walking away.
-        showToast(L("Copying in the backend."))
-        progress(name, 0, 0)
-        var unreachable = 0
-        while true {
-            try Task.checkCancellation()
-            if isForeground, let status = try? await client.householdCall("network.import_status",
-                ["id": jobID, "operation_id": UUID().uuidString]) {
-                unreachable = 0
-                let file = status["current"]?.stringValue ?? name
-                let done = Int64(status["bytes_done"]?.intValue ?? 0)
-                let total = Int64(status["bytes_total"]?.intValue ?? 0)
-                progress(file, total > 0 ? done : 0, total)
-                switch status["state"]?.stringValue ?? "" {
-                case "complete":
-                    await refresh()
-                    if !copyBackground.isGranted { showToast(L("Copied to {0}", parent)) }
-                    return
-                case "failed":
-                    if let error = status["error"]?.stringValue, !error.isEmpty { throw HouseholdError(error) }
-                    throw HouseholdError(L("The request could not be completed."))
-                default: break
-                }
-            } else {
-                // A backgrounded app does not ask; a node that stops answering
-                // altogether ends the watch, never the copy itself.
-                unreachable += isForeground ? 1 : 0
-                if unreachable > 20 { throw HouseholdError(L("Your node could not be reached.")) }
-            }
-            try await Task.sleep(for: .seconds(3))
         }
     }
 
@@ -2176,111 +2127,51 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The node imports directly from SMB into the private Files catalog.
+    /// The node copies the whole tree from SMB into Files by itself: one order
+    /// starts its job, and this loop only shows progress while the app is open.
+    /// The copy goes on whatever happens to the phone -- background, suspension,
+    /// a lost connection, which the Offline row reports -- so the watch ends only
+    /// on the node's own answer.
     func copyNetworkToFiles(_ target: NetworkShareTarget, to parent: String, named name: String,
                             progress: (String, Int64, Int64) -> Void) async throws {
         guard let client else { throw HouseholdError(L("Connect to your node first.")) }
-        let expected = identity
-        let generation = contentGeneration
-        func current() throws {
-            try Task.checkCancellation()
-            guard identity == expected, contentGeneration == generation else {
-                throw HouseholdError(L("The drive changed. Refresh it before retrying; local files are preserved."))
-            }
-        }
-        func call(_ op: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
-            try current()
-            var values = values
-            values["operation_id"] = UUID().uuidString
-            let result = try await client.householdCall(op, values)
-            try current()
-            return result
-        }
-        let capabilities = try await call("network.list")
-        guard capabilities["import_to_files"]?.boolValue == true else {
+        let capabilities = try await client.householdCall("network.list")
+        guard capabilities["import_folder"]?.boolValue == true else {
             throw HouseholdError(L("Upgrade this node before copying files from a network drive."))
         }
-        if capabilities["import_folder"]?.boolValue == true {
-            // The node plans and copies the whole tree itself. The phone's own
-            // write pause and background session do not apply: nothing about
-            // this copy runs on the phone.
-            try await runNodeFolderImport(client, target: target, to: parent, named: name, progress: progress)
-            return
+        let begun = try await client.householdCall("network.import_folder",
+            ["id": target.drive.id, "path": target.entry.path, "destination_parent": parent, "name": name,
+             "operation_id": UUID().uuidString])
+        guard let jobID = begun["job_id"]?.stringValue, !jobID.isEmpty else {
+            throw HouseholdError(L("The node refused this request."))
         }
-        await autoSync.beginUserWrite()
-        defer { autoSync.endUserWrite() }
-        var occupied = Set(try await client.list(requireComplete: true).map(\.path))
-        try current()
-        // List the whole tree first, then copy it. Progress then covers every
-        // byte of the copy and rises file after file: iOS ends a background
-        // (continued processing) task whose progress stops advancing, and a
-        // per-file fraction fell back to 0 for each new file.
-        struct Step { let entry: NetworkEntry; let parent: String; let name: String }
-        var steps: [Step] = []
-        var visited = Set<String>()
-        func plan(_ entry: NetworkEntry, into parent: String, name: String, depth: Int) async throws {
-            try current()
-            guard depth <= 128, !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
-                throw HouseholdError(L("Invalid file name"))
+        // The order took; say so at once, because this may be the last moment
+        // the person looks at the app before walking away.
+        showToast(L("Copying in the backend."))
+        progress(name, 0, 0)
+        while true {
+            try Task.checkCancellation()
+            if isForeground {
+                do {
+                    let status = try await client.householdCall("network.import_status",
+                        ["id": jobID, "operation_id": UUID().uuidString])
+                    let file = status["current"]?.stringValue ?? name
+                    let done = Int64(status["bytes_done"]?.intValue ?? 0)
+                    let total = Int64(status["bytes_total"]?.intValue ?? 0)
+                    progress(file, total > 0 ? done : 0, total)
+                    switch status["state"]?.stringValue ?? "" {
+                    case "complete":
+                        await refresh()
+                        showToast(L("Copied to {0}", parent))
+                        return
+                    case "failed":
+                        if let error = status["error"]?.stringValue, !error.isEmpty { throw HouseholdError(error) }
+                        throw HouseholdError(L("The request could not be completed."))
+                    default: break
+                    }
+                } catch where NodeConnection.connectionFailure(error) {}
             }
-            let destination = (parent == "/" ? "" : parent) + "/" + name
-            guard occupied.insert(destination).inserted else {
-                throw HouseholdError(L("An item with that name already exists in the destination folder."))
-            }
-            steps.append(Step(entry: entry, parent: parent, name: name))
-            guard entry.folder else { return }
-            guard visited.insert(entry.path).inserted else { throw HouseholdError("Repeated network folder") }
-            let listing = try await call("network.browse", ["id": target.drive.id, "path": entry.path])
-            guard let rows = listing["entries"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
-            for row in rows {
-                let child = NetworkEntry(row)
-                guard (child.path as NSString).deletingLastPathComponent == entry.path else { throw HouseholdError("Invalid network path") }
-                try await plan(child, into: destination, name: child.name, depth: depth + 1)
-            }
-        }
-        // Each file counts at least one unit, so empty files still advance progress.
-        func weight(_ entry: NetworkEntry) -> Int64 { max(entry.size, 1) }
-        func copy(_ step: Step, done: Int64, total: Int64) async throws {
-            let entry = step.entry
-            if entry.folder {
-                try await client.createNetworkCopyFolder(named: step.name, in: step.parent)
-                try current()
-                return
-            }
-            progress(entry.name, done, total)
-            let begun = try await call("network.import", ["id": target.drive.id, "path": entry.path, "version": entry.version,
-                "size": String(entry.size), "destination_parent": step.parent, "name": step.name])
-            guard let uploadID = begun["upload_id"]?.stringValue, !uploadID.isEmpty else {
-                throw HouseholdError(L("The node refused this request."))
-            }
-            do {
-                while true {
-                    let result = try await call("network.import_step", ["upload_id": uploadID])
-                    progress(entry.name, done + min(entry.size, max(0, result["next_offset"]?.intValue ?? 0)), total)
-                    if result["storage_state"]?.stringValue == "committed",
-                       let cid = result["object"]?.mapValue?["content_id"]?.stringValue, !cid.isEmpty { break }
-                    if result["storage_state"]?.stringValue != "receiving" { try await Task.sleep(for: .seconds(1)) }
-                }
-            } catch {
-                if identity == expected, contentGeneration == generation {
-                    _ = try? await client.householdCall("upload_abort", ["upload_id": uploadID])
-                }
-                throw error
-            }
-        }
-        do {
-            try await plan(target.entry, into: parent, name: name, depth: 0)
-            let total = max(1, steps.filter { !$0.entry.folder }.reduce(Int64(0)) { $0 + weight($1.entry) })
-            var done: Int64 = 0
-            for step in steps {
-                try await copy(step, done: done, total: total)
-                if !step.entry.folder { done += weight(step.entry); progress(step.entry.name, done, total) }
-            }
-            await refresh()
-            if !copyBackground.isGranted { showToast(L("Copied to {0}", parent)) }
-        } catch {
-            if identity == expected, contentGeneration == generation { await refresh() }
-            throw error
+            try await Task.sleep(for: .seconds(3))
         }
     }
 

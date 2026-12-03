@@ -52,7 +52,12 @@ object FileCopies {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .addTag(credential.scope).build()
         try {
-            WorkManager.getInstance(c).enqueueUniqueWork("file-copies-${credential.scope}", ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
+            // In-Files copies run one after another. A network-drive copy only watches
+            // the node's own job, which can take hours, so it waits for no other copy
+            // and holds none up.
+            val work = WorkManager.getInstance(c)
+            if (item.network) work.enqueueUniqueWork("file-copy-${credential.scope}-$id", ExistingWorkPolicy.KEEP, request).result.get()
+            else work.enqueueUniqueWork("file-copies-${credential.scope}", ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
         } catch (e: Exception) {
             row.put("state", "failed"); save(c, credential.scope, row); throw e
         }
@@ -90,7 +95,6 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             val response = client.call(op, values)
             currentCoroutineContext().ensureActive(); current(); return response
         }
-        var uploadID: String? = null
         try {
             current()
             notifications.createNotificationChannel(NotificationChannel("file-copies", L("Copy to Files"), NotificationManager.IMPORTANCE_LOW))
@@ -98,59 +102,32 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             if (!item.network) {
                 val source = DriveClient(c, credential, if (item.area == "backups") "files" else item.area)
                 val expectation = if (item.raw.has("revision")) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
+                // One operation ID per job: when Android runs this worker again, the
+                // node answers the repeat from its receipt instead of copying twice.
                 source.call(if (item.area == "backups") "backup_copy_to_files" else "object_copy",
-                    mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name) + expectation)
+                    mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name, "operation_id" to "copy-$id") + expectation)
                 currentCoroutineContext().ensureActive(); current()
             } else {
-                val capabilities = call("network.list")
-                check(capabilities.optBoolean("import_to_files")) { L("Upgrade this node before copying files from a network drive.") }
-                if (capabilities.optBoolean("import_folder")) {
-                    // The node copies the tree itself; this worker only watches,
-                    // so the copy continues even if Android stops the app.
-                    val begun = call("network.import_folder", mapOf("id" to item.driveID, "path" to item.path,
-                        "destination_parent" to destination, "name" to name))
-                    val jobID = begun.optString("job_id")
+                // The node copies the tree itself. This worker places the order once,
+                // keeps the node's job ID with the row, and from then on only watches,
+                // so a rerun after Android stopped it watches the same copy.
+                var jobID = row.optString("node_job")
+                if (jobID.isEmpty()) {
+                    check(call("network.list").optBoolean("import_folder")) { L("Upgrade this node before copying files from a network drive.") }
+                    jobID = call("network.import_folder", mapOf("id" to item.driveID, "path" to item.path,
+                        "destination_parent" to destination, "name" to name)).optString("job_id")
                     check(jobID.isNotEmpty()) { L("The node refused this request.") }
-                    report(name)
-                    while (true) {
-                        currentCoroutineContext().ensureActive(); current()
-                        val status = call("network.import_status", mapOf("id" to jobID))
-                        report(status.optString("current", name), status.optLong("bytes_done"), maxOf(1L, status.optLong("bytes_total")))
-                        when (status.optString("state")) {
-                            "complete" -> break
-                            "failed" -> throw IllegalStateException(status.optString("error").ifEmpty { L("The request could not be completed.") })
-                        }
-                        delay(3000)
-                    }
-                } else {
-                val occupied = client.list().map { it.path }.toMutableSet(); current()
-                val visited = mutableSetOf<String>()
-                suspend fun copy(source: DriveObject, parent: String, targetName: String, depth: Int) {
-                    currentCoroutineContext().ensureActive(); current(); validName(targetName)
-                    check(depth <= 128) { "Network folder nesting is too deep" }
-                    val target = childOf(parent, targetName)
-                    check(occupied.add(target)) { L("An item with that name already exists in the destination folder.") }
-                    if (source.folder) {
-                        check(visited.add(source.path)) { "Repeated network folder" }; report(source.name)
-                        val children = call("network.browse", mapOf("id" to source.driveID, "path" to source.path)).rows("entries").map { networkEntry(source.driveID, it) }
-                        val made = call("folder_create", mapOf("parent_path" to parent, "name" to targetName))
-                        check(made.has("object") && made.optBoolean("changed", true)) { L("An item with that name already exists in the destination folder.") }
-                        for (child in children) { check(child.parent == source.path) { "Invalid network path" }; copy(child, target, child.name, depth + 1) }
-                    } else {
-                        report(source.name, 0, source.size)
-                        val begun = call("network.import", mapOf("id" to source.driveID, "path" to source.path, "version" to source.cid,
-                            "size" to source.size.toString(), "destination_parent" to parent, "name" to targetName))
-                        uploadID = begun.optString("upload_id").also { check(it.isNotEmpty()) { L("The node refused this request.") } }
-                        while (true) {
-                            val result = call("network.import_step", mapOf("upload_id" to uploadID!!))
-                            report(source.name, result.optLong("next_offset").coerceIn(0, source.size), source.size)
-                            if (result.optString("storage_state") == "committed" && result.optJSONObject("object")?.optString("content_id").orEmpty().isNotEmpty()) break
-                            if (result.optString("storage_state") != "receiving") delay(1000)
-                        }
-                        uploadID = null
-                    }
+                    row.put("node_job", jobID); FileCopies.save(c, account, row)
                 }
-                copy(item, destination, name, 0)
+                while (true) {
+                    currentCoroutineContext().ensureActive(); current()
+                    val status = call("network.import_status", mapOf("id" to jobID))
+                    report(status.optString("current", name), status.optLong("bytes_done"), maxOf(1L, status.optLong("bytes_total")))
+                    when (status.optString("state")) {
+                        "complete" -> break
+                        "failed" -> throw IllegalStateException(status.optString("error").ifEmpty { L("The request could not be completed.") })
+                    }
+                    delay(3000)
                 }
             }
             row.put("state", "complete"); FileCopies.save(c, account, row)
@@ -159,14 +136,19 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             TransferNotices.add(c, account, id, message)
             Result.success()
         } catch (e: Exception) {
-            uploadID?.let { upload -> withContext(NonCancellable) {
-                if (IdentityStore(c).load()?.scope == account && ContentReset.generation(c, credential) == row.getLong("generation")) runCatching { client.call("upload_abort", mapOf("upload_id" to upload)) }
-            } }
-            val failure = if (e is CancellationException) L("Copying was interrupted. Try Copy to Files again.") else e.message ?: L("The request could not be completed.")
+            // Android stopped the worker (constraints, quota, process): WorkManager runs
+            // it again and it carries on. That is the app's own business, not a failure.
+            if (e is CancellationException) throw e
+            // A lost connection is not the end of the copy either: the node holds the
+            // order, and the rerun repeats or watches it without copying twice.
+            if (NodeConnection.connectionFailure(e)) {
+                row.put("state", "queued"); FileCopies.save(c, account, row)
+                return@withContext Result.retry()
+            }
+            val failure = e.message ?: L("The request could not be completed.")
             row.put("state", "failed"); FileCopies.save(c, account, row)
             FileCopies.failures(c, account).edit().putString(id, "$name\n$failure").commit(); FileCopies.changes.update { it + 1 }
             runCatching { notifications.notify(notificationID xor 0x40000000, notice(failure, false)) }
-            if (e is CancellationException) throw e
             Result.success() // A failed copy must not cancel later queued copies.
         }
     }

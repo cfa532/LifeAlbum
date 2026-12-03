@@ -222,13 +222,14 @@ func sweepQRLogins(registry qrLoginRegistry, now time.Time) qrLoginRegistry {
 // hand-off MiMei, and it decides who a browser will be signed in as. So it is
 // checked here, against the drive's recorded author.
 //
-// mminfo carries it: verified on a live node, where GetVar("", "mminfo", mid)
-// answers a MiMeiInfo whose Author is the uid that created the MiMei.
+// mminfo carries it: a MiMeiInfo whose Author is the uid that created the
+// MiMei. It is read with the caller's session, because a household drive grants
+// no Guest right and Leither refuses mminfo to the empty session (1101).
 func ownsDrive(c *ctx, access *driveAccess) bool {
 	if access.userID == "" {
 		return false
 	}
-	raw, err := c.api.GetVar("", "mminfo", access.driveMID)
+	raw, err := c.api.GetVar(access.sid, "mminfo", access.driveMID)
 	if err != nil {
 		logError(c, "resolve drive author %s: %v", access.driveMID, err)
 		return false

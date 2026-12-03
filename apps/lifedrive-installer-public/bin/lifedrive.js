@@ -365,26 +365,32 @@ async function verifyPublishedRelease(version) {
     throw new Error("The bundled application does not match the requested release.");
   }
   const expectedWebHash = createHash("sha256").update(readObject("lifedrive.js")).digest("hex");
-  const origin = "http://drive.lepan.org";
+  // Both must serve the release: drive.lepan.org (AV1) is the browser entry and
+  // share-link page every user opens, and gen8 is the household node in use.
+  // AV1 syncs the shared app on its own and can lag; gen8.leither.uk is kept
+  // current by gen8's DDNS timer, and 8002 is its Leither port.
+  const origins = ["http://drive.lepan.org", "http://gen8.leither.uk:8002"];
   const app = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
-  const readPublished = async pathname => {
-    const response = await fetch(origin + pathname, { cache: "no-store", signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error("The official application could not be reached.");
-    return response;
-  };
-  try {
-    const active = await (await readPublished(`/mm/${app}:last/lifedrive-release.json`)).json();
-    const health = await (await readPublished(`/entry?aid=${app}&ver=last&entry=health`)).json();
-    const web = await (await readPublished(`/mm/${app}:last/lifedrive.js`)).arrayBuffer();
-    if (active.product !== manifest.product || active.version !== version ||
-        health.success !== true || health.data?.status !== "ok" || health.data?.server_version !== version ||
-        createHash("sha256").update(Buffer.from(web)).digest("hex") !== expectedWebHash) {
-      throw new Error("The active application does not match the release.");
+  for (const origin of origins) {
+    const readPublished = async pathname => {
+      const response = await fetch(origin + pathname, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error("The official application could not be reached.");
+      return response;
+    };
+    try {
+      const active = await (await readPublished(`/mm/${app}:last/lifedrive-release.json`)).json();
+      const health = await (await readPublished(`/entry?aid=${app}&ver=last&entry=health`)).json();
+      const web = await (await readPublished(`/mm/${app}:last/lifedrive.js`)).arrayBuffer();
+      if (active.product !== manifest.product || active.version !== version ||
+          health.success !== true || health.data?.status !== "ok" || health.data?.server_version !== version ||
+          createHash("sha256").update(Buffer.from(web)).digest("hex") !== expectedWebHash) {
+        throw new Error("The active application does not match the release.");
+      }
+    } catch {
+      throw new Error(`Release ${version} is not ready for users: ${origin} does not serve it. Activate and verify the matching shared application before publishing installers or npm, then rerun the failed release job.`);
     }
-  } catch {
-    throw new Error(`Release ${version} is not ready for users. Activate and verify the matching shared application before publishing installers or npm, then rerun the failed release job.`);
   }
-  process.stdout.write(`Shared LePan ${version} is active; backend and web bundle match the release.\n`);
+  process.stdout.write(`Shared LePan ${version} is active on ${origins.join(" and ")}; backend and web bundle match the release.\n`);
 }
 
 async function main() {

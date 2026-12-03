@@ -291,9 +291,10 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 7. Stages the versioned npm payload as an asset of a **private draft** release.
 8. Builds the Windows setup executable and both macOS packages, embedding the
    same versioned payload and verified Node.js runtime.
-9. Requires the public shared application's manifest, running backend and web
-   bundle to match the staged release. The job stops before public distribution
-   if activation has not happened yet.
+9. Requires the shared application's manifest, running backend and web bundle
+   to match the staged release on both `http://drive.lepan.org` (AV1, the browser
+   entry and share-link page) and `http://gen8.leither.uk:8002` (gen8). The job
+   stops before public distribution if either does not serve it yet.
 10. Synchronizes only allowlisted files to `cfa532/lifedrive-installer` using
    `LIFEDRIVE_RELEASE_TOKEN`.
 11. Creates the matching final public release and uploads all six expected assets.
@@ -324,6 +325,17 @@ published separately. Require upload, backup, publication, matching local/networ
 `last`, explicit-version health and public-domain health to succeed. The workflow's
 activation gate additionally compares the served web bundle with the staged one.
 Use `gh run rerun <run-id> --repo cfa532/LifeAlbum --failed` after activation.
+
+AV1 and gen8 sync the new version from minipc on their own, usually within
+minutes. AV1 can lag: for 0.7.102 (2026-12-03) it still had the previous
+version an hour after publication. The gate's message names the node that does
+not serve the release. Compare `getvar?name=mmversions&arg0=<app>` on that node
+with minipc's, and if it lacks the new version, sync it from that node's
+Leither directory (`/root/demo` on AV1):
+
+```bash
+./Leither mimei sync --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+```
 
 Both workflow gates use `bin/lifedrive.js --verify-release <version>` from the
 versioned installer input. The public gate also covers manual dispatch, so a

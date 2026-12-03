@@ -180,7 +180,9 @@ The workflow must:
 3. Assemble the `lifeDrive` archive.
 4. Build the Windows and macOS setup packages.
 5. Verify that the shared application's manifest, running backend and web
-   bundle match the staged release before public distribution.
+   bundle match the staged release on both `drive.lepan.org` (AV1) and gen8
+   before public distribution. If AV1 lags, sync it; see the runbook's
+   activation-gate section.
 6. Synchronize `cfa532/lifedrive-installer`.
 7. Create the public GitHub release and upload all six assets.
 

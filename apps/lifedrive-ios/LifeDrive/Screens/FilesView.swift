@@ -2114,13 +2114,16 @@ private struct Destination: Identifiable {
 struct Relocation: Identifiable {
     let objects: [DriveObject]
     let copy: Bool
+    /// A network-drive item copied into Files; objects is then empty.
+    var network: NetworkShareTarget? = nil
     var id: String { "\(copy)-\(objects.map(\.path).joined(separator: "|"))" }
 
-    var subject: String { objects.count == 1 ? objects[0].displayName : L("{0} items", objects.count) }
+    var subject: String { network?.entry.name ?? (objects.count == 1 ? objects[0].displayName : L("{0} items", objects.count)) }
 }
 
 /// Where a move or a copy should land. Every folder in the drive, flat, because
-/// a phone has no room for a tree and the paths already read as one.
+/// a phone has no room for a tree and the paths already read as one. Copy to on a
+/// network drive uses this same sheet, so the command looks the same everywhere.
 struct FolderPickerView: View {
     let move: Relocation
     var area: DriveArea = .files
@@ -2142,9 +2145,9 @@ struct FolderPickerView: View {
     var body: some View {
         Form {
             Section {
-                Picker(L("Folder"), selection: $destination) {
+                Picker(L("Destination"), selection: $destination) {
                     ForEach(destinations, id: \.self) { path in
-                        Text(path == "/" ? L("Drive root") : path).tag(path)
+                        Text(path == "/" ? L("Files") : path).tag(path)
                     }
                 }
                 .pickerStyle(.inline)
@@ -2166,8 +2169,10 @@ struct FolderPickerView: View {
                     let target = destination
                     let objects = move.objects
                     let copying = move.copy
+                    let network = move.network
                     Task {
-                        if copying { model.startFileCopy(objects, to: target) }
+                        if let network { model.startNetworkCopy(network, to: target, named: network.entry.name) }
+                        else if copying { model.startFileCopy(objects, to: target) }
                         else { await model.move(objects, to: target) }
                     }
                     dismiss()

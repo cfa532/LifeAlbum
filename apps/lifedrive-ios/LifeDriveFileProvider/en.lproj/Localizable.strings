@@ -51,7 +51,6 @@
 "Agree and enable" = "Agree and enable";
 "Alias" = "Alias";
 "All selected items will be shared together in one link." = "All selected items will be shared together in one link.";
-"All selected items will move to the same folder." = "All selected items will move to the same folder.";
 "Allow LifeDrive to add photos in iPhone Settings, then try again." = "Allow LePan to add photos in iPhone Settings, then try again.";
 "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime." = "Allow LePan to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.";
 "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime." = "Allow LePan to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.";
@@ -377,7 +376,6 @@
 "Drive reset. Refreshing files and rebuilding enabled backups." = "Drive reset. Refreshing files and rebuilding enabled backups.";
 "Drive reset. Refreshing your files and rebuilding enabled backups." = "Drive reset. Refreshing your files and rebuilding enabled backups.";
 "Drive reset. Tap Sync now to rebuild backups." = "Drive reset. Tap Sync now to rebuild backups.";
-"Drive root" = "Drive root";
 "Drive updated. Local copies and unsent files are preserved below." = "Drive updated. Local copies and unsent files are preserved below.";
 "Drop files here" = "Drop files here";
 "Drop to upload to {0}" = "Drop to upload to {0}";
@@ -481,7 +479,6 @@
 "HOME" = "HOME";
 "Help" = "Help";
 "Help and support" = "Help and support";
-"Home" = "Home";
 "Home and remote access" = "Home and remote access";
 "Home videos" = "Home videos";
 "How LifeDrive works" = "How LePan works";
@@ -671,8 +668,6 @@
 "Move selected items to Backup trash?" = "Move selected items to Backup trash?";
 "Move to Backup Trash" = "Move to Backup Trash";
 "Move to Trash" = "Move to Trash";
-"Move {0}" = "Move {0}";
-"Move {0} items" = "Move {0} items";
 "Move {0} to Backup trash?" = "Move {0} to Backup trash?";
 "Move {0} to Trash?" = "Move {0} to Trash?";
 "My Android" = "My Android";
@@ -1162,7 +1157,6 @@
 "Tap Sync now to allow this backup to continue in the background." = "Tap Sync now to allow this backup to continue in the background.";
 "Tap here to connect to your node and browse your synced files." = "Tap here to connect to your node and browse your synced files.";
 "Tap here to connect to your node and see your files." = "Tap here to connect to your node and see your files.";
-"Target folder" = "Target folder";
 "Target folder:" = "Target folder:";
 "Technical details" = "Technical details";
 "Text preview exceeded its size limit" = "Text preview exceeded its size limit";

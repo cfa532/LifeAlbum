@@ -1032,7 +1032,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val folders = listOf("/") + model.listing(area).filter { it.folder && (action != "Move" || items.none { selected -> it.path == selected.path || it.path.startsWith(selected.path + "/") }) }.map { it.path }.sorted()
     AlertDialog(onDismissRequest = dismiss, title = { Text(L("{0} {1} items?", L(action), items.size)) }, text = {
         if (deleting) Text(L("These items will move to Trash."))
-        else LazyColumn(Modifier.heightIn(max = 320.dp)) { items(folders) { path -> Row(Modifier.fillMaxWidth().clickable { destination = path }, verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == path, { destination = path }); Text(path) } } }
+        else LazyColumn(Modifier.heightIn(max = 320.dp)) { items(folders) { path -> Row(Modifier.fillMaxWidth().clickable { destination = path }, verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == path, { destination = path }); Text(if (path == "/") L("Files") else path) } } }
     }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(L(if (action == "Copy" || action == "Copy to Files") "Paste" else action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
@@ -1043,7 +1043,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val folders = listOf("/") + model.listing(area).filter { it.folder && (action != "Move" || (it.path != item.path && !it.path.startsWith(item.path + "/"))) }.map { it.path }.sorted()
     AlertDialog(onDismissRequest = dismiss, title = { Text(L(action)) }, text = { Column {
         OutlinedTextField(name, { name = it }, label = { Text(L("Name")) }, singleLine = true)
-        LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(folder) } } }
+        LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(if (folder == "/") L("Files") else folder) } } }
     } }, confirmButton = { TextButton(onClick = {
         if (action == "Copy" || action == "Copy to Files") model.copyToFiles(item, destination, name)
         else model.mutate("object_move", item.area, mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name), item)

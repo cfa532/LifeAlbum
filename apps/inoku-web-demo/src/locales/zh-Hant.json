@@ -49,7 +49,6 @@
   "Agree and enable": "同意並啟用",
   "Alias": "別名",
   "All selected items will be shared together in one link.": "所有選取的項目將透過同一個連結一起分享。",
-  "All selected items will move to the same folder.": "所有選取項目將移至同一個資料夾。",
   "Allow LifeDrive to add photos in iPhone Settings, then try again.": "請在 iPhone 設定中允許樂盤新增照片，然後重試。",
   "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.": "允許樂盤將你授權的現有及未來照片和影片連同原始中繼資料自動複製到節點 {0} 的 {1}。同步不會刪除原件。你可以隨時關閉。",
   "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.": "允許樂盤將你授權的現有及未來照片和影片連同原始中繼資料自動複製到節點 {0} 的 {1}/Photos。同步不會刪除原件。你可以隨時關閉。",
@@ -371,7 +370,6 @@
   "Drive reset. Refreshing files and rebuilding enabled backups.": "雲端硬碟已重設。正在重新整理檔案並重建已啟用的備份。",
   "Drive reset. Refreshing your files and rebuilding enabled backups.": "雲端硬碟已重設。正在重新整理你的檔案並重建已啟用的備份。",
   "Drive reset. Tap Sync now to rebuild backups.": "雲端硬碟已重設。點一下「立即同步」重建備份。",
-  "Drive root": "雲端硬碟根目錄",
   "Drive updated. Local copies and unsent files are preserved below.": "雲端硬碟已更新。本機副本和未傳送的檔案保留在下方。",
   "Drop files here": "將檔案拖到這裡",
   "Drop to upload to {0}": "拖放以上傳到 {0}",
@@ -471,7 +469,6 @@
   "HOME": "首頁",
   "Help": "說明",
   "Help and support": "說明與支援",
-  "Home": "首頁",
   "Home and remote access": "家用網路與遠端存取",
   "Home videos": "家庭影片",
   "How LifeDrive works": "樂盤如何運作",
@@ -657,8 +654,6 @@
   "Move selected items to Backup trash?": "將所選項目移至備份垃圾桶？",
   "Move to Backup Trash": "移至備份垃圾桶",
   "Move to Trash": "移至垃圾桶",
-  "Move {0}": "移動 {0}",
-  "Move {0} items": "移動 {0} 個項目",
   "Move {0} to Backup trash?": "將 {0} 移至備份垃圾桶？",
   "Move {0} to Trash?": "將 {0} 移至垃圾桶？",
   "My Android": "我的 Android",
@@ -1675,6 +1670,5 @@
   "Your node could not convert {0} to MP4.": "你的節點無法將 {0} 轉換為 MP4。",
   "The drive changed while the video was converting.": "影片轉換期間雲端硬碟已變更。",
   "The converted video could not be saved.": "轉換後的影片無法儲存。",
-  "Copy to": "複製到",
-  "Target folder": "目標資料夾"
+  "Copy to": "複製到"
 }

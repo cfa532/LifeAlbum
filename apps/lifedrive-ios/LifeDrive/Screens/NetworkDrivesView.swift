@@ -234,7 +234,7 @@ struct NetworkDrivesView: View {
             .presentationBackground(.clear)
         }
         .sheet(item: $copying) { target in
-            NavigationStack { NetworkCopyPickerView(target: target) }
+            NavigationStack { FolderPickerView(move: Relocation(objects: [], copy: true, network: target)) }
         }
         .sheet(item: $sharing) { target in
             NavigationStack { ShareComposerView(object: nil, network: target) }
@@ -563,42 +563,6 @@ struct NetworkDriveItemLabel: View {
                 }
                 Spacer()
             }.contentShape(Rectangle())
-        }
-    }
-}
-
-/// Choose a private Files destination without modifying the network source.
-private struct NetworkCopyPickerView: View {
-    let target: NetworkShareTarget
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var destination = "/"
-    @State private var name = ""
-
-    var body: some View {
-        Form {
-            TextField(L("Name"), text: $name)
-            Picker(L("Target folder"), selection: $destination) {
-                ForEach(model.folderPaths, id: \.self) { path in
-                    Text(path == "/" ? L("Drive root") : path).tag(path)
-                }
-            }
-        }
-        .navigationTitle(L("Copy to Files"))
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { name = target.entry.name }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L("Cancel")) { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                // The item lands in the chosen folder; "Copy" would repeat the command's name.
-                Button(L("Paste")) {
-                    model.startNetworkCopy(target, to: destination, named: name)
-                    dismiss()
-                }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
         }
     }
 }

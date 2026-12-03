@@ -49,7 +49,6 @@
   "Agree and enable": "同意并启用",
   "Alias": "别名",
   "All selected items will be shared together in one link.": "所有选中的项目将通过同一个链接一起分享。",
-  "All selected items will move to the same folder.": "所有选中项目将移至同一个文件夹。",
   "Allow LifeDrive to add photos in iPhone Settings, then try again.": "请在 iPhone 设置中允许乐盘添加照片，然后重试。",
   "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.": "允许乐盘将你授权的现有及未来照片和视频连同原始元数据自动复制到节点 {0} 的 {1}。同步不会删除原件。你可以随时关闭。",
   "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.": "允许乐盘将你授权的现有及未来照片和视频连同原始元数据自动复制到节点 {0} 的 {1}/Photos。同步不会删除原件。你可以随时关闭。",
@@ -371,7 +370,6 @@
   "Drive reset. Refreshing files and rebuilding enabled backups.": "网盘已重置。正在刷新文件并重建已启用的备份。",
   "Drive reset. Refreshing your files and rebuilding enabled backups.": "网盘已重置。正在刷新你的文件并重建已启用的备份。",
   "Drive reset. Tap Sync now to rebuild backups.": "网盘已重置。点按“立即同步”重建备份。",
-  "Drive root": "网盘根目录",
   "Drive updated. Local copies and unsent files are preserved below.": "网盘已更新。本地副本和未发送的文件保留在下方。",
   "Drop files here": "将文件拖到这里",
   "Drop to upload to {0}": "拖放以上传到 {0}",
@@ -471,7 +469,6 @@
   "HOME": "首页",
   "Help": "帮助",
   "Help and support": "帮助与支持",
-  "Home": "首页",
   "Home and remote access": "家庭网络与远程访问",
   "Home videos": "家庭视频",
   "How LifeDrive works": "乐盘如何工作",
@@ -657,8 +654,6 @@
   "Move selected items to Backup trash?": "将所选项目移至备份回收站？",
   "Move to Backup Trash": "移至备份回收站",
   "Move to Trash": "移至回收站",
-  "Move {0}": "移动 {0}",
-  "Move {0} items": "移动 {0} 个项目",
   "Move {0} to Backup trash?": "将 {0} 移至备份回收站？",
   "Move {0} to Trash?": "将 {0} 移至回收站？",
   "My Android": "我的 Android",
@@ -1675,6 +1670,5 @@
   "Your node could not convert {0} to MP4.": "你的节点无法将 {0} 转换为 MP4。",
   "The drive changed while the video was converting.": "视频转换期间网盘已更改。",
   "The converted video could not be saved.": "转换后的视频无法保存。",
-  "Copy to": "复制到",
-  "Target folder": "目标文件夹"
+  "Copy to": "复制到"
 }

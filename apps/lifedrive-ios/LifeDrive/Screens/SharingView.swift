@@ -100,7 +100,7 @@ struct SharingView: View {
                     Section {
                         Picker(L("Folder"), selection: $destination) {
                             ForEach(model.folderPaths, id: \.self) { path in
-                                Text(path == "/" ? L("Drive root") : path).tag(path)
+                                Text(path == "/" ? L("Files") : path).tag(path)
                             }
                         }
                         .pickerStyle(.inline)

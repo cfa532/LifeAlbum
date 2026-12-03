@@ -132,7 +132,7 @@ struct ShareComposerView: View {
                 Section(L("Files land in")) {
                     Picker(L("Folder"), selection: $chosenDestination) {
                         ForEach(model.folderPaths, id: \.self) { path in
-                            Text(path == "/" ? L("Drive root") : path).tag(path)
+                            Text(path == "/" ? L("Files") : path).tag(path)
                         }
                     }
                     LabeledContent(L("Maximum file size (MB)")) {

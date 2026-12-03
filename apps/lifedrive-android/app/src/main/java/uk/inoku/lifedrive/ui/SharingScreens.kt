@@ -297,7 +297,7 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
                         val parent = parentOf(item.path).trim('/')
                         ShareComposerItem(item.name, if (parent.isEmpty()) origin else "$origin / $parent", item.folder, compact = url != null)
                     } else if (url != null) {
-                        ShareComposerItem(if (destination == "/") L("Drive root") else destination.substringAfterLast('/'),
+                        ShareComposerItem(if (destination == "/") L("Files") else destination.substringAfterLast('/'),
                             if (destination == "/") L("Files land in") else destination, folder = true, compact = true)
                     } else {
                         Text(L("Files land in"), style = MaterialTheme.typography.titleMedium)
@@ -308,14 +308,14 @@ private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
                                 contentPadding = PaddingValues(16.dp)) {
                                 Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp))
                                 Spacer(Modifier.width(12.dp))
-                                Text(if (destination == "/") L("Drive root") else destination, Modifier.weight(1f),
+                                Text(if (destination == "/") L("Files") else destination, Modifier.weight(1f),
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                                 Icon(Icons.Outlined.ExpandMore, null)
                             }
                             DropdownMenu(choosingFolder, { choosingFolder = false }, modifier = Modifier.heightIn(max = 320.dp)) {
                                 val folders = (listOf("/", destination) + model.objects.filter { it.folder && it.area == "files" && !it.network }.map { it.path }).distinct().sorted()
                                 folders.forEach { folder ->
-                                    DropdownMenuItem(text = { Text(if (folder == "/") L("Drive root") else folder) }, onClick = {
+                                    DropdownMenuItem(text = { Text(if (folder == "/") L("Files") else folder) }, onClick = {
                                         destination = folder
                                         choosingFolder = false
                                     })

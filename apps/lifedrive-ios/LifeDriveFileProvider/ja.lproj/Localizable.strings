@@ -51,7 +51,6 @@
 "Agree and enable" = "同意して有効にする";
 "Alias" = "表示名";
 "All selected items will be shared together in one link." = "選択したすべての項目を1つのリンクでまとめて共有します。";
-"All selected items will move to the same folder." = "選択した項目をすべて同じフォルダに移動します。";
 "Allow LifeDrive to add photos in iPhone Settings, then try again." = "iPhoneの設定でLePanによる写真の追加を許可してから再試行してください。";
 "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime." = "許可した現在および今後の写真・動画を、元のメタデータとともにノード {0} の {1} へ自動コピーすることを許可します。元データは削除されません。いつでも無効にできます。";
 "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime." = "許可した現在および今後の写真・動画を、元のメタデータとともにノード {0} の {1}/Photos へ自動コピーすることを許可します。元データは削除されません。いつでも無効にできます。";
@@ -377,7 +376,6 @@
 "Drive reset. Refreshing files and rebuilding enabled backups." = "ドライブをリセットしました。ファイルを更新し、有効なバックアップを再構築中です。";
 "Drive reset. Refreshing your files and rebuilding enabled backups." = "ドライブをリセットしました。ファイルを更新し、有効なバックアップを再構築中です。";
 "Drive reset. Tap Sync now to rebuild backups." = "ドライブをリセットしました。「今すぐ同期」でバックアップを再構築してください。";
-"Drive root" = "ドライブのルート";
 "Drive updated. Local copies and unsent files are preserved below." = "ドライブを更新しました。ローカルコピーと未送信ファイルは下に保持されています。";
 "Drop files here" = "ここにファイルをドロップ";
 "Drop to upload to {0}" = "ドロップして {0} にアップロード";
@@ -481,7 +479,6 @@
 "HOME" = "ホーム";
 "Help" = "ヘルプ";
 "Help and support" = "ヘルプとサポート";
-"Home" = "ホーム";
 "Home and remote access" = "自宅と外出先からのアクセス";
 "Home videos" = "家族の動画";
 "How LifeDrive works" = "LePanの仕組み";
@@ -671,8 +668,6 @@
 "Move selected items to Backup trash?" = "選択した項目をバックアップのゴミ箱に移動しますか？";
 "Move to Backup Trash" = "バックアップのゴミ箱に移動";
 "Move to Trash" = "ゴミ箱に移動";
-"Move {0}" = "{0} を移動";
-"Move {0} items" = "{0}件を移動";
 "Move {0} to Backup trash?" = "{0} をバックアップのゴミ箱に移動しますか？";
 "Move {0} to Trash?" = "{0} をゴミ箱に移動しますか？";
 "My Android" = "自分のAndroid";
@@ -1162,7 +1157,6 @@
 "Tap Sync now to allow this backup to continue in the background." = "「今すぐ同期」をタップすると、このバックアップをバックグラウンドで続けられます。";
 "Tap here to connect to your node and browse your synced files." = "ここをタップしてノードに接続し、同期済みファイルを表示します。";
 "Tap here to connect to your node and see your files." = "ここをタップしてノードに接続し、ファイルを表示します。";
-"Target folder" = "保存先フォルダ";
 "Target folder:" = "保存先フォルダ：";
 "Technical details" = "技術情報";
 "Text preview exceeded its size limit" = "テキストプレビューがサイズ上限を超えました";

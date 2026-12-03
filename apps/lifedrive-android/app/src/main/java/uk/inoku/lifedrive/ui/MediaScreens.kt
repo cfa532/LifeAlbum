@@ -554,9 +554,11 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
             coverChecked = true
         }
     }
-    LaunchedEffect(prefetcher, item.id, item.cid, active) {
+    // Going to the background stops the gallery's downloads, this page's included; returning
+    // starts an unfinished one again instead of leaving the page without its picture.
+    LaunchedEffect(prefetcher, item.id, item.cid, active, model.isForeground) {
         if (active) error = null
-        if (streaming || !active) return@LaunchedEffect
+        if (streaming || !active || !model.isForeground || loaded != null || prefetcher.ready(item) != null) return@LaunchedEffect
         try {
             // Join the gallery's download AND decode instead of decoding again
             // on selection or cancelling the download when a page leaves view.

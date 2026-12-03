@@ -307,14 +307,23 @@ final class NodeConnection: ObservableObject {
         generation += 1; pending?.cancel(); pending = nil; timer?.cancel()
         nodeID = ""; probe = nil; offline = false; nextCheck = .distantPast; failedChecks = 0
     }
-    /// Returning to the front is a new chance: the connection that failed may
-    /// have failed only because the app was suspended, so an Offline row is
-    /// checked at once rather than when its last wait runs out.
+    /// Returning to the front verifies the connection at once, whether or not it
+    /// was Offline: a suspended app's sockets may be gone, and the screens that
+    /// reload on return should find either a connection the check just re-made
+    /// (a failed probe retires the address, so the second attempt rediscovers the
+    /// node) or the Offline row -- never an error about a connection lost while
+    /// the app was away.
     func setActive(_ value: Bool) {
         active = value
-        if value { nextCheck = .distantPast; failedChecks = 0 }
-        schedule()
+        timer?.cancel()
+        guard value else { return }
+        nextCheck = .distantPast; failedChecks = 0
+        Task { await check() }
     }
+    /// A lost connection, already retried where that is safe, with a node that
+    /// then failed its check too. The Offline row says so and clears itself on
+    /// recovery, so a screen shows no error of its own for it.
+    func explains(_ error: Error) -> Bool { Self.connectionFailure(error) && offline }
     func responded(_ node: String) {
         guard !nodeID.isEmpty, node == nodeID else { return }
         replies += 1
@@ -414,7 +423,7 @@ final class NodeConnection: ObservableObject {
     }
     nonisolated static func readOnly(_ op: String) -> Bool {
         ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
-         "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
-         "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails"].contains(op)
+         "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file_get_info", "file.ticket", "access_check", "upload_status",
+         "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails"].contains(op)
     }
 }

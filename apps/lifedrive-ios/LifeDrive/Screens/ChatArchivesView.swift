@@ -40,6 +40,7 @@ private struct ChatListPage: View {
     @State private var deleting=false
     @State private var searching=false
     @FocusState private var searchFocused:Bool
+    @ObservedObject private var connection = NodeConnection.shared
 
     init(app:ChatApp,cacheScope:String,cacheEpoch:UInt64,initial:CachedChatList?) {
         self.app=app;self.cacheScope=cacheScope;self.cacheEpoch=cacheEpoch
@@ -144,7 +145,7 @@ private struct ChatListPage: View {
             }
         }
         .overlay {
-            if loaded && !discovering && archives.isEmpty && failure == nil && discoveryFailure == nil {
+            if loaded && !discovering && archives.isEmpty && failure == nil && discoveryFailure == nil && !connection.offline {
                 ContentUnavailableView {
                     Label(L("No {0} chats backed up", app.name), systemImage: "bubble.left.and.bubble.right")
                 } description: {
@@ -176,6 +177,12 @@ private struct ChatListPage: View {
             }
         }
         .task(id: discoveryKey+":\(restored)") { if restored {await discover()} }
+        // A load that failed while Offline left no error; read again once the node answers.
+        .onChange(of: connection.offline) { wasOffline, offline in
+            guard wasOffline, !offline, restored else { return }
+            Task { await discover() }
+            reload += 1
+        }
         .task(id: loadKey+":\(restored)") { if restored {await load()} }
         .sheet(item: $unlocking) { archive in
             if let file = locked[archive] {
@@ -200,7 +207,7 @@ private struct ChatListPage: View {
             try await ChatDeletions.delete(chat,client:client)
             guard identity==model.identity?.cacheIdentity else{return}
             chats.removeAll{$0.uniqueID==chat.uniqueID};reload += 1
-        }catch{failure=error.localizedDescription}
+        }catch{failure=chatFailure(error)}
     }
 
     private func discover() async {
@@ -217,7 +224,7 @@ private struct ChatListPage: View {
             discoveredArchives = ChatArchives.archives(for: app, in: objects)
             discoveryFailure = nil
         } catch is CancellationError { }
-        catch { if scope == discoveryKey && request == discoveryRequest { discoveryFailure = error.localizedDescription } }
+        catch { if scope == discoveryKey && request == discoveryRequest { discoveryFailure = chatFailure(error) } }
     }
 
     private func load() async {
@@ -237,7 +244,7 @@ private struct ChatListPage: View {
                 accounts.append(CachedChatAccount(archive:archive,keyFile:file,key:key,chats:rows))
             }catch {
                 guard !Task.isCancelled else{return}
-                failure=error.localizedDescription
+                failure=chatFailure(error)
                 // A failed refresh must not erase a previously usable account.
                 if let saved=cachedList?.accounts.first(where:{$0.archive.path==archive.path}),cachedList?.display.keys[archive.path] != nil {accounts.append(saved)}
                 else if let saved=cachedList?.locked.first(where:{$0.archive.path==archive.path}) {blocked.append(saved)}
@@ -461,6 +468,7 @@ private struct ChatMessagePage: View {
         .overlay(alignment: .top) {
             if let failure { Text(failure).foregroundStyle(.red).padding(8).background(canvas) }
         }
+        .nodeOfflineBar()
         .overlay(alignment: .bottom) {
             if pullingNewer { ProgressView().padding(12) }
         }
@@ -603,7 +611,7 @@ private struct ChatMessagePage: View {
             try checkCurrentPage()
             historyComplete=true
             remember()
-        } catch is CancellationError {} catch {failure=error.localizedDescription}
+        } catch is CancellationError {} catch {failure=chatFailure(error)}
     }
 
     /// Revalidate both the month list and avatars before fetching newer messages.
@@ -683,7 +691,7 @@ private struct ChatMessagePage: View {
                 remember()
             }
             failure = nil
-        } catch is CancellationError {} catch {failure=error.localizedDescription}
+        } catch is CancellationError {} catch {failure=chatFailure(error)}
     }
 
     private func loadMonth(waitForRefresh:Bool=false) async {
@@ -729,7 +737,7 @@ private struct ChatMessagePage: View {
             loadedMonthNames.append(month)
             remember()
         } catch is CancellationError {} catch {
-            failure = error.localizedDescription
+            failure = chatFailure(error)
         }
     }
 }
@@ -1348,6 +1356,7 @@ private struct ChatAttachmentsPage: View {
     let cacheEpoch:UInt64
     @State private var cachedGallery:CachedChatGallery?
     @State private var restored:Bool
+    @ObservedObject private var connection = NodeConnection.shared
 
     init(archives:[ChatArchive],keys:[String:SymmetricKey],conversationID:String?,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatGallery?) {
         self.archives=archives;self.keys=keys;self.conversationID=conversationID
@@ -1388,9 +1397,10 @@ private struct ChatAttachmentsPage: View {
         }
         .overlay {
             if loading && items.isEmpty { ProgressView() }
-            else if !loading && shown.isEmpty && failure==nil { ContentUnavailableView(L("No attachments in this backup yet"),systemImage:"paperclip") }
+            else if !loading && shown.isEmpty && failure==nil && !connection.offline { ContentUnavailableView(L("No attachments in this backup yet"),systemImage:"paperclip") }
         }
         .navigationTitle(L("Attachments")).navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .searchable(text:$query,prompt:L("Search"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1456,7 +1466,7 @@ private struct ChatAttachmentsPage: View {
                 found.append(CachedGalleryAccount(archive:archive,attachments:catalog.attachments.filter{$0.kind != "preview"}))
             } catch is CancellationError{return}
             catch {
-                failure=error.localizedDescription
+                failure=chatFailure(error)
                 if let previous=cachedGallery?.accounts.first(where:{$0.archive.path==archive.path}) {found.append(previous)}
             }
         }
@@ -1633,8 +1643,10 @@ private struct ChatAttachmentViewer: View {
                 }
             }
             .sheet(isPresented:$sharing){if let url{ChatAttachmentShareSheet(url:url,name:shown.fileName,type:shown.contentType.identifier)}}
-            .task(id:shown.id+":"+shown.sha256+":"+shown.fileName+":\(reload)") {
-                guard let identity=model.identity else{return}
+            // An unfinished load is cancelled in the background and starts again
+            // on return, rather than waiting on a connection the suspension cut.
+            .task(id:shown.id+":"+shown.sha256+":"+shown.fileName+":\(reload):\(model.isForeground)") {
+                guard url==nil,model.isForeground,let identity=model.identity else{return}
                 url=nil;failure=nil;received=0;lease=nil
                 guard attachment.userFile != nil else{failure=L("Attachment unavailable for this message");return}
                 do {
@@ -1758,4 +1770,11 @@ enum ChatDates {
     static func separator(_ time: Date) -> String {
         time.formatted(date: Calendar.current.isDateInToday(time) ? .omitted : .abbreviated, time: .shortened)
     }
+}
+
+/// A lost connection with the node now Offline is shown by the Offline row,
+/// which clears itself on recovery; an error here could not be acted on.
+@MainActor
+private func chatFailure(_ error: Error) -> String? {
+    NodeConnection.shared.explains(error) ? nil : error.localizedDescription
 }

@@ -32,13 +32,17 @@ object NodeConnection {
         generation++; pending?.cancel(); pending = null; timer?.cancel()
         identity = ""; probe = null; offline = false; nextCheck = 0; failedChecks = 0
     }
-    /** Returning to the front is a new chance: the connection that failed may have failed only
-     *  because the app was stopped, so an Offline row is checked at once rather than when its
-     *  last wait runs out. */
+    /** Returning to the front verifies the connection at once, whether or not it was Offline: a
+     *  stopped app's sockets may be gone, and the screens that reload on return should find either a
+     *  connection the check just re-made (a failed probe retires the address, so the second attempt
+     *  rediscovers the node) or the Offline row -- never an error about a connection lost while the
+     *  app was away. */
     fun setActive(value: Boolean) {
         active = value
-        if (value) { nextCheck = 0; failedChecks = 0 }
-        schedule()
+        timer?.cancel()
+        if (!value) return
+        nextCheck = 0; failedChecks = 0
+        worker.launch { check() }
     }
     // Fire and forget: the state it updates lives on the main thread, but the caller is a request.
     fun responded(scope: String) {
@@ -123,6 +127,6 @@ object NodeConnection {
     fun repeatableChange(op: String, values: Map<String, String>) =
         op in setOf("folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge") && "operation_id" in values
     fun readOnly(op: String) = op in setOf("identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
-        "storage_get", "devices.list", "household.members", "share_list", "share_status", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
-        "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails")
+        "storage_get", "devices.list", "household.members", "share_list", "share_status", "pending_list", "file_read", "file_get_info", "file.ticket", "access_check", "upload_status",
+        "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails")
 }

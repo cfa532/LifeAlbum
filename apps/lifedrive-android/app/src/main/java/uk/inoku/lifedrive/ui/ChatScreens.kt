@@ -134,6 +134,13 @@ import java.time.format.FormatStyle
         }
     }
 
+    // A load that failed while Offline left no error; read again once the node answers.
+    var sawOffline by remember(account) { mutableStateOf(false) }
+    LaunchedEffect(NodeConnection.offline) {
+        if (NodeConnection.offline) sawOffline = true
+        else if (sawOffline) { sawOffline = false; if (restored) reload++ }
+    }
+
     val cachedKey = cachedArchives.joinToString("|") { it.path + ":" + it.index.cid }
     LaunchedEffect(account, cachedKey, reload,restored) {
         if(!restored)return@LaunchedEffect
@@ -142,7 +149,7 @@ import java.time.format.FormatStyle
             discoveredArchives = model.client("backups").chatArchives(app)
             discoveryFailure = null
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { discoveryFailure = e.message ?: e.toString() }
+        catch (e: Exception) { discoveryFailure = chatFailure(e) }
         finally { discovering = false }
     }
 
@@ -162,7 +169,7 @@ import java.time.format.FormatStyle
                 accounts+=CachedChatAccount(archive,file,hex(sha(key)),rows)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
-                failure=e.message?:e.toString()
+                failure=chatFailure(e)
                 cachedList?.accounts?.firstOrNull{it.archive.path==archive.path&&it.key(store)!=null}?.let{accounts+=it}
                     ?:cachedList?.locked?.firstOrNull{it.archive.path==archive.path}?.let{blocked+=it}
             }
@@ -204,7 +211,7 @@ import java.time.format.FormatStyle
         discoveryFailure?.let { Note(it, error = true) }
         when {
             (!loaded || discovering) && chats.isEmpty() && locked.isEmpty() -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            archives.isEmpty() && discoveryFailure == null -> EmptyState(L("No {0} chats backed up", app.label),
+            archives.isEmpty() && discoveryFailure == null && !NodeConnection.offline -> EmptyState(L("No {0} chats backed up", app.label),
                 L("Chats are backed up from a computer where {0} is installed. They appear here after the first backup.", app.label), Icons.Outlined.Forum)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (locked.isNotEmpty()) {
@@ -230,7 +237,7 @@ import java.time.format.FormatStyle
                     val identity=model.identity?.scope
                     try{withContext(Dispatchers.IO){ChatDeletions.delete(model.client("backups"),model.context,chat)}
                         if(model.identity?.scope==identity){chats=chats.filterNot{it.archive.path==chat.archive.path&&it.id==chat.id};reload++}
-                    }catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message}
+                    }catch(e:CancellationException){throw e}catch(e:Exception){failure=chatFailure(e)}
                     finally{deleting=false;pendingDelete=null}
                 }
             }){Text(L("Delete"))}},dismissButton={TextButton(enabled=!deleting,onClick={pendingDelete=null}){Text(L("Cancel"))}})
@@ -427,7 +434,7 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
             loadedMonthNames=loadedMonthNames+month
             rememberMessages(position.first,position.second)
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){failure=e.message?:e.toString()}
+        catch(e:Exception){failure=chatFailure(e)}
         finally{loading=false}
     }
     suspend fun refreshChat() {
@@ -467,7 +474,7 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
                     }
                     failure=null
                 }catch(e:CancellationException){throw e}
-                catch(e:Exception){failure=e.message?:e.toString()}
+                catch(e:Exception){failure=chatFailure(e)}
                 // The first refresh after opening is the last load that may move
                 // the chat to newly arrived messages; later ones keep the place.
                 finally{loading=false;openingSettled=true}
@@ -544,7 +551,7 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
             }
             rememberMessages(position.first,position.second)
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){failure=e.message?:e.toString()}
+        catch(e:Exception){failure=chatFailure(e)}
         finally{loading=false;initialized=true}
     }
     /** Load the months between the oldest one shown and the result's, then scroll to it. */
@@ -898,7 +905,7 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
                     }
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){
-                    failure=e.message
+                    failure=chatFailure(e)
                     cachedGallery?.accounts?.firstOrNull{it.archive.path==archive.path}?.let{found+=it}
                 }
             }
@@ -927,7 +934,7 @@ private data class ChatSearchHit(val message: ChatMessage, val month: String)
         OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,placeholder={Text(L("Search"))})
         failure?.let{Note(it,error=true)}
         if(loading && items.isEmpty())Box(Modifier.fillMaxWidth().padding(32.dp),contentAlignment=Alignment.Center){CircularProgressIndicator()}
-        else if(shown.isEmpty())EmptyState(L("No attachments in this backup yet"),"",Icons.Outlined.AttachFile)
+        else if(shown.isEmpty()&&!NodeConnection.offline)EmptyState(L("No attachments in this backup yet"),"",Icons.Outlined.AttachFile)
         else if (gridView) LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp), modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
@@ -1102,7 +1109,10 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
             }catch(_:Exception){failure=L("No app can open this file. Save or share it instead.")}
         }
     }
-    LaunchedEffect(shown.id,shown.sha256,shown.fileName,retry){
+    // An unfinished load is cancelled in the background and starts again on return, rather
+    // than waiting on a connection that was lost while the app was away.
+    LaunchedEffect(shown.id,shown.sha256,shown.fileName,retry,model.isForeground){
+        if(file!=null||!model.isForeground)return@LaunchedEffect
         file=null;bitmap=null;failure=null;received=0
         val identity=model.identity?:return@LaunchedEffect
         if(attachment.userFile==null){failure=L("Attachment unavailable for this message");return@LaunchedEffect}
@@ -1213,3 +1223,8 @@ private object ChatDates {
             else local.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
     }
 }
+
+/** A lost connection with the node now Offline is shown by the Offline row, which clears itself
+ *  on recovery; an error here could not be acted on. */
+private suspend fun chatFailure(e: Exception): String? =
+    if (NodeConnection.offlineExplains(e)) null else e.message ?: e.toString()

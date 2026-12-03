@@ -111,7 +111,8 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var foregroundRefreshID: UUID?
-    private(set) var isForeground = false
+    /// Published so a full-screen viewer can restart a load the suspension cut off.
+    @Published private(set) var isForeground = false
     /// Files picked for upload and not yet confirmed, for this identity. See
     /// PendingUploads.swift.
     @Published private(set) var uploadQueue: [PendingUpload] = []
@@ -1736,7 +1737,7 @@ final class AppModel: ObservableObject {
             if notifySuccess && !reportedBySystem { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
         } else if completed == 0, let refusal {
             report(refusal)
-        } else if !(refusal.map(offlineExplains) ?? false) {
+        } else if !(refusal.map(NodeConnection.shared.explains) ?? false) {
             message = L("{0} of {1} items {2}. Your node refused the rest.", completed, objects.count, verb)
         }
     }
@@ -1849,7 +1850,7 @@ final class AppModel: ObservableObject {
         guard sameDevice(as: expected) else { return }
         if completed == confirmed.count {
             if !reportedBySystem { showToast(L("Deleted {0} item{1} from {2}.", completed, completed == 1 ? "" : "s", backups ? L("Backup Trash") : L("Files Trash"))) }
-        } else if !(failure.map(offlineExplains) ?? false) {
+        } else if !(failure.map(NodeConnection.shared.explains) ?? false) {
             message = L("Deleted {0} of {1} items. The remaining items were not confirmed deleted.", completed, confirmed.count)
                 + (failure.map { " " + phrase($0) } ?? "")
         }
@@ -2774,16 +2775,11 @@ final class AppModel: ObservableObject {
 
     private func report(_ error: Error) {
         // A cancelled call is a screen that closed, not a fault to announce.
-        if Self.wasCancelled(error) || offlineExplains(error) { return }
+        // A change has already rolled its rows back, so an alert would add nothing
+        // to the Offline row. One the node answered its check after is
+        // unexpected, and is still reported.
+        if Self.wasCancelled(error) || NodeConnection.shared.explains(error) { return }
         message = phrase(error)
-    }
-
-    /// A lost connection, already retried where that is safe, with a node that then
-    /// failed its check too. The Offline row says so and clears itself on recovery,
-    /// and a change has already rolled its rows back, so an alert would add nothing.
-    /// One the node answered that check after is unexpected, and is still reported.
-    private func offlineExplains(_ error: Error) -> Bool {
-        Self.isConnectionFailure(error) && NodeConnection.shared.offline
     }
 
     /// Whether a call ended because whoever asked for it went away. SwiftUI

@@ -1725,6 +1725,10 @@ private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], m
 private struct ImageLoadRequest: Equatable {
     let active: Bool
     let cacheRevision: Int
+    /// Going to the background cancels an unfinished download and returning
+    /// starts it again: a download the suspension cut off would otherwise hold
+    /// the screen on its spinner until the connection timed out.
+    let foreground: Bool
 }
 
 /// Cached originals are decoded directly; only a cache miss uses a cover while
@@ -1743,7 +1747,7 @@ private struct ImageScreen: View {
     @State private var downloadProgress: Double? = 0
     @State private var preparationID = UUID()
 
-    private var loadRequest: ImageLoadRequest { ImageLoadRequest(active: active, cacheRevision: cacheRevision) }
+    private var loadRequest: ImageLoadRequest { ImageLoadRequest(active: active, cacheRevision: cacheRevision, foreground: model.isForeground) }
     // Keep the displayed derivative until the full image can replace it.
     private var fallbackCover: UIImage? { cover ?? model.previewHandoff(for: object) }
 
@@ -1759,7 +1763,7 @@ private struct ImageScreen: View {
             if active && loading && full == nil { MediaPreparationProgress(progress: downloadProgress) }
         }
         .task(id: loadRequest) {
-            guard full == nil, let identity = model.identity?.cacheIdentity else { return }
+            guard full == nil, model.isForeground, let identity = model.identity?.cacheIdentity else { return }
             let requestID = UUID(); preparationID = requestID
             loading = true; downloadProgress = 0
             defer { if preparationID == requestID { loading = false } }
@@ -1979,8 +1983,10 @@ private struct VideoPlayerScreen: View {
                 }
             }
         }
-        .task(id: active) {
-            guard active else { return }
+        // Like a picture, a video still opening starts again on return from the
+        // background; one already playing keeps its place.
+        .task(id: active && (playing || model.isForeground)) {
+            guard active, model.isForeground else { return }
             playing = false
             buffering = true
             failed = false

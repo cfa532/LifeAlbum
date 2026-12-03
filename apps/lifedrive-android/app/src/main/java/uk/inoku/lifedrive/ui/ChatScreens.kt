@@ -1087,6 +1087,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     var bitmap by remember{mutableStateOf<Bitmap?>(null)}
     var failure by remember{mutableStateOf<String?>(null)}
     var retry by remember{mutableIntStateOf(0)}
+    var reloadedAfterReset by remember{mutableStateOf(false)}
     var received by remember{mutableLongStateOf(0)}
     var cover by remember{mutableStateOf<Bitmap?>(null)}
     val shown=attachment.userFile?:attachment
@@ -1109,10 +1110,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
             }catch(_:Exception){failure=L("No app can open this file. Save or share it instead.")}
         }
     }
-    // An unfinished load is cancelled in the background and starts again on return, rather
-    // than waiting on a connection that was lost while the app was away.
-    LaunchedEffect(shown.id,shown.sha256,shown.fileName,retry,model.isForeground){
-        if(file!=null||!model.isForeground)return@LaunchedEffect
+    LaunchedEffect(shown.id,shown.sha256,shown.fileName,retry){
         file=null;bitmap=null;failure=null;received=0
         val identity=model.identity?:return@LaunchedEffect
         if(attachment.userFile==null){failure=L("Attachment unavailable for this message");return@LaunchedEffect}
@@ -1120,7 +1118,15 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
             val restored=ChatAttachmentFiles.file(context,identity,shown,archive,key){done,_->scope.launch{received=done}}
             val image=if(shown.isImage)withContext(Dispatchers.Default){chatAttachmentBitmap(restored,4096)}else null
             if(model.identity?.scope==identity.scope){file=restored;bitmap=image}
-        }catch(e:CancellationException){if((kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false))failure=L("Loading was interrupted. Try again.");throw e}catch(e:Exception){failure=e.message}
+        }catch(e:CancellationException){
+            // Not this viewer closing but the app's own state moving under the load (the cache
+            // was cleared, the connection was reset): nothing for the person to act on, so load
+            // again once. A second one means the drive itself changed and the screen will reload.
+            if(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false){
+                if(reloadedAfterReset)failure=L("Attachment unavailable for this message") else {reloadedAfterReset=true;retry++}
+            }
+            throw e
+        }catch(e:Exception){failure=e.message}
     }
     LaunchedEffect(attachment.sha256,shown.sha256){
         cover=null

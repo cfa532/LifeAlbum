@@ -280,6 +280,11 @@ struct LifeDriveError: LocalizedError {
     var errorDescription: String? { code }
 }
 
+private enum AttemptOutcome<T: Sendable>: Sendable {
+    case answered(T)
+    case cutOff
+}
+
 /// Node reachability is independent of authentication and file availability.
 /// Shared with the file provider so every client uses the same request policy.
 @MainActor
@@ -294,7 +299,10 @@ final class NodeConnection: ObservableObject {
     private var probe: (@Sendable () async throws -> Void)?
     private var pending: Task<Void, Never>?
     private var timer: Task<Void, Never>?
-    private var active = false
+    /// Whether the app is in front, and how many times it has left: together they
+    /// tell a read whether the app went away while it was running.
+    @Published private(set) var active = false
+    private var departures = 0
     var recovered: (() -> Void)?
 
     func configure(nodeID: String, checkImmediately: Bool = true, probe: @escaping @Sendable () async throws -> Void) {
@@ -314,6 +322,7 @@ final class NodeConnection: ObservableObject {
     /// node) or the Offline row -- never an error about a connection lost while
     /// the app was away.
     func setActive(_ value: Bool) {
+        if active && !value { departures += 1 }
         active = value
         timer?.cancel()
         guard value else { return }
@@ -372,8 +381,52 @@ final class NodeConnection: ObservableObject {
         pending = task
         await task.value
     }
+    /// Every read of the node goes through here, so this is where a read survives
+    /// the app leaving the screen. iOS suspends the app soon after it leaves: a read
+    /// begun in front then either fails or hangs on a socket that is gone until its
+    /// timeout. Neither is the node's doing, so neither reaches the person: a read
+    /// the app left during is sent again as soon as the app is back -- at once if
+    /// it already failed, and by cutting it off if it is still waiting. A screen
+    /// awaiting it simply gets its answer later. Writes keep their own rules, and so
+    /// do background transfers and work begun in the background, which iOS lets run
+    /// and whose failures are real.
     func request<T: Sendable>(node: String, replayable: Bool,
-                              action: @Sendable () async throws -> T) async throws -> T {
+                              action: @escaping @Sendable () async throws -> T) async throws -> T {
+        guard replayable, active, BackupTransferContext.policy == nil else {
+            return try await send(node: node, replayable: replayable, action: action)
+        }
+        return try await resumingAcrossBackground { try await self.send(node: node, replayable: true, action: action) }
+    }
+
+    /// The same rule for reads that do not go to the paired node (a share link's
+    /// sender), whose reachability is not tracked here.
+    func resumingAcrossBackground<T: Sendable>(_ attempt: @escaping @Sendable () async throws -> T) async throws -> T {
+        guard active, BackupTransferContext.policy == nil else { return try await attempt() }
+        while true {
+            let departed = departures
+            do {
+                let outcome = try await withThrowingTaskGroup(of: AttemptOutcome<T>.self) { group in
+                    group.addTask { .answered(try await attempt()) }
+                    group.addTask { await self.returned(since: departed); return .cutOff }
+                    defer { group.cancelAll() }
+                    return try await group.next()!
+                }
+                if case .answered(let value) = outcome { return value }
+            } catch {
+                guard departures != departed, !Task.isCancelled else { throw error }
+                await returned(since: departed)
+            }
+            try Task.checkCancellation()
+        }
+    }
+
+    /// Returns once the app is in front again after leaving since `departed`.
+    private func returned(since departed: Int) async {
+        for await now in $active.values where now && departures != departed { return }
+    }
+
+    private func send<T: Sendable>(node: String, replayable: Bool,
+                                   action: @Sendable () async throws -> T) async throws -> T {
         let run = generation, before = replies
         do {
             let result = try await action()

@@ -158,7 +158,7 @@ class NetworkDownloadWorker(context: Context, parameters: WorkerParameters) : Co
         val job = inputData.getString("job") ?: id.toString()
         return NetworkDownloads.lock(account, job).withLock { download() }
     }
-    private suspend fun download(): Result = withContext(Dispatchers.IO) {
+    private suspend fun download(): Result = withContext(Dispatchers.IO + NodeConnection.BackgroundWork) {
         val context = applicationContext
         val account = inputData.getString("scope") ?: return@withContext Result.failure()
         val credential = IdentityStore(context).load()?.takeIf { it.scope == account } ?: return@withContext Result.failure()
@@ -260,6 +260,12 @@ class NetworkDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 NetworkDownloads.discardPending(context, job); return@withContext Result.failure()
             }
             if (NetworkDownloads.job(context, account, job)?.optString("state") == "paused") return@withContext Result.failure()
+            // A lost connection is not the end of the download: the durable prefix stays and
+            // WorkManager runs the job again with backoff, as it does after its own interruptions.
+            if (NodeConnection.connectionFailure(e)) {
+                NetworkDownloads.update(context, account, job) { it.put("state", "queued") }
+                return@withContext Result.retry()
+            }
             val failure = e.message ?: L("The request could not be completed.")
             NetworkDownloads.update(context, account, job) { it.put("state", "failed") }
             NetworkDownloads.failed(context, account, job, item.name, failure)

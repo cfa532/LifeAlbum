@@ -11,7 +11,11 @@ struct SharedMediaClient: Sendable {
     let root: URL?
     let scope = "share-" + UUID().uuidString
 
+    /// Every share operation only reads, so it may go again after the app was away.
     func call(_ op: String, _ extra: [String: String] = [:]) async throws -> [String: HproseValue] {
+        try await NodeConnection.shared.resumingAcrossBackground { try await callOnce(op, extra) }
+    }
+    private func callOnce(_ op: String, _ extra: [String: String]) async throws -> [String: HproseValue] {
         var values = extra
         values["op"] = op; values["token"] = token; values["viewer"] = viewerToken()
         values["password_hash"] = password.isEmpty ? "" : DriveClient.passwordDigest(token: token, password: password)
@@ -53,7 +57,7 @@ struct SharedMediaClient: Sendable {
         }
         guard let root else { throw HproseError.malformedResponse }
         var request = URLRequest(url: root); request.httpMethod = "HEAD"
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let (_, response) = try await NodeConnection.shared.resumingAcrossBackground { [request] in try await URLSession.shared.data(for: request) }
         guard let response = response as? HTTPURLResponse, response.statusCode == 200,
               let length = response.value(forHTTPHeaderField: "Content-Length"), let size = Int64(length), size >= 0 else { throw HproseError.malformedResponse }
         return NetworkEntry(.map(["name": .string(name), "path": .string("/"), "size": .int(size), "folder": .bool(false)]))
@@ -63,11 +67,14 @@ struct SharedMediaClient: Sendable {
         !name.contains("/") && !name.contains("\\") && !name.unicodeScalars.contains(where: { $0.value < 32 })
     }
     func read(_ entry: NetworkEntry, offset: Int64, count: Int) async throws -> Data {
+        try await NodeConnection.shared.resumingAcrossBackground { try await readOnce(entry, offset: offset, count: count) }
+    }
+    private func readOnce(_ entry: NetworkEntry, offset: Int64, count: Int) async throws -> Data {
         try Task.checkCancellation()
         guard offset >= 0, offset < entry.size, count > 0 else { throw HproseError.malformedResponse }
         let length = min(count, 4 * 1024 * 1024, Int(entry.size - offset))
         if network {
-            let result = try await call("read", ["path": entry.path, "version": entry.version, "offset": String(offset), "count": String(length)])
+            let result = try await callOnce("read", ["path": entry.path, "version": entry.version, "offset": String(offset), "count": String(length)])
             guard result["size"]?.intValue == entry.size, let encoded = result["data"]?.stringValue,
                   let bytes = Data(base64Encoded: encoded), bytes.count == length else { throw HouseholdError(L("The file changed. Refresh the folder and download again.")) }
             return bytes

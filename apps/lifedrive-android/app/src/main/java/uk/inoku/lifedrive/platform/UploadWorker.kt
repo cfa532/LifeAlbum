@@ -224,7 +224,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         if (phase.active) postTransferNotification(applicationContext, id.hashCode(), notification(phase, progress))
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO + NodeConnection.BackgroundWork) {
         if (!account.matches(Regex("[a-f0-9]{64}")) || !jobID.matches(Regex("[A-Za-z0-9_-]+"))) return@withContext Result.failure()
         val directory = File(Uploads.queue(applicationContext, account), jobID)
         val metadata = File(directory, ".metadata.json")

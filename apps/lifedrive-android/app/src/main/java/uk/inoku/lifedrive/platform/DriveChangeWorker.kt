@@ -49,7 +49,7 @@ object DriveChanges {
 }
 
 class DriveChangeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO + NodeConnection.BackgroundWork) {
         val c = applicationContext
         val account = inputData.getString("scope") ?: return@withContext Result.failure()
         val id = inputData.getString("job") ?: return@withContext Result.failure()

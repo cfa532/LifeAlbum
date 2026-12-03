@@ -2,6 +2,9 @@ package uk.inoku.lifedrive.core
 
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlin.coroutines.CoroutineContext
 
 /** Reachability of the paired node, independent of sign-in and file errors. */
 object NodeConnection {
@@ -19,8 +22,18 @@ object NodeConnection {
     private var probe: (suspend () -> Unit)? = null
     private var pending: Deferred<Unit>? = null
     private var timer: Job? = null
-    private var active = false
+    // Whether the app is in front, and how many times it has left: together they tell a read
+    // whether the app went away while it was running. Read by requests on any thread.
+    private val front = MutableStateFlow(false)
+    @Volatile private var departures = 0L
+    private val active get() = front.value
     var recovered: (() -> Unit)? = null
+
+    /** Marks a WorkManager job's requests. Android lets that work run behind the app, so its
+     *  failures are real and its own retry rules handle them. */
+    object BackgroundWork : CoroutineContext.Element, CoroutineContext.Key<BackgroundWork> {
+        override val key: CoroutineContext.Key<*> get() = this
+    }
 
     // Lifecycle methods are called by AppModel on the main thread.
     fun configure(scope: String, ping: suspend () -> Unit) {
@@ -38,7 +51,8 @@ object NodeConnection {
      *  rediscovers the node) or the Offline row -- never an error about a connection lost while the
      *  app was away. */
     fun setActive(value: Boolean) {
-        active = value
+        if (active && !value) departures++
+        front.value = value
         timer?.cancel()
         if (!value) return
         nextCheck = 0; failedChecks = 0
@@ -99,7 +113,24 @@ object NodeConnection {
         if (!offline) check(1)
         offline
     }
+    /** Every read of the node goes through here, so this is where a read survives the app
+     *  leaving the screen. One begun in front that fails after the app left (the network is cut
+     *  for a stopped app sooner or later) is not the node's doing and does not reach the person:
+     *  it runs again as soon as the app is back, and a screen awaiting it gets its answer later.
+     *  Writes keep their own rules, and so does background work. */
     suspend fun <T> request(scope: String, replayable: Boolean, action: suspend () -> T): T {
+        if (!replayable || !active || currentCoroutineContext()[BackgroundWork] != null) return send(scope, replayable, action)
+        while (true) {
+            val departed = departures
+            try { return send(scope, true, action) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (departures == departed) throw e
+                front.first { it }
+            }
+        }
+    }
+    private suspend fun <T> send(scope: String, replayable: Boolean, action: suspend () -> T): T {
         val run = generation; val before = replies
         try {
             return action().also { if (run == generation) responded(scope) }

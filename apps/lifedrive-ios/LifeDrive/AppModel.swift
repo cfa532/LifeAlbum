@@ -111,7 +111,7 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var foregroundRefreshID: UUID?
-    /// Published so a full-screen viewer can restart a load the suspension cut off.
+    /// Published so queued downloads continue when the app is back in front.
     @Published private(set) var isForeground = false
     /// Files picked for upload and not yet confirmed, for this identity. See
     /// PendingUploads.swift.
@@ -810,6 +810,7 @@ final class AppModel: ObservableObject {
         NodeConnection.shared.recovered = { [weak self] in
             Task { [weak self] in
                 guard let self, self.isForeground else { return }
+                NetworkDownloadManager.shared.resume(model: self, requestBackground: true)
                 await self.refresh(automatically: true)
                 self.loadDevices(automatically: true)
                 self.loadSettings(automatically: true)

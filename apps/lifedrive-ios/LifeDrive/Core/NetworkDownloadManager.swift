@@ -224,22 +224,12 @@ final class NetworkDownloadManager: ObservableObject {
         backgroundJobIDs = []
     }
 
+    /// iOS ended the background time. That is the phone's scheduling, not a fault
+    /// the person can fix, so nothing is reported: the jobs stay queued with their
+    /// durable prefix and continue when the app is next in front.
     private func interruptBackgroundDownloads() {
         guard let scope else { return }
-        let pending = allJobs.indices.filter { allJobs[$0].scope == scope && ["queued", "downloading"].contains(allJobs[$0].state) }
-        let interruptedID = activeID ?? pending.first.map { allJobs[$0].id }
         worker?.cancel(); worker = nil; activeID = nil; workerToken = UUID()
-        for index in pending {
-            // PhotoKit owns an already submitted save. Keep its source file
-            // until its completion reports whether the original was imported.
-            if savingToPhotos.contains(allJobs[index].id) { continue }
-            if allJobs[index].id == interruptedID {
-                allJobs[index].state = "failed"
-                allJobs[index].failure = L("Downloading was interrupted. Resume it from Share & receive.")
-                allJobs[index].acknowledged = nil
-            } else { allJobs[index].state = "paused" }
-        }
-        do { try persist() } catch { model?.message = error.localizedDescription }
         backgroundJobIDs = []
         // Stop submitted reads too, and wait for them before any explicit Resume.
         transportStop = Task { await BackupUploadTransport.networkDownloads.cancel(scope: scope, source: "network-download") }
@@ -418,6 +408,9 @@ final class NetworkDownloadManager: ObservableObject {
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled, scope == account else { return }
+                // A lost connection with the node now Offline is the Offline row's to
+                // show; the job keeps its prefix and continues on recovery or return.
+                if NodeConnection.shared.explains(error) { return }
                 do { try update(job.id) { $0.state = "failed"; $0.failure = error.localizedDescription; $0.acknowledged = nil } }
                 catch { model.message = error.localizedDescription; return }
                 // Keep the durable prefix for an explicit Resume.
@@ -457,6 +450,8 @@ struct NetworkDownloadStatusView: View {
         .onChange(of: model.identity, initial: true) { _, _ in downloads.resume(model: model) }
         .onChange(of: model.contentGeneration) { _, _ in downloads.resume(model: model) }
         .onChange(of: model.stage) { _, _ in downloads.resume(model: model) }
+        // Queued downloads stopped by the end of background time continue here.
+        .onChange(of: model.isForeground) { _, now in if now { downloads.resume(model: model, requestBackground: true) } }
         .alert(L("Download"), isPresented: Binding(get: {
             failed != nil && !model.pairing && !model.mediaViewerPresented
         }, set: { _ in })) {

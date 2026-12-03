@@ -172,7 +172,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             .setProgress(100, progress, progress == 0).addAction(0, L("Cancel"), WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
         return note
     }
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO + NodeConnection.BackgroundWork) {
         // Periodic and explicit requests for the same source must not upload twice.
         val lockFile = File(applicationContext.filesDir, "backup-$account-$source.lock")
         java.io.RandomAccessFile(lockFile, "rw").use { handle ->

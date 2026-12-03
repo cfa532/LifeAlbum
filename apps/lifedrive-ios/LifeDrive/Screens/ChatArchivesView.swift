@@ -1589,6 +1589,7 @@ private struct ChatAttachmentViewer: View {
     @State private var url:URL?
     @State private var failure:String?
     @State private var reload=0
+    @State private var reloadedAfterReset=false
     @State private var received:Int64=0
     @State private var sharing=false
     @State private var lease:MediaCacheLease?
@@ -1643,10 +1644,8 @@ private struct ChatAttachmentViewer: View {
                 }
             }
             .sheet(isPresented:$sharing){if let url{ChatAttachmentShareSheet(url:url,name:shown.fileName,type:shown.contentType.identifier)}}
-            // An unfinished load is cancelled in the background and starts again
-            // on return, rather than waiting on a connection the suspension cut.
-            .task(id:shown.id+":"+shown.sha256+":"+shown.fileName+":\(reload):\(model.isForeground)") {
-                guard url==nil,model.isForeground,let identity=model.identity else{return}
+            .task(id:shown.id+":"+shown.sha256+":"+shown.fileName+":\(reload)") {
+                guard let identity=model.identity else{return}
                 url=nil;failure=nil;received=0;lease=nil
                 guard attachment.userFile != nil else{failure=L("Attachment unavailable for this message");return}
                 do {
@@ -1655,7 +1654,15 @@ private struct ChatAttachmentViewer: View {
                     guard !Task.isCancelled,identity.cacheIdentity==model.identity?.cacheIdentity else{return}
                     lease=await ChatAttachmentFiles.shared.leaseForFile(file)
                     url=file
-                } catch is CancellationError {if !Task.isCancelled{failure=L("Loading was interrupted. Try again.")}} catch {failure=error.localizedDescription}
+                } catch is CancellationError {
+                    // Not this viewer closing but the app's own state moving under the
+                    // load (the cache was cleared, the connection was reset): nothing for
+                    // the person to act on, so load again once. A second one means the
+                    // drive itself changed, and the screen behind is about to reload.
+                    guard !Task.isCancelled else { return }
+                    if reloadedAfterReset { failure=L("Attachment unavailable for this message") }
+                    else { reloadedAfterReset=true; reload+=1 }
+                } catch {failure=error.localizedDescription}
             }
             .task(id:shown.id+":"+shown.sha256) {
                 placeholder=nil

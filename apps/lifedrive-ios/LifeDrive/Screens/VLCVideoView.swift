@@ -47,7 +47,8 @@ struct VLCVideoView: UIViewControllerRepresentable {
         private let toggle = UIButton(type: .system)
         private let scrubber = UISlider()
         private let source: Source
-        private let player = VLCMediaPlayer()
+        // Nil once stopped: stop() hands the player to a background thread for release.
+        private var player: VLCMediaPlayer? = VLCMediaPlayer()
         private var reader: VLCByteReader?
         private var preparation: Task<Void, Never>?
         private var hasStartedPlayback = false
@@ -101,12 +102,13 @@ struct VLCVideoView: UIViewControllerRepresentable {
                 toggle.widthAnchor.constraint(equalToConstant: 44),
                 toggle.heightAnchor.constraint(equalToConstant: 44)
             ])
-            player.drawable = video
-            player.delegate = self
+            player?.drawable = video
+            player?.delegate = self
             start()
         }
 
         private func start() {
+            guard let player else { return }
             reader?.cancel()
             reader = nil
             player.media = nil
@@ -133,7 +135,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
                         self?.reader = reader
                         media = streamMedia
                     }
-                    guard let self else { return }
+                    guard let self, let player = self.player else { return }
                     try Task.checkCancellation()
                     try? AVAudioSession.sharedInstance().setCategory(.playback)
                     try? AVAudioSession.sharedInstance().setActive(true)
@@ -149,11 +151,22 @@ struct VLCVideoView: UIViewControllerRepresentable {
         func stop() {
             preparation?.cancel()
             reader?.cancel()
+            reader = nil
+            guard let player else { return }
+            self.player = nil
             player.delegate = nil
             player.stop()
             player.media = nil
             player.drawable = nil
-            reader = nil
+            // The last release destroys libVLC's player, which waits for the thread
+            // closing its input, and a stalled input never closes: on the main thread
+            // that froze the app (cPhone17, 2026-12-03). Release it on a background
+            // thread, as Android does. VLCKit's event blocks queued on main during
+            // stop also hold the player, so let them run first.
+            DispatchQueue.global(qos: .utility).async { [player] in
+                DispatchQueue.main.sync {}
+                withExtendedLifetime(player) {}
+            }
         }
 
         nonisolated func mediaPlayerStateChanged(_ notification: Notification) {
@@ -165,7 +178,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         private func refreshPlayback() {
-            guard player.media != nil else { return }
+            guard let player, player.media != nil else { return }
             let state = player.state
             if state == .error {
                 showFailure()
@@ -192,6 +205,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         private func refreshControls() {
+            guard let player else { return }
             let playing = player.isPlaying
             toggle.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
             toggle.accessibilityLabel = L(playing ? "Pause" : "Play")
@@ -203,6 +217,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         @objc private func togglePlayback() {
+            guard let player else { return }
             if !errorLabel.isHidden || player.state == .ended {
                 reader?.cancel()
                 player.stop()
@@ -215,7 +230,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         @objc private func seek() {
-            guard player.isSeekable else { return }
+            guard let player, player.isSeekable else { return }
             player.position = scrubber.value
         }
     }

@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -576,19 +575,14 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
         when {
             error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
-            streaming -> if (needsExternalVideoPlayer(item.name)) {
-                // No player is attempted at all: the format cannot stream. A Files video
-                // offers the node's conversion, as tapping it in the list does; anything
-                // else points at Download in the long-press actions.
-                if (model.canConvertVideo(item)) Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    EmptyState(item.name, L("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",
-                        item.name.substringAfterLast('.').uppercase(), mp4Name(item.name)), Icons.Outlined.VideoFile)
-                    Button(onClick = { model.convertToMp4(item) }) { Text(L("Convert to MP4")) }
-                } else if (active) LaunchedEffect(item.id) {
-                    android.widget.Toast.makeText(context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
+            streaming -> if (active && coverChecked) {
+                MediaPlayback(item.name, item.mime.startsWith("video/"), onLongClick) { context, preparing ->
+                    if (playsWithVlc(item.name)) {
+                        val held = model.identity ?: error(L("Pair this phone first"))
+                        VlcVideoPlayer(context, VideoDataSource(context, held, item, model.localCopyFile(held, item)) { }, cover, failed,
+                            onLoaded = { mediaLoaded() }, onPreparing = preparing)
+                    } else StreamPlayer(context, model, item, cover, failed, onLoaded = { mediaLoaded() }, onPreparing = preparing)
                 }
-            } else if (active && coverChecked) {
-                MediaPlayback(model, item, cover, failed, onLongClick, onLoaded = { mediaLoaded() })
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     cover?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
@@ -818,16 +812,27 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
     } }
 }
 
+/** A player view [MediaPlayback]'s controls drive: Android's MediaPlayer, or libVLC for the containers it cannot open. */
+internal abstract class PlaybackView(context: Context) : FrameLayout(context) {
+    abstract fun start()
+    abstract fun pause()
+    abstract fun getDuration(): Int
+    abstract fun getCurrentPosition(): Int
+    abstract fun seekTo(pos: Int)
+    abstract fun isPlaying(): Boolean
+    abstract fun release()
+}
+
 /**
  * Playback controls drawn in Compose, inside the preview dialog. A MediaController
  * panel attaches to the activity's window, which lies beneath this dialog, so its
- * controls were never visible.
+ * controls were never visible. [create] makes the player once; it reports preparation
+ * through the callback it is given. A null [onLongClick] means the page has no actions.
  */
-@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
-                                     onLongClick: (Offset) -> Unit, onLoaded: () -> Unit) {
+@Composable internal fun MediaPlayback(name: String, video: Boolean, onLongClick: ((Offset) -> Unit)?,
+                                      create: (Context, onPreparing: (Boolean) -> Unit) -> PlaybackView) {
     val showActions by rememberUpdatedState(onLongClick)
-    val mediaLoaded by rememberUpdatedState(onLoaded)
-    var player by remember { mutableStateOf<StreamPlayer?>(null) }
+    var player by remember { mutableStateOf<PlaybackView?>(null) }
     var preparing by remember { mutableStateOf(true) }
     var visible by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
@@ -837,16 +842,17 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
     LaunchedEffect(player) { val p = player ?: return@LaunchedEffect; while (true) { playing = p.isPlaying(); duration = p.getDuration(); position = p.getCurrentPosition(); delay(250) } }
     LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure, onLoaded = { mediaLoaded() }, onPreparing = { preparing = it }).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
-        Box(Modifier.matchParentSize().pointerInput(item.id) {
-            detectTapGestures(onTap = { visible = !visible; touched++ }, onLongPress = { showActions(it) })
+        AndroidView(factory = { context -> create(context) { preparing = it }.also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
+        val hasActions = onLongClick != null
+        Box(Modifier.matchParentSize().pointerInput(name, hasActions) {
+            detectTapGestures(onTap = { visible = !visible; touched++ }, onLongPress = if (hasActions) { offset -> showActions?.invoke(offset) } else null)
         }.semantics {
             onClick { visible = !visible; touched++; true }
-            onLongClick(label = L("Actions for {0}", item.name)) { showActions(Offset.Zero); true }
+            if (hasActions) onLongClick(label = L("Actions for {0}", name)) { showActions?.invoke(Offset.Zero); true }
         })
         val p = player
         if (visible && p != null && duration > 0) {
-            if (!preparing || !item.mime.startsWith("video/")) {
+            if (!preparing || !video) {
                 IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
                     Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
                     Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) L("Pause") else L("Play"), Modifier.size(44.dp), tint = Color.White)
@@ -861,14 +867,14 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
                 Text(clock(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if (preparing && !item.mime.startsWith("video/")) MediaPreparationProgress(1f, Modifier.align(Alignment.BottomCenter))
+        if (preparing && !video) MediaPreparationProgress(1f, Modifier.align(Alignment.BottomCenter))
     }
 }
 private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
 
 /** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
 private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
-                           onLoaded: () -> Unit, private val onPreparing: (Boolean) -> Unit) : FrameLayout(context) {
+                           onLoaded: () -> Unit, private val onPreparing: (Boolean) -> Unit) : PlaybackView(context) {
     private val player = MediaPlayer()
     private var ready = false
     private var released = false
@@ -988,7 +994,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
             MeasureSpec.makeMeasureSpec((videoHeight * scale).roundToInt().coerceIn(1, availableHeight), MeasureSpec.EXACTLY)
         )
     }
-    fun release() {
+    override fun release() {
         if (!released) {
             released = true; main.removeCallbacksAndMessages(null)
             source.close() // Cancel network reads before native release waits for them.
@@ -997,10 +1003,10 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
             updateSpinner()
         }
     }
-    fun start() { if (ready && !released) { wantsPlayback = true; player.start(); updateSpinner() } }
-    fun pause() { if (ready && !released) { wantsPlayback = false; player.pause(); updateSpinner() } }
-    fun getDuration() = if (ready && !released) player.duration else 0
-    fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
-    fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
-    fun isPlaying() = ready && !released && player.isPlaying
+    override fun start() { if (ready && !released) { wantsPlayback = true; player.start(); updateSpinner() } }
+    override fun pause() { if (ready && !released) { wantsPlayback = false; player.pause(); updateSpinner() } }
+    override fun getDuration() = if (ready && !released) player.duration else 0
+    override fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
+    override fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
+    override fun isPlaying() = ready && !released && player.isPlaying
 }

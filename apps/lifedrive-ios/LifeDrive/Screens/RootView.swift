@@ -119,6 +119,15 @@ struct RootView: View {
         }
         .animation(.snappy, value: model.toast)
         .animation(.snappy, value: pendingApproval?["request_id"]?.stringValue)
+        // A conversion the node could not finish stays until the person dismisses it.
+        .alert(L("Convert to MP4"),
+               isPresented: Binding(get: { model.message == nil && !model.pairing && !model.mediaViewerPresented && !model.conversionFailures.isEmpty },
+                                    set: { _ in }),
+               presenting: model.conversionFailures.first) { failure in
+            Button(L("OK"), role: .cancel) { model.dismissConversionFailure(failure) }
+        } message: { failure in
+            Text(L("Your node could not convert {0} to MP4.", failure.name) + "\n\n" + L(failure.error))
+        }
         .alert(L("Approve this device?"),
                isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
                presenting: approving) { request in

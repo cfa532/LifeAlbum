@@ -1664,17 +1664,16 @@
   "[File]": "[ファイル]",
   "Not saved on the computer": "パソコンに保存されていません",
   "Convert to MP4": "MP4 に変換",
-  "Convert to MP4?": "MP4 に変換しますか？",
-  "Convert": "変換",
   "{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.": "ここでは {0} の動画を再生できません。ノードで MP4 に変換し、同じフォルダに {1} として保存できます。",
-  "Converting on your node. View progress in Share & receive.": "ノードで変換しています。「共有と受信」で進捗を確認できます。",
-  "Converting {0} to MP4…": "{0} を MP4 に変換中…",
-  "Converting {0} to MP4… {1}%": "{0} を MP4 に変換中… {1}%",
-  "Converted to {0}": "{0} に変換しました",
   "Back up LINE": "LINEをバックアップ",
   "LINE backup": "LINEのバックアップ",
   "No LINE backup yet.": "LINEのバックアップはまだありません。",
   "Show WeChat or LINE in Synced. Backup stays off until you enable it there.": "同期済みにWeChatまたはLINEを表示します。そこでオンにするまでバックアップはオフのままです。",
   "Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password.": "オンにすると、MacがLINEのチャットをバックアップします。Macをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。",
-  "This backup uses a format this app does not support. Update LePan.": "このバックアップの形式はこのアプリでサポートされていません。LeDrive を更新してください。"
+  "This backup uses a format this app does not support. Update LePan.": "このバックアップの形式はこのアプリでサポートされていません。LeDrive を更新してください。",
+  "The conversion will be executed on the server. {0} will appear in this folder when it is done.": "変換はサーバーで実行されます。完了すると {0} がこのフォルダに表示されます。",
+  "Your node could not convert {0} to MP4.": "ノードで {0} を MP4 に変換できませんでした。",
+  "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
+  "The converted video could not be saved.": "変換した動画を保存できませんでした。",
+  "Copy to": "コピー先"
 }

@@ -242,13 +242,7 @@
 "Connecting to your node…" = "Connecting to your node…";
 "Connecting…" = "Connecting…";
 "Continue in background" = "Continue in background";
-"Convert" = "Convert";
 "Convert to MP4" = "Convert to MP4";
-"Convert to MP4?" = "Convert to MP4?";
-"Converted to {0}" = "Converted to {0}";
-"Converting on your node. View progress in Share & receive." = "Converting on your node. View progress in Share & receive.";
-"Converting {0} to MP4…" = "Converting {0} to MP4…";
-"Converting {0} to MP4… {1}%" = "Converting {0} to MP4… {1}%";
 "Copied" = "Copied";
 "Copied to {0}" = "Copied to {0}";
 "Copied {0} items" = "Copied {0} items";
@@ -268,6 +262,7 @@
 "Copy the password manually." = "Copy the password manually.";
 "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.";
 "Copy the selected link manually." = "Copy the selected link manually.";
+"Copy to" = "Copy to";
 "Copy to Files" = "Copy to Files";
 "Copy to My files" = "Copy to My files";
 "Copy to My files could not be completed." = "Copy to My files could not be completed.";
@@ -1202,6 +1197,8 @@
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "The change was saved, but its refreshed listing could not be loaded. Tap Refresh.";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "The computer running LePan must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.";
 "The connection failed. Check the server and sign-in details, then try again." = "The connection failed. Check the server and sign-in details, then try again.";
+"The conversion will be executed on the server. {0} will appear in this folder when it is done." = "The conversion will be executed on the server. {0} will appear in this folder when it is done.";
+"The converted video could not be saved." = "The converted video could not be saved.";
 "The download was incomplete." = "The download was incomplete.";
 "The download was incomplete. Please try again." = "The download was incomplete. Please try again.";
 "The downloaded file is not the expected LifeDrive update." = "The downloaded file is not the expected LePan update.";
@@ -1209,6 +1206,7 @@
 "The downloaded update did not match the server checksum." = "The downloaded update did not match the server checksum.";
 "The downloaded update has another size." = "The downloaded update has another size.";
 "The downloaded update metadata is missing." = "The downloaded update metadata is missing.";
+"The drive changed while the video was converting." = "The drive changed while the video was converting.";
 "The drive changed. Refresh it before retrying; local files are preserved." = "The drive changed. Refresh it before retrying; local files are preserved.";
 "The drive was reset. Refreshing its contents; local files are safe." = "The drive was reset. Refreshing its contents; local files are safe.";
 "The dropped items could not be prepared for upload." = "The dropped items could not be prepared for upload.";
@@ -1527,6 +1525,7 @@
 "Your name" = "Your name";
 "Your node automatically saves and shares new backups with your other nodes." = "Your node automatically saves and shares new backups with your other nodes.";
 "Your node could not be reached." = "Your node could not be reached.";
+"Your node could not convert {0} to MP4." = "Your node could not convert {0} to MP4.";
 "Your node did not confirm that this file was saved." = "Your node did not confirm that this file was saved.";
 "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again." = "Your node is running an older LePan that does not know how to sign a browser in. Update the node, then try again.";
 "Your node needs a secure photo upload address. Regular backup is still available." = "Your node needs a secure photo upload address. Regular backup is still available.";

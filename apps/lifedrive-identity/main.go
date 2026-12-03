@@ -464,7 +464,7 @@ func volatileReadRequest(op string) bool {
 		"file_read", "file_get_info", "file.ticket", "access_check",
 		"drive_list", "drive_search", "trash_list", "thumbnails", "video_poster",
 		"identity.get", "profile_get", "content.state", "storage_get",
-		"upload_status", "share_list", "share_status", "pending_list", "devices.list", "household.members", "video.convert_status":
+		"upload_status", "share_list", "share_status", "pending_list", "devices.list", "household.members", "video.convert_failures":
 		return true
 	}
 	return false
@@ -752,8 +752,10 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return s.networkImportStatus(u, d, r)
 	case "video.convert":
 		return s.convertVideo(u, d, r)
-	case "video.convert_status":
-		return s.convertVideoStatus(u, d, r)
+	case "video.convert_failures":
+		return map[string]any{"failures": append([]convertFailure{}, u.ConvertFailures...)}, nil
+	case "video.convert_dismiss":
+		return s.dismissConvertFailure(u, r)
 	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":
 		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":

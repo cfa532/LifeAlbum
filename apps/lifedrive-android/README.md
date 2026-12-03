@@ -27,6 +27,24 @@ the original downloads. The indicator changes to “Rendering…” during decod
 and disappears when the image is ready. Streaming media uses an activity bar
 while preparing or buffering. Closing the viewer or a failure ends the indicator.
 
+### WMV, AVI and FLV playback
+
+Android's own player has no demuxer for these containers, so libVLC
+(`org.videolan.android:libvlc-all`, `VlcVideoPlayer`) plays them, as MobileVLCKit
+does on iOS; every other format keeps Android's player. Files, network drives and
+shared links stream through the same range readers and disk cache, presented to
+libVLC as a seekable proxy file descriptor. Chat archives play the cached
+original attachment. Before raising the libVLC version, confirm its arm64
+libraries' `PT_LOAD` alignment is 16 KB, which Google Play requires; 3.7.8's are.
+
+A WMV, AVI or FLV video in Files also has Convert to MP4 in its actions: the
+node's FFmpeg saves an MP4 beside the original (`video.convert`,
+`apps/lifedrive-identity/video_convert.go`), for browsers and other players.
+The app only places the order. A refusal is shown at once; a conversion that
+fails later is kept by the node (`video.convert_failures`) and shown with the
+next refresh until it is dismissed (`video.convert_dismiss`).
+Network drives are read-only, so their videos only play.
+
 ## Creating shared links
 
 The share composer uses a native Material 3 form with a left-aligned app bar,

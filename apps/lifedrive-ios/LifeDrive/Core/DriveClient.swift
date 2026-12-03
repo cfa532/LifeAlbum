@@ -715,6 +715,17 @@ actor DriveClient {
         return (record["deliveries"]?.listValue ?? []).compactMap(PendingDelivery.init)
     }
 
+    /// Conversions the node accepted and then could not finish. It keeps each
+    /// until the person dismisses it. See `video_convert.go`.
+    func conversionFailures() async throws -> [ConversionFailure] {
+        let record = try await householdCall("video.convert_failures")
+        return (record["failures"]?.listValue ?? []).compactMap(ConversionFailure.init)
+    }
+
+    func dismissConversionFailure(_ id: String) async throws {
+        _ = try await householdCall("video.convert_dismiss", ["id": id])
+    }
+
     /// `destinationParent` overrides the folder the link named, which is the
     /// only way to accept a delivery whose link is gone.
     @discardableResult

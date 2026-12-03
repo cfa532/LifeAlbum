@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import kotlinx.coroutines.*
@@ -41,25 +40,22 @@ object FileCopies {
         check(store(c, scope).edit().putString(row.getString("id"), row.toString()).commit()) { L("The request could not be completed.") }
         changes.update { it + 1 }
     }
-    /** A conversion's ID says so, which is how its failure notice gets its own title. */
-    fun isConversion(id: String) = id.startsWith("convert-")
-    /** [convert] orders the node to convert [item] to an MP4 named [name] in [destination] instead of copying it. */
-    suspend fun enqueue(c: Context, credential: Credential, item: DriveObject, destination: String, name: String, convert: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun enqueue(c: Context, credential: Credential, item: DriveObject, destination: String, name: String) = withContext(Dispatchers.IO) {
         validName(name)
-        val id = (if (convert) "convert-" else "") + UUID.randomUUID().toString()
+        val id = UUID.randomUUID().toString()
         val row = obj("id" to id, "created" to System.currentTimeMillis(), "generation" to ContentReset.generation(c, credential),
             "item" to JSONObject(item.raw.toString()), "area" to item.area, "destination" to destination, "name" to name,
-            "current_name" to name, "offset" to 0L, "total" to 0L, "state" to "queued", "convert" to convert)
+            "current_name" to name, "offset" to 0L, "total" to 0L, "state" to "queued")
         save(c, credential.scope, row)
         val request = OneTimeWorkRequestBuilder<FileCopyWorker>().setInputData(workDataOf("scope" to credential.scope, "job" to id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .addTag(credential.scope).build()
         try {
-            // In-Files copies run one after another. A network-drive copy or a video
-            // conversion only watches the node's own job, which can take hours, so it
-            // waits for no other copy and holds none up.
+            // In-Files copies run one after another. A network-drive copy only watches
+            // the node's own job, which can take hours, so it waits for no other copy
+            // and holds none up.
             val work = WorkManager.getInstance(c)
-            if (item.network || convert) work.enqueueUniqueWork("file-copy-${credential.scope}-$id", ExistingWorkPolicy.KEEP, request).result.get()
+            if (item.network) work.enqueueUniqueWork("file-copy-${credential.scope}-$id", ExistingWorkPolicy.KEEP, request).result.get()
             else work.enqueueUniqueWork("file-copies-${credential.scope}", ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
         } catch (e: Exception) {
             row.put("state", "failed"); save(c, credential.scope, row); throw e
@@ -77,7 +73,6 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
         if (row.optString("state") == "complete") return@withContext Result.success()
         val item = DriveObject(row.getJSONObject("item"), row.getString("area"))
         val destination = row.getString("destination"); val name = row.getString("name")
-        val convert = row.optBoolean("convert")
         val client = DriveClient(c, credential, "files")
         val notifications = c.getSystemService(NotificationManager::class.java)
         val notificationID = id.hashCode()
@@ -90,10 +85,15 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             .setSmallIcon(R.drawable.ic_lifedrive).setContentTitle(name).setContentText(text).setOnlyAlertOnce(true).setOngoing(active)
             .setContentIntent(PendingIntent.getActivity(c, notificationID, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply { if (active && row.optLong("total") > 0) setProgress(100, (row.optLong("offset").toDouble() / row.getLong("total") * 100).toInt().coerceIn(0, 100), false) }.build()
-        suspend fun report(file: String, offset: Long = 0, total: Long = 0) {
+        // The node does every copy; this worker only places the order and
+        // watches it, which needs no foreground service. Asking for one failed whenever
+        // WorkManager ran the worker again with the app in the background (after a process
+        // kill or a retry): Android 12+ refuses that, and the refusal ended the watch as a
+        // failed copy while the node finished the job. Without one, Android stops the worker
+        // after ten minutes and WorkManager runs it again, watching the same node job.
+        fun report(file: String, offset: Long = 0, total: Long = 0) {
             row.put("current_name", file).put("offset", offset).put("total", total); FileCopies.save(c, account, row)
-            val text = if (convert) L("Converting {0} to MP4…", item.name) else L("Copying {0} to {1}…", file, destination)
-            setForeground(ForegroundInfo(notificationID, notice(text, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+            runCatching { notifications.notify(notificationID, notice(L("Copying {0} to {1}…", file, destination), true)) }
         }
         suspend fun call(op: String, values: Map<String, String> = emptyMap()): JSONObject {
             currentCoroutineContext().ensureActive(); current()
@@ -104,30 +104,7 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             current()
             notifications.createNotificationChannel(NotificationChannel("file-copies", L("Copy to Files"), NotificationManager.IMPORTANCE_LOW))
             row.put("state", "running"); report(name)
-            if (convert) {
-                // The node converts the video with its own FFmpeg and saves the MP4
-                // beside it. As with a network copy, this worker places the order once,
-                // keeps the node's job ID with the row and then only watches; the order
-                // carries the row's ID, so a rerun gets the node's existing job.
-                var jobID = row.optString("node_job")
-                if (jobID.isEmpty()) {
-                    jobID = call("video.convert", mapOf("path" to item.path, "operation_id" to id)).optString("job_id")
-                    check(jobID.isNotEmpty()) { L("The node refused this request.") }
-                    row.put("node_job", jobID); FileCopies.save(c, account, row)
-                }
-                while (true) {
-                    currentCoroutineContext().ensureActive(); current()
-                    val status = call("video.convert_status", mapOf("id" to jobID))
-                    // Progress is a share of the video's length, kept in thousandths; zero
-                    // means waiting for another conversion or a length the node could not read.
-                    report(name, (status.optDouble("progress", 0.0) * 1000).toLong().coerceIn(0, 1000), 1000)
-                    when (status.optString("state")) {
-                        "complete" -> break
-                        "failed" -> throw IllegalStateException(status.optString("error").ifEmpty { L("The request could not be completed.") })
-                    }
-                    delay(3000)
-                }
-            } else if (!item.network) {
+            if (!item.network) {
                 val source = DriveClient(c, credential, if (item.area == "backups") "files" else item.area)
                 val expectation = if (item.raw.has("revision")) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
                 // One operation ID per job: when Android runs this worker again, the
@@ -161,9 +138,8 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 }
             }
             row.put("state", "complete"); FileCopies.save(c, account, row)
-            val message = if (convert) L("Converted to {0}", name) else L("Copied to {0}", destination)
             // One notice per finished copy: the in-app one. Failures below also go to the tray.
-            TransferNotices.add(c, account, id, message)
+            TransferNotices.add(c, account, id, L("Copied to {0}", destination))
             Result.success()
         } catch (e: Exception) {
             // Android stopped the worker (constraints, quota, process): WorkManager runs
@@ -180,6 +156,9 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             FileCopies.failures(c, account).edit().putString(id, "$name\n$failure").commit(); FileCopies.changes.update { it + 1 }
             runCatching { notifications.notify(notificationID xor 0x40000000, notice(failure, false)) }
             Result.success() // A failed copy must not cancel later queued copies.
+        } finally {
+            // The progress notice is ongoing; a rerun posts it again.
+            notifications.cancel(notificationID)
         }
     }
 }

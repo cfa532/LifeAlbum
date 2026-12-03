@@ -53,14 +53,7 @@ import java.io.File
         failure?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         LazyVerticalGrid(columns = if (grid) GridCells.Adaptive(112.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(ordered, key = { it.id }) { entry ->
-                // The player cannot open these containers at all, so the viewer never
-                // opens; the notice points at the share's own download action.
-                val open = {
-                    if (entry.folder) path = entry.path
-                    else if (needsExternalVideoPlayer(entry.name))
-                        android.widget.Toast.makeText(share.context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
-                    else selected = entry
-                }
+                val open = { if (entry.folder) path = entry.path else selected = entry }
                 if (grid) Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SharedCover(share, entry, Modifier.size(96.dp))
                     Text(entry.name, style = MaterialTheme.typography.labelMedium, maxLines = 2)
@@ -133,6 +126,8 @@ import java.io.File
     var prepared by remember(entry.id) { mutableStateOf<Pair<File, Bitmap?>?>(null) }
     var failure by remember(entry.id) { mutableStateOf<String?>(null) }
     val streaming = entry.mime.startsWith("video/") || entry.mime.startsWith("audio/")
+    // libVLC's player draws its own spinner, so this page adds none for it.
+    val vlc = streaming && playsWithVlc(entry.name)
     var preparing by remember(share,entry.id) { mutableStateOf(false) }
     var streamPreparing by remember(share,entry.id) { mutableStateOf(true) }
     val progress by remember(share,entry.id) { share.downloadProgress(entry) }.collectAsState()
@@ -151,12 +146,8 @@ import java.io.File
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failure != null) Text(failure.orEmpty(), color = Color.White, modifier = Modifier.padding(24.dp))
-        // The format cannot stream, so no player starts; the notice points at
-        // the share's own download action.
-        else if (streaming && needsExternalVideoPlayer(entry.name)) {
-            if (active) LaunchedEffect(share.id, entry.id) {
-                android.widget.Toast.makeText(share.context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
-            }
+        else if (vlc && active) MediaPlayback(entry.name, entry.mime.startsWith("video/"), onLongClick = null) { context, preparing ->
+            VlcVideoPlayer(context, SharedRangeSource(share, entry), cover, failure = { message -> failure = message }, onLoaded = { }, onPreparing = preparing)
         }
         else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
         else if (prepared == null && cover != null) Image(cover.asImageBitmap(),entry.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
@@ -164,7 +155,7 @@ import java.io.File
         else if (prepared?.second != null) ZoomableImage(entry.name, prepared!!.second!!, me.saket.telephoto.zoomable.rememberZoomableState(), {})
         else if (entry.mime == "application/pdf") PDFPreview(prepared!!.first)
         else Text(L("This file type does not have a preview."), color = Color.White)
-        if (active && failure == null && (preparing || streaming && streamPreparing)) {
+        if (active && failure == null && (preparing || streaming && !vlc && streamPreparing)) {
             if (entry.mime.startsWith("video/")) VideoLoadingSpinner()
             else MediaPreparationProgress(if (streaming) 1f else progress ?: 1f, Modifier.align(Alignment.BottomCenter))
         }

@@ -12,7 +12,7 @@ import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
 import java.io.IOException
 
-private class SharedRangeSource(private val share: SharedMedia, private val item: DriveObject) : MediaDataSource() {
+internal class SharedRangeSource(private val share: SharedMedia, private val item: DriveObject) : MediaDataSource() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pieces = LinkedHashMap<Long, ByteArray>(6, .75f, true)
     @Volatile private var closed = false

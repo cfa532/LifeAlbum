@@ -39,6 +39,14 @@ Debug and Release builds use MobileVLCKit for these formats. Files, network
 drives and shared links use LePan's existing authenticated range readers and
 disk cache. Chat archives play the cached original attachment.
 
+A WMV, AVI or FLV video in Files also has Convert to MP4 in its actions: the
+node's FFmpeg saves an MP4 beside the original (`video.convert`,
+`apps/lifedrive-identity/video_convert.go`), for browsers and other players.
+The app only places the order. A refusal is shown at once; a conversion that
+fails later is kept by the node (`video.convert_failures`) and shown with the
+next refresh until it is dismissed (`video.convert_dismiss`).
+Network drives are read-only, so their videos only play.
+
 To verify playback on an iPhone, open a large sample from a Leither node,
 scrub into a section that hasn't played yet, then reopen and replay a cached
 section. Play the entire sample before checking offline replay.

@@ -1162,9 +1162,16 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                         Text(android.text.format.Formatter.formatShortFileSize(context,received)+" / "+android.text.format.Formatter.formatShortFileSize(context,shown.size))
                     }
                     bitmap!=null->Box(Modifier.weight(1f).fillMaxWidth()){ZoomableImage(attachment.userName,bitmap!!,me.saket.telephoto.zoomable.rememberZoomableState(),{})}
-                    // Containers Android's player cannot open skip VideoView and take the
-                    // file panel below, whose Open button hands the local copy to another app.
-                    shown.kind=="video"&&!needsExternalVideoPlayer(shown.fileName)->{
+                    // Containers Android's player cannot open play through libVLC.
+                    shown.kind=="video"&&playsWithVlc(shown.fileName)->{
+                        val local=file!!
+                        Box(Modifier.weight(1f).fillMaxWidth()){
+                            MediaPlayback(shown.displayName,video=true,onLongClick=null){context,preparing->
+                                VlcVideoPlayer(context,local,cover,failure={message->failure=message},onLoaded={},onPreparing=preparing)
+                            }
+                        }
+                    }
+                    shown.kind=="video"->{
                         var waiting by remember { mutableStateOf(true) }
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             AndroidView(

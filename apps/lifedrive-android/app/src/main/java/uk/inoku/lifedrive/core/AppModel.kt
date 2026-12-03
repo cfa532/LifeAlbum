@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 /** Retains only file metadata across Activity recreation, never a View or bitmap. */
 class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
@@ -80,6 +81,8 @@ class AppModel(val context: Context) {
     private var sharesCheckedAt = 0L
     val sharesCheckedRecently get() = sharesCheckedAt != 0L && android.os.SystemClock.elapsedRealtime() - sharesCheckedAt < 30_000
     var deliveries by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    /** Conversions the node accepted and then failed, kept by the node until the person dismisses each. */
+    var conversionFailures by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var profile by mutableStateOf(JSONObject()); private set
     var storage by mutableStateOf<JSONObject?>(null); private set
     private var storageRefreshJob: Job? = null
@@ -142,17 +145,7 @@ class AppModel(val context: Context) {
     var incomingLink by mutableStateOf<Uri?>(null)
     var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
     var mediaReturnTarget by mutableStateOf<String?>(null); private set
-    /** A Files video this phone cannot play, waiting for the person to accept its conversion. */
-    var conversionOffer by mutableStateOf<DriveObject?>(null)
     fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
-        // Android's player cannot open these containers at all, so the viewer never
-        // opens. The node can convert a Files video to MP4; for anything else the
-        // notice points at Download in the file actions instead.
-        if (needsExternalVideoPlayer(item.name)) {
-            if (canConvertVideo(item)) conversionOffer = item
-            else toast = L("This video could not be played. Try again or download it to open it in another app.")
-            return
-        }
         val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
         mediaReturnTarget = null
         mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id })
@@ -611,6 +604,11 @@ class AppModel(val context: Context) {
                     val waiting = try { withContext(Dispatchers.IO) { files.call("pending_list") }.rows("deliveries") }
                         catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     if (waiting != null && expected == generation) deliveries = waiting
+                    // Nobody watches a conversion, so the node keeps a failed one until an app
+                    // shows it; it comes with the same refresh, as on iOS and the web.
+                    val failed = try { withContext(Dispatchers.IO) { files.call("video.convert_failures") }.rows("failures") }
+                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    if (failed != null && expected == generation) conversionFailures = failed
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -917,17 +915,23 @@ class AppModel(val context: Context) {
         if (mediaPreview != null) android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
         else toast = text
     }
-    /** The node converts only what it can resolve in Files: not a shared drive's file or one in Trash. */
-    fun canConvertVideo(item: DriveObject) = needsExternalVideoPlayer(item.name) && item.area == "files" && !item.network && item.trash == null
-    /** The node converts the video and saves the MP4 beside it; this phone only orders and watches. */
+    /** The node converts the containers libVLC plays here (see video_convert.go), and only what it
+     *  can resolve and write in Files: not a read-only network drive's file or one in Trash. libVLC
+     *  plays them on this phone either way; the MP4 is for browsers and other players. */
+    fun canConvertVideo(item: DriveObject) = !item.folder && playsWithVlc(item.name) && item.area == "files" && !item.network && item.trash == null
+    /** The node converts the video and saves the MP4 beside it; this phone only places the order.
+     *  The node answers it at once: a refusal goes to [message], which the person dismisses, and a
+     *  failure after the node accepted it comes back with a later refresh ([conversionFailures]). */
     fun convertToMp4(item: DriveObject) = work {
-        conversionOffer = null
-        val held = identity ?: error(L("Connect to your node first."))
-        val expected = generation
-        FileCopies.enqueue(context, held, item, item.parent, mp4Name(item.name), convert = true)
-        if (generation == expected && identity?.scope == held.scope) {
-            showTransferStarted(L("Converting on your node. View progress in Share & receive."))
-        }
+        val expected = generation; val files = client()
+        val answer = withContext(Dispatchers.IO) { files.call("video.convert", mapOf("path" to item.path, "operation_id" to UUID.randomUUID().toString())) }
+        check(answer.optString("job_id").isNotEmpty()) { L("The node refused this request.") }
+        if (generation == expected) showTransferStarted(L("The conversion will be executed on the server. {0} will appear in this folder when it is done.", mp4Name(item.name)))
+    }
+    fun dismissConversionFailure(failure: JSONObject) {
+        conversionFailures = conversionFailures.filter { it.optString("id") != failure.optString("id") }
+        // Not dismissed on the node (offline), it shows again with a later refresh.
+        work(reportFailure = false) { withContext(Dispatchers.IO) { client().call("video.convert_dismiss", mapOf("id" to failure.optString("id"))) } }
     }
     /** WorkManager owns copies after the picker closes, without the global busy state. */
     fun copyToFiles(item: DriveObject, destination: String, name: String) = work {

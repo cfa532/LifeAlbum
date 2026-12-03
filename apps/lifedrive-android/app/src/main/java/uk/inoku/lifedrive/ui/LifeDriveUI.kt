@@ -87,7 +87,7 @@ import java.io.File
         }
     }
     if (errors.isEmpty()) copyErrors.entries.firstOrNull()?.let { failure ->
-        AlertDialog(onDismissRequest = {}, title = { Text(if (FileCopies.isConversion(failure.key)) L("Convert to MP4") else L("Copy to Files")) }, text = { Text(failure.value.toString()) },
+        AlertDialog(onDismissRequest = {}, title = { Text(L("Copy to Files")) }, text = { Text(failure.value.toString()) },
             confirmButton = { TextButton(onClick = { FileCopies.dismiss(model.context, scope, failure.key) }) { Text(L("OK")) } },
             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false))
     }
@@ -202,14 +202,6 @@ import java.io.File
         }
     }
     NetworkDownloadStatus(model)
-    model.conversionOffer?.let { item ->
-        AlertDialog(onDismissRequest = { model.conversionOffer = null },
-            title = { Text(L("Convert to MP4?")) },
-            text = { Text(L("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",
-                item.name.substringAfterLast('.').uppercase(), mp4Name(item.name))) },
-            confirmButton = { TextButton(onClick = { model.convertToMp4(item) }) { Text(L("Convert")) } },
-            dismissButton = { TextButton(onClick = { model.conversionOffer = null }) { Text(L("Cancel")) } })
-    }
     if (showingUploads) AlertDialog(onDismissRequest = { showingUploads = false },
         title = { Text(L("Uploads")) },
         text = {
@@ -239,6 +231,12 @@ import java.io.File
     if (model.message != null && model.mediaPreview == null) AlertDialog(onDismissRequest = { model.message = null },
         title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) },
         confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
+    else if (model.mediaPreview == null) model.conversionFailures.firstOrNull()?.let { failure ->
+        AlertDialog(onDismissRequest = {}, title = { Text(L("Convert to MP4")) },
+            text = { Text(L("Your node could not convert {0} to MP4.", failure.optString("name")) + "\n\n" + L(failure.optString("error"))) },
+            confirmButton = { TextButton(onClick = { model.dismissConversionFailure(failure) }) { Text(L("OK")) } },
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false))
+    }
     model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
     model.appUpdater.available?.takeIf { !model.appUpdater.downloading }?.let { update ->
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -837,7 +835,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 IconButton(onClick = { visible.firstOrNull { it.id in chosen }?.let { selected = it; action = "Share" }; endSelection() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Share, L("Share")) }
                 IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
                 val copy = if (area == "backups") "Copy to Files" else "Copy"
-                IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(copy)) }
+                IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(if (copy == "Copy") "Copy to" else copy)) }
                 IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, L("Delete")) }
                 TextButton(onClick = ::endSelection) { Text(L("Done")) }
             }
@@ -929,11 +927,13 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             add("Move" to Icons.Outlined.Folder)
             add("Copy" to Icons.Outlined.ContentCopy)
             if (item.area == "backups") add("Copy to Files" to Icons.Outlined.ContentCopy)
+            // The node saves an MP4 beside the original, for browsers and other players.
+            if (model.canConvertVideo(item)) add("Convert to MP4" to Icons.Outlined.SmartDisplay)
             add("Delete" to Icons.Outlined.DeleteOutline)
         }
         choices.forEach { (choice, icon) ->
             val destructive = choice.startsWith("Delete")
-            DropdownMenuItem(text = { Text(L(if (choice == "Delete") "Move to Trash" else choice)) }, leadingIcon = { Icon(icon, null) },
+            DropdownMenuItem(text = { Text(L(when (choice) { "Delete" -> "Move to Trash"; "Copy" -> "Copy to"; else -> choice })) }, leadingIcon = { Icon(icon, null) },
                 colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
                 enabled = !model.busy, onClick = { dismiss(); action(choice) })
         }
@@ -948,6 +948,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     when (action) {
         "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
         "Move", "Copy", "Copy to Files" -> DestinationDialog(model, item, action, { dismiss() })
+        "Convert to MP4" -> LaunchedEffect(item.id) { dismiss(); model.convertToMp4(item) }
         "Restore" -> LaunchedEffect(item.id) {
             dismiss()
             model.mutate("trash_restore", item.area, mapOf("trash_path" to item.readPath, "destination_parent" to parentOf(item.originalPath), "name" to item.name), item)

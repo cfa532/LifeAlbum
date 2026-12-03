@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -17,9 +16,11 @@ import (
 
 // Converting a Files video that phones and browsers cannot play (WMV, AVI, FLV)
 // into an H.264/AAC MP4 beside it, run by the node with its own FFmpeg. The
-// client orders it once and may go away; the MP4 appears in the same folder
-// when it is saved. Jobs live in memory only, like network folder copies: a
-// restarted node drops an unfinished conversion and its partial output.
+// client orders it once and does not watch it; the MP4 appears in the same
+// folder when it is saved. A conversion that fails is kept as a report the
+// apps show until the person dismisses it. Jobs live in memory only, like
+// network folder copies: a restarted node drops an unfinished conversion and
+// its partial output without a report.
 
 // The demuxer is chosen from the extension, never probed, so a playlist or
 // another input protocol cannot pass itself off as a video.
@@ -39,12 +40,18 @@ type convertJob struct {
 	Started     int64
 	State       string // queued, converting, saving, complete, failed
 	Error       string
-	Progress    float64 // share of the video converted, when its length is known
 }
 
 func (j *convertJob) report() map[string]any {
-	return map[string]any{"job_id": j.ID, "state": j.State, "error": j.Error, "progress": j.Progress,
+	return map[string]any{"job_id": j.ID, "state": j.State, "error": j.Error,
 		"name": j.Name, "destination": joinPath(j.Parent, j.Name)}
+}
+
+// A failed conversion as the apps show it: the original's name and why.
+type convertFailure struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Error string `json:"error"`
 }
 
 func (s *service) convertDir() string { return filepath.Join(s.runtime.cfg.StateDir, "converting") }
@@ -78,8 +85,8 @@ func (s *service) convertVideo(u *user, d *device, r request) (any, error) {
 		}
 	}
 	// A second order for a video that is already converting (a double click,
-	// or the web and a phone) watches that conversion instead of saving the
-	// MP4 twice, as a repeated folder-copy order does.
+	// or the web and a phone) is answered with that conversion instead of
+	// saving the MP4 twice, as a repeated folder-copy order is.
 	for _, job := range s.convertJobs {
 		if job.UserID == u.ID && job.Source == source && job.running() {
 			return job.report(), nil
@@ -151,13 +158,17 @@ func (s *service) convertVideo(u *user, d *device, r request) (any, error) {
 	return job.report(), nil
 }
 
-// Watching is optional: the job runs either way.
-func (s *service) convertVideoStatus(u *user, d *device, r request) (any, error) {
-	job := s.convertJobs[r.Values["id"]]
-	if job == nil || job.UserID != u.ID {
-		return nil, errors.New("This conversion is no longer running on the node.")
+// The person dismissed a failure report in an app. Dismissing one already
+// gone (shown by two apps at once) succeeds. The caller holds s.mu.
+func (s *service) dismissConvertFailure(u *user, r request) (any, error) {
+	var kept []convertFailure
+	for _, f := range u.ConvertFailures {
+		if f.ID != r.Values["id"] {
+			kept = append(kept, f)
+		}
 	}
-	return job.report(), nil
+	u.ConvertFailures = kept
+	return map[string]any{"dismissed": true}, s.save()
 }
 
 // The caller is the job's goroutine, which owns no locks.
@@ -177,8 +188,19 @@ func (s *service) runConvertJob(job *convertJob) {
 	if err != nil {
 		job.State, job.Error = "failed", err.Error()
 		log.Printf("convert job %s failed: %s", job.ID[:8], job.Error)
+		// Nobody watches the job, so the node keeps the reason until an app
+		// shows it and the person dismisses it.
+		if u := s.state.Users[job.UserID]; u != nil {
+			u.ConvertFailures = append(u.ConvertFailures, convertFailure{ID: job.ID, Name: baseName(job.Source), Error: job.Error})
+			if n := len(u.ConvertFailures); n > 20 {
+				u.ConvertFailures = u.ConvertFailures[n-20:]
+			}
+			if err := s.save(); err != nil {
+				log.Printf("convert job %s: report not saved: %v", job.ID[:8], err)
+			}
+		}
 	} else {
-		job.State, job.Progress = "complete", 1
+		job.State = "complete"
 		log.Printf("convert job %s complete", job.ID[:8])
 	}
 	s.trimConvertJobs(job.UserID)
@@ -202,7 +224,6 @@ func (s *service) transcode(job *convertJob, output string) error {
 		return err
 	}
 	input := strings.TrimRight(origin.String(), "/") + "/ipfs/" + job.CID
-	duration := s.probeDuration(job, input)
 	s.mu.Lock()
 	job.State = "converting"
 	s.mu.Unlock()
@@ -214,7 +235,7 @@ func (s *service) transcode(job *convertJob, output string) error {
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
 		"-c:a", "aac", "-b:a", "160k", "-ac", "2",
 		"-max_muxing_queue_size", "1024", "-movflags", "+faststart",
-		"-progress", "pipe:1", "-nostats", "-y", "-f", "mp4", output}
+		"-nostats", "-y", "-f", "mp4", output}
 	cmd := exec.Command(ffmpeg, args...)
 	// Below the node's own work: Leither and the apps' requests come first.
 	if nice, e := exec.LookPath("nice"); e == nil {
@@ -222,51 +243,22 @@ func (s *service) transcode(job *convertJob, output string) error {
 	}
 	stderr := &tailWriter{limit: 2048}
 	cmd.Stderr = stderr
-	progress, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	lines := bufio.NewScanner(progress)
-	for lines.Scan() {
-		key, value, _ := strings.Cut(lines.Text(), "=")
-		if key != "out_time_us" || duration <= 0 {
-			continue
+	if err := cmd.Run(); err != nil {
+		detail := strings.TrimSpace(string(stderr.data))
+		log.Printf("convert job %s: ffmpeg %v: %s", job.ID[:8], err, detail)
+		// The report carries FFmpeg's own last lines, with the loopback
+		// address it read from replaced by the video's name.
+		lines := strings.Split(detail, "\n")
+		if len(lines) > 3 {
+			lines = lines[len(lines)-3:]
 		}
-		if done, e := strconv.ParseInt(value, 10, 64); e == nil && done > 0 {
-			s.mu.Lock()
-			job.Progress = min(0.99, float64(done)/1e6/duration)
-			s.mu.Unlock()
+		detail = strings.ReplaceAll(strings.Join(lines, "\n"), input, baseName(job.Source))
+		if detail == "" {
+			detail = err.Error()
 		}
-	}
-	if err := cmd.Wait(); err != nil {
-		log.Printf("convert job %s: ffmpeg %v: %s", job.ID[:8], err, strings.TrimSpace(string(stderr.data)))
-		return errors.New("Your node could not convert this video.")
+		return errors.New("FFmpeg: " + detail)
 	}
 	return nil
-}
-
-// probeDuration lets the job report progress; without it the conversion still
-// runs and the client shows activity instead of a share.
-func (s *service) probeDuration(job *convertJob, input string) float64 {
-	ffprobe, err := exec.LookPath("ffprobe")
-	if err != nil {
-		return 0
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "http,tcp", "-f", job.Demuxer,
-		"-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", input).Output()
-	if err != nil {
-		return 0
-	}
-	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if err != nil || seconds <= 0 {
-		return 0
-	}
-	return seconds
 }
 
 // The MP4 enters Files the way a network import does: as a staged upload the
@@ -360,7 +352,7 @@ func (s *service) convertDeviceLocked(job *convertJob) (*user, *device) {
 	return u, d
 }
 
-// Finished jobs linger only so a reopened client can see how they ended.
+// Finished jobs linger only so a repeated order finds how it ended.
 func (s *service) trimConvertJobs(userID string) {
 	var finished []*convertJob
 	for _, job := range s.convertJobs {
@@ -375,7 +367,7 @@ func (s *service) trimConvertJobs(userID string) {
 	}
 }
 
-// tailWriter keeps the end of FFmpeg's error output for the log.
+// tailWriter keeps the end of FFmpeg's error output for the log and the report.
 type tailWriter struct {
 	data  []byte
 	limit int

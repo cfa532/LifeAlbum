@@ -84,8 +84,8 @@ fun mime(name: String): String {
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }
 
 /** Android's built-in player has no demuxer at all for these containers, whatever
- * codecs they hold, so playback is offered as a download opened in another app. */
-fun needsExternalVideoPlayer(name: String): Boolean =
+ * codecs they hold, so libVLC plays them (VlcVideoPlayer), as VLCVideoView does on iOS. */
+fun playsWithVlc(name: String): Boolean =
     name.substringAfterLast('.', "").lowercase() in setOf("wmv", "avi", "flv")
 /** The name the node gives a video it converts: the same name with an .mp4 extension. */
 fun mp4Name(name: String) = name.substringBeforeLast('.') + ".mp4"

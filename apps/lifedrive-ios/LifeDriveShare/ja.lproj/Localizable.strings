@@ -242,13 +242,7 @@
 "Connecting to your node…" = "ノードに接続中…";
 "Connecting…" = "接続中…";
 "Continue in background" = "バックグラウンドで続行";
-"Convert" = "変換";
 "Convert to MP4" = "MP4 に変換";
-"Convert to MP4?" = "MP4 に変換しますか？";
-"Converted to {0}" = "{0} に変換しました";
-"Converting on your node. View progress in Share & receive." = "ノードで変換しています。「共有と受信」で進捗を確認できます。";
-"Converting {0} to MP4…" = "{0} を MP4 に変換中…";
-"Converting {0} to MP4… {1}%" = "{0} を MP4 に変換中… {1}%";
 "Copied" = "コピーしました";
 "Copied to {0}" = "{0} にコピーしました";
 "Copied {0} items" = "{0}件をコピーしました";
@@ -268,6 +262,7 @@
 "Copy the password manually." = "パスワードを手動でコピーしてください。";
 "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "ステップ1で生成された非公開の招待をコピーし、前の画面の「ノードID」に貼り付けます。または、ステップ1で作成されたIDファイルを読み込みます。";
 "Copy the selected link manually." = "選択したリンクを手動でコピーしてください。";
+"Copy to" = "コピー先";
 "Copy to Files" = "ファイルにコピー";
 "Copy to My files" = "マイファイルにコピー";
 "Copy to My files could not be completed." = "マイファイルへのコピーを完了できませんでした。";
@@ -1202,6 +1197,8 @@
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "変更は保存されましたが、最新の一覧を取得できませんでした。「更新」をタップしてください。";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "LePanを実行するコンピュータは、電源を入れたままネットワークに接続しておく必要があります。招待やIDファイルを持つ人は個人ドライブにアクセスできる可能性があるため、安全に保管してください。";
 "The connection failed. Check the server and sign-in details, then try again." = "接続に失敗しました。サーバーとサインイン情報を確認して、もう一度お試しください。";
+"The conversion will be executed on the server. {0} will appear in this folder when it is done." = "変換はサーバーで実行されます。完了すると {0} がこのフォルダに表示されます。";
+"The converted video could not be saved." = "変換した動画を保存できませんでした。";
 "The download was incomplete." = "ダウンロードが不完全です。";
 "The download was incomplete. Please try again." = "ダウンロードが不完全です。再試行してください。";
 "The downloaded file is not the expected LifeDrive update." = "ダウンロードしたファイルは目的のLePan更新ではありません。";
@@ -1209,6 +1206,7 @@
 "The downloaded update did not match the server checksum." = "ダウンロードした更新のチェックサムがサーバーの値と一致しません。";
 "The downloaded update has another size." = "ダウンロードした更新のファイルサイズが一致しません。";
 "The downloaded update metadata is missing." = "ダウンロードした更新の情報がありません。";
+"The drive changed while the video was converting." = "動画の変換中にドライブが変更されました。";
 "The drive changed. Refresh it before retrying; local files are preserved." = "ドライブが変更されました。更新して再試行してください。ローカルファイルは保持されています。";
 "The drive was reset. Refreshing its contents; local files are safe." = "ドライブをリセットしました。内容を更新中です。ローカルファイルは安全です。";
 "The dropped items could not be prepared for upload." = "ドロップした項目をアップロード用に準備できませんでした。";
@@ -1527,6 +1525,7 @@
 "Your name" = "名前";
 "Your node automatically saves and shares new backups with your other nodes." = "ノードは新しいバックアップを自動保存し、他のノードと共有します。";
 "Your node could not be reached." = "ノードに接続できませんでした。";
+"Your node could not convert {0} to MP4." = "ノードで {0} を MP4 に変換できませんでした。";
 "Your node did not confirm that this file was saved." = "このファイルの保存をノードが確認しませんでした。";
 "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again." = "ノードのLePanが古く、ブラウザのサインインに対応していません。更新して再試行してください。";
 "Your node needs a secure photo upload address. Regular backup is still available." = "ノードに安全な写真アップロード先の設定が必要です。通常のバックアップは引き続き利用できます。";

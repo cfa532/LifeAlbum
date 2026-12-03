@@ -74,6 +74,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // Pinch, pan, double-tap and fling for the full-screen photo viewer.
     implementation("me.saket.telephoto:zoomable:0.19.0")
+    // Plays WMV, AVI and FLV, which Android's own player cannot open, as MobileVLCKit does on iOS.
+    // 3.7.8's arm64 libraries are 16 KB page-aligned, as Google Play requires.
+    implementation("org.videolan.android:libvlc-all:3.7.8")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

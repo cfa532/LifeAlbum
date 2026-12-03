@@ -162,5 +162,5 @@ object NodeConnection {
     fun readOnly(op: String) = op in setOf("identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
         "storage_get", "devices.list", "household.members", "share_list", "share_status", "pending_list", "file_read", "file_get_info", "file.ticket", "access_check", "upload_status",
         "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails",
-        "video.convert_status")
+        "video.convert_failures")
 }

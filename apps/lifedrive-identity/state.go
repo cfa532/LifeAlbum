@@ -66,6 +66,9 @@ type user struct {
 	State             string             `json:"state"`
 	Revision          uint64             `json:"revision"`
 	Devices           map[string]*device `json:"devices"`
+	// Conversions that failed after the node accepted them, kept until the
+	// person dismisses the report in an app. See video_convert.go.
+	ConvertFailures []convertFailure `json:"convert_failures,omitempty"`
 }
 type invitation struct {
 	NodeRecovery bool   `json:"node_recovery,omitempty"`

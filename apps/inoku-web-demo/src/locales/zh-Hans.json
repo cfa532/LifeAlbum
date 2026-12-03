@@ -1664,17 +1664,16 @@
   "[File]": "[文件]",
   "Not saved on the computer": "电脑上未保存",
   "Convert to MP4": "转换为 MP4",
-  "Convert to MP4?": "转换为 MP4？",
-  "Convert": "转换",
   "{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.": "此处无法播放 {0} 视频。你的节点可以将它转换为 MP4，并以 {1} 保存在同一文件夹中。",
-  "Converting on your node. View progress in Share & receive.": "正在你的节点上转换。可在“分享与接收”中查看进度。",
-  "Converting {0} to MP4…": "正在将 {0} 转换为 MP4…",
-  "Converting {0} to MP4… {1}%": "正在将 {0} 转换为 MP4… {1}%",
-  "Converted to {0}": "已转换为 {0}",
   "Back up LINE": "备份 LINE",
   "LINE backup": "LINE 备份",
   "No LINE backup yet.": "尚无 LINE 备份。",
   "Show WeChat or LINE in Synced. Backup stays off until you enable it there.": "在已同步页面显示微信或 LINE。在那里开启前，备份保持关闭。",
   "Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password.": "开启后，你的 Mac 会备份 LINE 聊天记录。请保持 Mac 与节点连接。聊天记录使用你的聊天备份密码加密。",
-  "This backup uses a format this app does not support. Update LePan.": "此备份的格式不受此应用支持。请更新乐盘。"
+  "This backup uses a format this app does not support. Update LePan.": "此备份的格式不受此应用支持。请更新乐盘。",
+  "The conversion will be executed on the server. {0} will appear in this folder when it is done.": "转换将在服务器上进行。完成后，{0} 会出现在此文件夹中。",
+  "Your node could not convert {0} to MP4.": "你的节点无法将 {0} 转换为 MP4。",
+  "The drive changed while the video was converting.": "视频转换期间网盘已更改。",
+  "The converted video could not be saved.": "转换后的视频无法保存。",
+  "Copy to": "复制到"
 }

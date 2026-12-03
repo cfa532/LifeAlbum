@@ -680,9 +680,15 @@ struct FilesView: View {
         actions.append(FileItemMenuAction(id: "move", title: L("Move"), icon: "folder") {
             relocating = ([object], false)
         })
-        actions.append(FileItemMenuAction(id: "copy", title: area.isFiles ? L("Copy") : L("Copy to Files"), icon: "doc.on.doc") {
+        actions.append(FileItemMenuAction(id: "copy", title: area.isFiles ? L("Copy to") : L("Copy to Files"), icon: "doc.on.doc") {
             relocating = ([object], true)
         })
+        // Where Android has it: the node saves an MP4 beside the original.
+        if area.isFiles && AppModel.convertsToMp4(object) {
+            actions.append(FileItemMenuAction(id: "convert", title: L("Convert to MP4"), icon: "play.rectangle") {
+                model.startConversion(object)
+            })
+        }
         actions.append(FileItemMenuAction(id: "trash", title: L("Move to Trash"), icon: "trash", destructive: true) {
             Task { await model.trash(object) }
         })

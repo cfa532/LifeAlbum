@@ -216,6 +216,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The node converts the containers it can demux (video_convert.go). VLC plays
+    /// them here either way; the MP4 is for browsers and other players.
+    static func convertsToMp4(_ object: DriveObject) -> Bool {
+        !object.isFolder && ["wmv", "avi", "flv"].contains((object.displayName as NSString).pathExtension.lowercased())
+    }
+
+    /// The node converts the video and saves the MP4 beside it; this phone only
+    /// places the order. The node answers it at once: a refusal goes to `message`,
+    /// and a failure after the node accepted it comes back with a later refresh
+    /// (`conversionFailures`).
+    func startConversion(_ object: DriveObject) {
+        guard let client else { message = L("Connect to your node first."); return }
+        let expected = identity, generation = contentGeneration
+        Task { [weak self] in
+            do {
+                let answer = try await client.householdCall("video.convert", ["path": object.path, "operation_id": UUID().uuidString])
+                guard let self, self.identity == expected, self.contentGeneration == generation else { return }
+                guard let job = answer["job_id"]?.stringValue, !job.isEmpty else { throw HouseholdError(L("The node refused this request.")) }
+                let name = (object.displayName as NSString).deletingPathExtension + ".mp4"
+                self.showToast(L("The conversion will be executed on the server. {0} will appear in this folder when it is done.", name), duration: .seconds(5))
+            } catch {
+                guard let self, self.identity == expected, self.contentGeneration == generation else { return }
+                self.report(error)
+            }
+        }
+    }
+
+    /// Conversions that failed after the node accepted them. Nobody watches a
+    /// conversion, so the node keeps each until the person dismisses it here.
+    @Published private(set) var conversionFailures: [ConversionFailure] = []
+
+    func dismissConversionFailure(_ failure: ConversionFailure) {
+        conversionFailures.removeAll { $0.id == failure.id }
+        guard let client else { return }
+        // Not dismissed on the node (offline), it shows again with a later refresh.
+        Task { try? await client.dismissConversionFailure(failure.id) }
+    }
+
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
     /// Whether the setup sheet is showing, as Android's `pairing`. It opens by
@@ -1015,6 +1053,9 @@ final class AppModel: ObservableObject {
                 let deliveries = try? await client.pendingDeliveries()
                 guard isCurrent() else { return }
                 if let deliveries { pending = deliveries }
+                let failures = try? await client.conversionFailures()
+                guard isCurrent() else { return }
+                if let failures { conversionFailures = failures }
             } else {
                 // A pulled refresh has kept its promise once Files is listed.
                 // The backup listing, a walk of every saved photo, and the
@@ -1025,6 +1066,10 @@ final class AppModel: ObservableObject {
                     guard self.isForeground, isCurrent() else { return }
                     if let deliveries = try? await client.pendingDeliveries() {
                         self.pending = deliveries
+                    }
+                    guard self.isForeground, isCurrent() else { return }
+                    if let failures = try? await client.conversionFailures() {
+                        self.conversionFailures = failures
                     }
                 }
             }

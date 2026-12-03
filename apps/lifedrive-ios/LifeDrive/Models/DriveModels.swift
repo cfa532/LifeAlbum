@@ -227,6 +227,21 @@ struct OwnerProfile: Codable, Sendable {
     }
 }
 
+/// A video conversion the node accepted and then could not finish: the
+/// original's name and why (video_convert.go).
+struct ConversionFailure: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let error: String
+
+    init?(_ value: HproseValue) {
+        guard let record = value.mapValue, let id = record["id"]?.stringValue else { return nil }
+        self.id = id
+        name = record["name"]?.stringValue ?? ""
+        error = record["error"]?.stringValue ?? ""
+    }
+}
+
 /// A file an anonymous sender delivered over an upload link, waiting for the
 /// owner to accept it. `destination` is empty when the link that admitted it has
 /// since been revoked or expired, and the owner then has to name a folder.

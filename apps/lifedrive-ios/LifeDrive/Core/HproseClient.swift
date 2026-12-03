@@ -481,6 +481,6 @@ final class NodeConnection: ObservableObject {
         ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
          "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file_get_info", "file.ticket", "access_check", "upload_status",
          "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails",
-         "video.convert_failures"].contains(op)
+         "video.convert_failures", "chat.deletions"].contains(op)
     }
 }

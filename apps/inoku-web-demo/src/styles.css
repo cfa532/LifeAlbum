@@ -4419,6 +4419,7 @@ button:disabled {
 }
 
 .preview-modal {
+  position: relative;
   display: grid;
   width: 100%;
   height: 100vh;
@@ -4427,6 +4428,13 @@ button:disabled {
   overflow: hidden;
   color: #f7f5ef;
   animation: modal-in 160ms ease-out;
+}
+
+.preview-modal > .details-drawer {
+  position: absolute;
+  width: min(390px, calc(100% - 48px));
+  height: 100%;
+  color: var(--ink);
 }
 
 .preview-header,

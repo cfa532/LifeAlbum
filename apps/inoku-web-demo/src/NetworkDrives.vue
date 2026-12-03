@@ -303,7 +303,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
           </div>
         </div>
       </div>
-      <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button><button :disabled="!selectedEntries.length||batchBusy" @click="copyNetworkSelection()"><Copy :size="16"/>{{t("Copy to Files")}}</button></div>
+      <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button><button :disabled="!selectedEntries.length||batchBusy" @click="copyNetworkSelection()"><Copy :size="16"/>{{t("Copy to")}}</button></div>
       <p v-if="error" class="capacity-error" role="alert">{{ error }}</p>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="changePage" @page-size="changePageSize" />
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
@@ -316,7 +316,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
           @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)"
           @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)"
           @select="toggleSelection(entry)" @menu="menuPath=menuPath===entry.path?null:entry.path">
-              <template #menu><div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to Files")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div></template>
+              <template #menu><div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div></template>
             </FileGridCard>
       </div>
       <div v-else class="file-list">
@@ -333,7 +333,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
             <span>{{ dateOf(entry) }}</span><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span><span class="row-status"></span>
           </button>
           <button v-if="!selecting" class="icon-button row-more" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to Files")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
         </div>
       </div>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="changePage" @page-size="changePageSize" />

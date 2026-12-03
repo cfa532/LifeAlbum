@@ -1162,6 +1162,7 @@
 "Tap Sync now to allow this backup to continue in the background." = "Tap Sync now to allow this backup to continue in the background.";
 "Tap here to connect to your node and browse your synced files." = "Tap here to connect to your node and browse your synced files.";
 "Tap here to connect to your node and see your files." = "Tap here to connect to your node and see your files.";
+"Target folder" = "Target folder";
 "Target folder:" = "Target folder:";
 "Technical details" = "Technical details";
 "Text preview exceeded its size limit" = "Text preview exceeded its size limit";

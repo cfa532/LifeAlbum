@@ -680,7 +680,7 @@ struct FilesView: View {
         actions.append(FileItemMenuAction(id: "move", title: L("Move"), icon: "folder") {
             relocating = ([object], false)
         })
-        actions.append(FileItemMenuAction(id: "copy", title: area.isFiles ? L("Copy to") : L("Copy to Files"), icon: "doc.on.doc") {
+        actions.append(FileItemMenuAction(id: "copy", title: L("Copy to"), icon: "doc.on.doc") {
             relocating = ([object], true)
         })
         // Where Android has it: the node saves an MP4 beside the original.
@@ -2162,7 +2162,7 @@ struct FolderPickerView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button(move.copy ? L("Copy") : L("Move")) {
+                Button(move.copy ? L("Paste") : L("Move")) {
                     let target = destination
                     let objects = move.objects
                     let copying = move.copy

@@ -835,7 +835,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 IconButton(onClick = { visible.firstOrNull { it.id in chosen }?.let { selected = it; action = "Share" }; endSelection() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Share, L("Share")) }
                 IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
                 val copy = if (area == "backups") "Copy to Files" else "Copy"
-                IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(if (copy == "Copy") "Copy to" else copy)) }
+                IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L("Copy to")) }
                 IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, L("Delete")) }
                 TextButton(onClick = ::endSelection) { Text(L("Done")) }
             }
@@ -925,15 +925,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             add("Rename" to Icons.Outlined.Edit)
             add("Move" to Icons.Outlined.Folder)
-            add("Copy" to Icons.Outlined.ContentCopy)
-            if (item.area == "backups") add("Copy to Files" to Icons.Outlined.ContentCopy)
+            // One copy command per item: a backup copies into Files, anything else within its area.
+            add((if (item.area == "backups") "Copy to Files" else "Copy") to Icons.Outlined.ContentCopy)
             // The node saves an MP4 beside the original, for browsers and other players.
             if (model.canConvertVideo(item)) add("Convert to MP4" to Icons.Outlined.SmartDisplay)
             add("Delete" to Icons.Outlined.DeleteOutline)
         }
         choices.forEach { (choice, icon) ->
             val destructive = choice.startsWith("Delete")
-            DropdownMenuItem(text = { Text(L(when (choice) { "Delete" -> "Move to Trash"; "Copy" -> "Copy to"; else -> choice })) }, leadingIcon = { Icon(icon, null) },
+            DropdownMenuItem(text = { Text(L(when (choice) { "Delete" -> "Move to Trash"; "Copy", "Copy to Files" -> "Copy to"; else -> choice })) }, leadingIcon = { Icon(icon, null) },
                 colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
                 enabled = !model.busy, onClick = { dismiss(); action(choice) })
         }
@@ -1033,7 +1033,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     AlertDialog(onDismissRequest = dismiss, title = { Text(L("{0} {1} items?", L(action), items.size)) }, text = {
         if (deleting) Text(L("These items will move to Trash."))
         else LazyColumn(Modifier.heightIn(max = 320.dp)) { items(folders) { path -> Row(Modifier.fillMaxWidth().clickable { destination = path }, verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == path, { destination = path }); Text(path) } } }
-    }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
+    }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(L(if (action == "Copy" || action == "Copy to Files") "Paste" else action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
 @Composable private fun DestinationDialog(model: AppModel, item: DriveObject, action: String, dismiss: () -> Unit) {
@@ -1048,7 +1048,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (action == "Copy" || action == "Copy to Files") model.copyToFiles(item, destination, name)
         else model.mutate("object_move", item.area, mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name), item)
         dismiss()
-    }, enabled = name.isNotBlank()) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
+    }, enabled = name.isNotBlank()) { Text(L(if (action == "Move") action else "Paste")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
 /** A device waiting for approval, as a prominent floating button with its match code. */

@@ -161,7 +161,7 @@
 "Cannot open this file or folder on the share." = "無法開啟共享中的此檔案或資料夾。";
 "Cannot read this file from the share." = "無法讀取共享中的此檔案。";
 "Cannot save photo backup access ({0})." = "無法儲存照片備份存取資訊（{0}）。";
-"Changes only the name shown in Files." = "僅更改「檔案」中顯示的名稱。";
+"Changes only the name shown in Files." = "僅更改「資料夾」中顯示的名稱。";
 "Chat apps" = "聊天應用";
 "Chat backup" = "聊天備份";
 "Chat backup password" = "聊天備份密碼";
@@ -182,7 +182,7 @@
 "Choose a folder to sync." = "請選擇要同步的資料夾。";
 "Choose a limit larger than the data already stored on this Leither node." = "請選擇大於此 Leither 節點已存資料量的上限。";
 "Choose a shared folder" = "選擇共享資料夾";
-"Choose a shared folder. Alias is the name shown in Files. Files remain read-only." = "請選擇共享資料夾。別名是在「檔案」中顯示的名稱。檔案為唯讀。";
+"Choose a shared folder. Alias is the name shown in Files. Files remain read-only." = "請選擇共享資料夾。別名是在「資料夾」中顯示的名稱。檔案為唯讀。";
 "Choose a size limit between 1 MB and {0} MB." = "請選擇 1 MB 至 {0} MB 的大小上限。";
 "Choose again" = "重新選擇";
 "Choose an image smaller than 1.5 MB." = "請選擇小於 1.5 MB 的圖片。";
@@ -263,14 +263,14 @@
 "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "複製在步驟 1 產生的私密邀請，並將它貼到上一頁的「節點身分」中；或匯入步驟 1 建立的身分檔案。";
 "Copy the selected link manually." = "請手動複製選取的連結。";
 "Copy to" = "複製到";
-"Copy to Files" = "複製到檔案";
+"Copy to Files" = "複製到資料夾";
 "Copy to My files" = "複製到我的檔案";
 "Copy to My files could not be completed." = "無法完成複製到我的檔案。";
 "Copy upgrade command" = "複製升級指令";
 "Copy {0}" = "複製 {0}";
 "Copying in the backend." = "正在後台複製。";
 "Copying in the background. View progress in Share & receive." = "正在背景複製。可在「分享與接收」中查看進度。";
-"Copying was interrupted. Try Copy to Files again." = "複製已中斷，請重試「複製到檔案」。";
+"Copying was interrupted. Try Copy to Files again." = "複製已中斷，請重試「複製到資料夾」。";
 "Copying {0} to {1}…" = "正在將 {0} 複製到 {1}…";
 "Copying {0}…" = "正在複製 {0}…";
 "Could not keep the downloaded file" = "無法保留下載的檔案";
@@ -437,8 +437,8 @@
 "File limit" = "檔案數量上限";
 "File options" = "檔案選項";
 "File sent. Preparing to save…" = "檔案已傳送，正在準備儲存…";
-"Files" = "檔案";
-"Files Trash" = "檔案垃圾桶";
+"Files" = "資料夾";
+"Files Trash" = "資料夾垃圾桶";
 "Files access is not configured in this build." = "此版本尚未設定「檔案」存取。";
 "Files already being saved on the node cannot be cancelled." = "已在節點上開始儲存的檔案無法取消。";
 "Files are still changing. Pull to refresh again shortly." = "檔案仍在變更，請稍後再次下拉重新整理。";
@@ -873,7 +873,7 @@
 "Photographs gathered from family devices." = "彙集家庭裝置中的照片。";
 "Photos" = "照片";
 "Photos could not save this file. It may use an unsupported format. {0}" = "無法將此檔案儲存到照片，可能是格式不受支援。{0}";
-"Pins the file on your node and adds it to Files." = "將檔案固定在節點上並加入「檔案」。";
+"Pins the file on your node and adds it to Files." = "將檔案固定在節點上並加入「資料夾」。";
 "Play" = "播放";
 "Playback closed" = "播放已關閉";
 "Playback could not start" = "無法開始播放";
@@ -995,13 +995,13 @@
 "Saved on this browser · {0} local copies" = "儲存在此瀏覽器中 · {0} 個本機副本";
 "Saved on your node" = "已儲存在你的節點上";
 "Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent." = "無法讀取儲存的同步設定。自動同步已關閉，請重新啟用來源並授權。";
-"Saved to Files" = "已儲存到檔案";
+"Saved to Files" = "已儲存到資料夾";
 "Saved to Files." = "已儲存到檔案。";
 "Saved to Photos." = "已儲存到照片。";
 "Saved to your node" = "已儲存到你的節點";
 "Saved to {0}" = "已儲存到 {0}";
 "Saved {0}" = "已儲存 {0}";
-"Saved {0} file{1} to {2} in Files." = "已將 {0} 個檔案儲存到「檔案」中的 {2}。";
+"Saved {0} file{1} to {2} in Files." = "已將 {0} 個檔案儲存到「資料夾」中的 {2}。";
 "Saved {0} file{1}. It uploads once LifeDrive is paired." = "已儲存 {0} 個檔案。樂盤配對後會上傳。";
 "Saved {0} to Files on this iPhone." = "已將 {0} 儲存到此 iPhone 的「檔案」。";
 "Saved {0} to Photos on this iPhone." = "已將 {0} 儲存到此 iPhone 的「照片」。";
@@ -1097,7 +1097,7 @@
 "Sharing" = "分享與接收";
 "Show LifeDrive in Apple Files" = "在 Apple「檔案」中顯示樂盤";
 "Show LifeDrive in Files" = "在「檔案」中顯示樂盤";
-"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步頁面顯示微信，並將設定指南新增至檔案。在已同步頁面控制此樂盤帳戶所有裝置共用的備份開關。";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步頁面顯示微信，並將設定指南新增至資料夾。在已同步頁面控制此樂盤帳戶所有裝置共用的備份開關。";
 "Show WeChat or LINE in Synced. Backup stays off until you enable it there." = "在已同步頁面顯示微信或 LINE。在那裡開啟前，備份保持關閉。";
 "Show a new browser code." = "請顯示新的瀏覽器配對碼。";
 "Show a new code" = "顯示新配對碼";
@@ -1162,6 +1162,7 @@
 "Tap Sync now to allow this backup to continue in the background." = "點一下「立即同步」以允許此備份在背景繼續。";
 "Tap here to connect to your node and browse your synced files." = "點一下此處連接節點並瀏覽已同步檔案。";
 "Tap here to connect to your node and see your files." = "點一下此處連接節點並檢視檔案。";
+"Target folder" = "目標資料夾";
 "Target folder:" = "目標資料夾：";
 "Technical details" = "技術詳細資訊";
 "Text preview exceeded its size limit" = "文字預覽超出大小限制";
@@ -1185,7 +1186,7 @@
 "That sign-in code could not be sealed for the browser." = "無法為瀏覽器加密該登入碼。";
 "That upload link is gone. Choose a folder for this file." = "該上傳連結已不存在。請為此檔案選擇資料夾。";
 "That upload link is gone. Which folder should this file go to?" = "該上傳連結已不存在。此檔案應儲存到哪個資料夾？";
-"The CID was pinned, but could not be added to Files. Update your node or choose another name, then retry. {0}" = "CID 已固定，但無法加入檔案。請更新節點或換個名稱後重試。{0}";
+"The CID was pinned, but could not be added to Files. Update your node or choose another name, then retry. {0}" = "CID 已固定，但無法加入資料夾。請更新節點或換個名稱後重試。{0}";
 "The Keychain refused the device key ({0})." = "鑰匙圈拒絕了裝置金鑰（{0}）。";
 "The active identity changed" = "目前身分已變更";
 "The backup could not be moved to Backup trash." = "無法將備份移至備份垃圾桶。";
@@ -1509,7 +1510,7 @@
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
-"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「檔案」後再分享。";
+"Without HTTPS, a folder from a network drive downloads as a ZIP of up to 4 GB. To lift this limit, forward TCP port {0} on your router to this node; LePan sets up HTTPS within a few minutes. Or copy the folder to Files and share it from there." = "未啟用 HTTPS 時，網路磁碟機中的資料夾只能以不超過 4 GB 的 ZIP 下載。如需取消此限制，請在路由器上設定通訊埠轉發，將 TCP 通訊埠 {0} 轉發到此節點；樂盤會在幾分鐘內自動設定 HTTPS。也可以將資料夾複製到「資料夾」後再分享。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";
@@ -1556,7 +1557,7 @@
 "audio" = "音訊";
 "browser" = "瀏覽器";
 "copied" = "已複製";
-"copied to Files" = "已複製到檔案";
+"copied to Files" = "已複製到資料夾";
 "days" = "天";
 "downloads" = "次下載";
 "e.g. Childhood stories" = "例如：童年故事";
@@ -1638,7 +1639,7 @@
 "{0} permanently deleted." = "已永久刪除 {0}。";
 "{0} permanently removed from LifeDrive." = "已從樂盤永久移除 {0}。";
 "{0} results" = "{0} 個結果";
-"{0} saved to Files." = "已將 {0} 儲存到檔案。";
+"{0} saved to Files." = "已將 {0} 儲存到資料夾。";
 "{0} selected" = "已選取 {0} 項";
 "{0} to approve" = "{0} 個待核准";
 "{0} total ·" = "總計 {0} ·";

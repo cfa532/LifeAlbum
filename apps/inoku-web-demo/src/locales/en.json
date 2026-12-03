@@ -1675,5 +1675,6 @@
   "Your node could not convert {0} to MP4.": "Your node could not convert {0} to MP4.",
   "The drive changed while the video was converting.": "The drive changed while the video was converting.",
   "The converted video could not be saved.": "The converted video could not be saved.",
-  "Copy to": "Copy to"
+  "Copy to": "Copy to",
+  "Target folder": "Target folder"
 }

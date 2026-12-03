@@ -1675,5 +1675,6 @@
   "Your node could not convert {0} to MP4.": "ノードで {0} を MP4 に変換できませんでした。",
   "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
   "The converted video could not be saved.": "変換した動画を保存できませんでした。",
-  "Copy to": "コピー先"
+  "Copy to": "コピー先",
+  "Target folder": "保存先フォルダ"
 }

@@ -223,7 +223,7 @@ struct NetworkDrivesView: View {
                 return [FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
                     viewerShare = NetworkShareTarget(drive: source.drive, entry: source.entry)
                     media = nil
-                }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to Files"), icon: "doc.on.doc") {
+                }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to"), icon: "doc.on.doc") {
                     viewerCopy = NetworkShareTarget(drive: source.drive, entry: source.entry)
                     media = nil
                 }, FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
@@ -346,7 +346,7 @@ struct NetworkDrivesView: View {
     private func entryActions(_ entry: NetworkEntry, drive: NetworkDrive) -> [FileItemMenuAction] {
         var actions = [FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
             sharing = NetworkShareTarget(drive: drive, entry: entry)
-        }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to Files"), icon: "doc.on.doc") {
+        }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to"), icon: "doc.on.doc") {
             copying = NetworkShareTarget(drive: drive, entry: entry)
         }]
         if !entry.folder {
@@ -578,7 +578,7 @@ private struct NetworkCopyPickerView: View {
     var body: some View {
         Form {
             TextField(L("Name"), text: $name)
-            Picker(L("Folder"), selection: $destination) {
+            Picker(L("Target folder"), selection: $destination) {
                 ForEach(model.folderPaths, id: \.self) { path in
                     Text(path == "/" ? L("Drive root") : path).tag(path)
                 }
@@ -592,7 +592,8 @@ private struct NetworkCopyPickerView: View {
                 Button(L("Cancel")) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(L("Copy")) {
+                // The item lands in the chosen folder; "Copy" would repeat the command's name.
+                Button(L("Paste")) {
                     model.startNetworkCopy(target, to: destination, named: name)
                     dismiss()
                 }

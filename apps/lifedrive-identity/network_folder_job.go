@@ -16,21 +16,22 @@ import (
 // that had not finished, while every file they committed stays.
 
 type importJob struct {
-	ID         string
-	UserID     string
-	DeviceID   string
-	DriveID    string
-	Source     string
-	Parent     string
-	Name       string
-	Started    int64
-	State      string // copying, complete, failed
-	Error      string
-	Current    string
-	FilesDone  int
-	FilesTotal int
-	DoneBytes  int64
-	TotalBytes int64
+	ID          string
+	OperationID string // the client's order, so a repeat finds this job
+	UserID      string
+	DeviceID    string
+	DriveID     string
+	Source      string
+	Parent      string
+	Name        string
+	Started     int64
+	State       string // copying, complete, failed
+	Error       string
+	Current     string
+	FilesDone   int
+	FilesTotal  int
+	DoneBytes   int64
+	TotalBytes  int64
 }
 
 type importStep struct {
@@ -68,6 +69,20 @@ func (s *service) networkImportFolder(u *user, d *device, r request) (any, error
 	if strings.ContainsAny(name, "/\\") || name == "" || name == "." || name == ".." || len(name) > 255 {
 		return nil, errors.New("invalid file name")
 	}
+	// A client whose reply was lost sends the same order again. It gets the job
+	// the first one started, not a second copy, which the destination clash
+	// below would refuse as if the copy itself had failed.
+	if id := v["operation_id"]; id != "" {
+		for _, job := range s.importJobs {
+			if job.UserID != u.ID || job.OperationID != id {
+				continue
+			}
+			if job.DriveID != v["id"] || job.Source != v["path"] || job.Parent != parent || job.Name != name {
+				return nil, errors.New("operation ID reused with different input")
+			}
+			return job.report(), nil
+		}
+	}
 	if err := s.ensureCatalog(u); err != nil {
 		return nil, err
 	}
@@ -92,7 +107,7 @@ func (s *service) networkImportFolder(u *user, d *device, r request) (any, error
 	if running >= 2 {
 		return nil, errors.New("Two folder copies from this drive are already running.")
 	}
-	job := &importJob{ID: randomID(), UserID: u.ID, DeviceID: d.ID, DriveID: v["id"],
+	job := &importJob{ID: randomID(), OperationID: v["operation_id"], UserID: u.ID, DeviceID: d.ID, DriveID: v["id"],
 		Source: v["path"], Parent: parent, Name: name, Started: now(), State: "copying"}
 	if s.importJobs == nil {
 		s.importJobs = map[string]*importJob{}

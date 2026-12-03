@@ -110,12 +110,14 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             } else {
                 // The node copies the tree itself. This worker places the order once,
                 // keeps the node's job ID with the row, and from then on only watches,
-                // so a rerun after Android stopped it watches the same copy.
+                // so a rerun after Android stopped it watches the same copy. The order
+                // carries the job's operation ID, so a rerun that never saw the reply
+                // gets the node's existing job rather than a second copy.
                 var jobID = row.optString("node_job")
                 if (jobID.isEmpty()) {
                     check(call("network.list").optBoolean("import_folder")) { L("Upgrade this node before copying files from a network drive.") }
                     jobID = call("network.import_folder", mapOf("id" to item.driveID, "path" to item.path,
-                        "destination_parent" to destination, "name" to name)).optString("job_id")
+                        "destination_parent" to destination, "name" to name, "operation_id" to "copy-$id")).optString("job_id")
                     check(jobID.isNotEmpty()) { L("The node refused this request.") }
                     row.put("node_job", jobID); FileCopies.save(c, account, row)
                 }

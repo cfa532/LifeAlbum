@@ -469,9 +469,12 @@ final class NodeConnection: ObservableObject {
     /// may. A catalog change may when it names its operation: the node keeps a receipt
     /// per `operation_id` and answers a repeat with the first result, even when the
     /// first attempt did land and only its reply was lost. Without an ID the node
-    /// would use each attempt's nonce, and the change would simply run twice.
+    /// would use each attempt's nonce, and the change would simply run twice. A
+    /// network folder import is the same: the node hands a repeat the job its
+    /// operation_id already started.
     nonisolated static func replayable(_ op: String, _ values: [String: String]) -> Bool {
-        readOnly(op) || (["folder_create", "object_move", "object_copy", "backup_copy_to_files", "object_trash", "trash_restore", "object_purge"].contains(op)
+        readOnly(op) || (["folder_create", "object_move", "object_copy", "backup_copy_to_files", "object_trash", "trash_restore", "object_purge",
+                          "network.import_folder"].contains(op)
                          && values["operation_id"] != nil)
     }
     nonisolated static func readOnly(_ op: String) -> Bool {

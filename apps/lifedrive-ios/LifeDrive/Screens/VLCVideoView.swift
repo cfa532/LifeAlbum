@@ -24,7 +24,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
     }
 
     static func supports(_ name: String) -> Bool {
-        ["mkv", "webm", "avi", "wmv"].contains((name as NSString).pathExtension.lowercased())
+        ["mkv", "webm", "avi", "wmv", "flv"].contains((name as NSString).pathExtension.lowercased())
     }
 
     func makeUIViewController(context: Context) -> PlayerController {

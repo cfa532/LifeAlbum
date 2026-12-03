@@ -1662,5 +1662,19 @@
   "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。",
   "Note": "筆記",
   "[File]": "[檔案]",
-  "Not saved on the computer": "電腦上未儲存"
+  "Not saved on the computer": "電腦上未儲存",
+  "Convert to MP4": "轉換為 MP4",
+  "Convert to MP4?": "轉換為 MP4？",
+  "Convert": "轉換",
+  "{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.": "此處無法播放 {0} 影片。你的節點可以將它轉換為 MP4，並以 {1} 儲存在同一資料夾中。",
+  "Converting on your node. View progress in Share & receive.": "正在你的節點上轉換。可在「分享與接收」中查看進度。",
+  "Converting {0} to MP4…": "正在將 {0} 轉換為 MP4…",
+  "Converting {0} to MP4… {1}%": "正在將 {0} 轉換為 MP4… {1}%",
+  "Converted to {0}": "已轉換為 {0}",
+  "Back up LINE": "備份 LINE",
+  "LINE backup": "LINE 備份",
+  "No LINE backup yet.": "尚無 LINE 備份。",
+  "Show WeChat or LINE in Synced. Backup stays off until you enable it there.": "在已同步頁面顯示微信或 LINE。在那裡開啟前，備份保持關閉。",
+  "Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password.": "開啟後，你的 Mac 會備份 LINE 聊天記錄。請保持 Mac 與節點連線。聊天記錄使用你的聊天備份密碼加密。",
+  "This backup uses a format this app does not support. Update LePan.": "此備份的格式不受此應用支援。請更新樂盤。"
 }

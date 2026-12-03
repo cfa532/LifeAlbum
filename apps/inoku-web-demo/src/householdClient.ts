@@ -176,7 +176,7 @@ export function startNodeConnection() {
 function readOnlyNodeOperation(op: string) {
   return ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
     "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
-    "network.list", "network.browse", "network.read", "network.preview", "network.previews", "thumbnails", "drive_download"].includes(op);
+    "network.list", "network.browse", "network.read", "network.preview", "network.previews", "thumbnails", "drive_download", "video.convert_status"].includes(op);
 }
 // upload_complete imports the received file before it answers. The node waits
 // up to two minutes for that import, then answers that the file is staged, so

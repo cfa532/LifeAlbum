@@ -87,7 +87,7 @@ import java.io.File
         }
     }
     if (errors.isEmpty()) copyErrors.entries.firstOrNull()?.let { failure ->
-        AlertDialog(onDismissRequest = {}, title = { Text(L("Copy to Files")) }, text = { Text(failure.value.toString()) },
+        AlertDialog(onDismissRequest = {}, title = { Text(if (FileCopies.isConversion(failure.key)) L("Convert to MP4") else L("Copy to Files")) }, text = { Text(failure.value.toString()) },
             confirmButton = { TextButton(onClick = { FileCopies.dismiss(model.context, scope, failure.key) }) { Text(L("OK")) } },
             properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false))
     }
@@ -202,6 +202,14 @@ import java.io.File
         }
     }
     NetworkDownloadStatus(model)
+    model.conversionOffer?.let { item ->
+        AlertDialog(onDismissRequest = { model.conversionOffer = null },
+            title = { Text(L("Convert to MP4?")) },
+            text = { Text(L("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",
+                item.name.substringAfterLast('.').uppercase(), mp4Name(item.name))) },
+            confirmButton = { TextButton(onClick = { model.convertToMp4(item) }) { Text(L("Convert")) } },
+            dismissButton = { TextButton(onClick = { model.conversionOffer = null }) { Text(L("Cancel")) } })
+    }
     if (showingUploads) AlertDialog(onDismissRequest = { showingUploads = false },
         title = { Text(L("Uploads")) },
         text = {

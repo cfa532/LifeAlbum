@@ -111,6 +111,7 @@
 "Available servers" = "可用服务器";
 "BEGINNER'S GUIDE" = "入门指南";
 "Back" = "返回";
+"Back up LINE" = "备份 LINE";
 "Back up WeChat" = "备份微信";
 "Background backup is requested." = "已请求后台备份。";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "后台备份需要 iOS 26 或更高版本。请在此 iPhone 上保持乐盘打开。";
@@ -241,6 +242,13 @@
 "Connecting to your node…" = "正在连接节点…";
 "Connecting…" = "正在连接…";
 "Continue in background" = "在后台继续";
+"Convert" = "转换";
+"Convert to MP4" = "转换为 MP4";
+"Convert to MP4?" = "转换为 MP4？";
+"Converted to {0}" = "已转换为 {0}";
+"Converting on your node. View progress in Share & receive." = "正在你的节点上转换。可在“分享与接收”中查看进度。";
+"Converting {0} to MP4…" = "正在将 {0} 转换为 MP4…";
+"Converting {0} to MP4… {1}%" = "正在将 {0} 转换为 MP4… {1}%";
 "Copied" = "已复制";
 "Copied to {0}" = "已复制到 {0}";
 "Copied {0} items" = "已复制 {0} 个项目";
@@ -564,6 +572,7 @@
 "LIFEDRIVE STATUS" = "乐盘状态";
 "LIFEDRIVE UPDATE" = "乐盘更新";
 "LINE" = "LINE";
+"LINE backup" = "LINE 备份";
 "LO" = "LO";
 "Language" = "语言";
 "Last active {0} ago" = "{0}前活跃";
@@ -693,6 +702,7 @@
 "Next item" = "下一个项目";
 "Next page" = "下一页";
 "No LAN download address is available." = "没有可用的局域网下载地址。";
+"No LINE backup yet." = "尚无 LINE 备份。";
 "No WeChat backup yet." = "尚无微信备份。";
 "No app can open this file. Save or share it instead." = "没有可打开此文件的应用，请保存或分享。";
 "No attachments in this backup yet" = "此备份中还没有附件";
@@ -1093,6 +1103,7 @@
 "Show LifeDrive in Apple Files" = "在 Apple“文件”中显示乐盘";
 "Show LifeDrive in Files" = "在“文件”中显示乐盘";
 "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步页面显示微信，并将设置指南添加到文件。在已同步页面控制此乐盘账户所有设备共用的备份开关。";
+"Show WeChat or LINE in Synced. Backup stays off until you enable it there." = "在已同步页面显示微信或 LINE。在那里开启前，备份保持关闭。";
 "Show a new browser code." = "请显示新的浏览器配对码。";
 "Show a new code" = "显示新配对码";
 "Show the code" = "显示配对码";
@@ -1288,6 +1299,7 @@
 "This backup finished. Tap Sync now to start another background backup." = "此备份已完成。点按“立即同步”开始新的后台备份。";
 "This backup folder could not be loaded." = "无法加载此备份文件夹。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "已达到节点列表上限，此备份文件夹的列表不完整。";
+"This backup uses a format this app does not support. Update LePan." = "此备份的格式不受此应用支持。请更新乐盘。";
 "This browser" = "此浏览器";
 "This browser cannot play this media format. Download it instead." = "此浏览器无法播放这种媒体格式，请下载后播放。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "浏览器无法打开已保存的会话。请允许站点存储以保持配对。";
@@ -1506,6 +1518,7 @@
 "Yesterday" = "昨天";
 "You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected." = "你已离线，乐盘正显示上次获取的内容。连接后请下拉刷新。";
 "You have already sent a file with this name" = "你已发送过同名文件";
+"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "开启后，你的 Mac 会备份 LINE 聊天记录。请保持 Mac 与节点连接。聊天记录使用你的聊天备份密码加密。";
 "Your backups could not be loaded from LifeDrive." = "无法从乐盘加载备份。";
 "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "开启后，已配置的电脑每小时备份一次微信。请保持电脑与节点连接。聊天记录使用你的聊天备份密码加密。";
 "Your devices could not be loaded." = "无法加载你的设备。";
@@ -1633,6 +1646,7 @@
 "{0} uploaded; {1} need{2} attention in Transfers." = "{0} 个已上传；{1} 个需要在“传输”中处理。";
 "{0} upload{1} failed. Open Transfers for details." = "{0} 个上传失败。打开“传输”查看详情。";
 "{0} used" = "已用 {0}";
+"{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder." = "此处无法播放 {0} 视频。你的节点可以将它转换为 MP4，并以 {1} 保存在同一文件夹中。";
 "{0} waiting · {1} failed" = "{0} 个待上传 · {1} 个失败";
 "{0} was already in your LifeDrive." = "{0} 已在你的乐盘中。";
 "{0} was saved locally. LifeDrive refused it: {1}" = "{0} 已保存在本地。乐盘拒绝了该文件：{1}";

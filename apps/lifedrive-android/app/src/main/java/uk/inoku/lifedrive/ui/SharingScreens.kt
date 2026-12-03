@@ -658,9 +658,14 @@ internal fun shareFailureText(error: Exception): String? {
         copies.forEach { copy -> key(copy.getString("id")) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(copy.getString("name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
-                Text(L("Copying {0} to {1}…", copy.optString("current_name"), copy.getString("destination").let { if (it == "/") L("Files") else it }), style = MaterialTheme.typography.bodySmall)
                 val total = copy.optLong("total"); val offset = copy.optLong("offset")
-                if (total > 0) {
+                if (copy.optBoolean("convert")) {
+                    // The node reports a share of the video's length; until it has one, show activity.
+                    Text(L("Converting {0} to MP4…", DriveObject(copy.getJSONObject("item"), copy.optString("area")).name), style = MaterialTheme.typography.bodySmall)
+                    if (offset > 0) LinearProgressIndicator(progress = { (offset.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else Text(L("Copying {0} to {1}…", copy.optString("current_name"), copy.getString("destination").let { if (it == "/") L("Files") else it }), style = MaterialTheme.typography.bodySmall)
+                if (!copy.optBoolean("convert") && total > 0) {
                     LinearProgressIndicator(progress = { (offset.toDouble() / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     Text("${sizeLabel(offset)} / ${sizeLabel(total)}", style = MaterialTheme.typography.bodySmall)
                 }

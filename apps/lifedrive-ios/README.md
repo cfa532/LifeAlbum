@@ -33,7 +33,7 @@ the original downloads. The indicator changes to “Rendering…” during decod
 and disappears when the image is ready. Streaming media uses an activity bar
 while preparing or buffering. Closing the viewer or a failure ends the indicator.
 
-### MKV, WebM, AVI and WMV playback
+### MKV, WebM, AVI, WMV and FLV playback
 
 Debug and Release builds use MobileVLCKit for these formats. Files, network
 drives and shared links use LePan's existing authenticated range readers and

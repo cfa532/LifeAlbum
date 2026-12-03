@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -576,9 +577,14 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
             error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
             streaming -> if (needsExternalVideoPlayer(item.name)) {
-                // No player is attempted at all: the format cannot stream, and the
-                // notice points at Download in the long-press actions.
-                if (active) LaunchedEffect(item.id) {
+                // No player is attempted at all: the format cannot stream. A Files video
+                // offers the node's conversion, as tapping it in the list does; anything
+                // else points at Download in the long-press actions.
+                if (model.canConvertVideo(item)) Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState(item.name, L("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",
+                        item.name.substringAfterLast('.').uppercase(), mp4Name(item.name)), Icons.Outlined.VideoFile)
+                    Button(onClick = { model.convertToMp4(item) }) { Text(L("Convert to MP4")) }
+                } else if (active) LaunchedEffect(item.id) {
                     android.widget.Toast.makeText(context, L("This video could not be played. Try again or download it to open it in another app."), android.widget.Toast.LENGTH_LONG).show()
                 }
             } else if (active && coverChecked) {

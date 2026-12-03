@@ -1662,5 +1662,19 @@
   "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
   "Note": "Note",
   "[File]": "[File]",
-  "Not saved on the computer": "Not saved on the computer"
+  "Not saved on the computer": "Not saved on the computer",
+  "Convert to MP4": "Convert to MP4",
+  "Convert to MP4?": "Convert to MP4?",
+  "Convert": "Convert",
+  "{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.": "{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",
+  "Converting on your node. View progress in Share & receive.": "Converting on your node. View progress in Share & receive.",
+  "Converting {0} to MP4…": "Converting {0} to MP4…",
+  "Converting {0} to MP4… {1}%": "Converting {0} to MP4… {1}%",
+  "Converted to {0}": "Converted to {0}",
+  "Back up LINE": "Back up LINE",
+  "LINE backup": "LINE backup",
+  "No LINE backup yet.": "No LINE backup yet.",
+  "Show WeChat or LINE in Synced. Backup stays off until you enable it there.": "Show WeChat or LINE in Synced. Backup stays off until you enable it there.",
+  "Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password.": "Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password.",
+  "This backup uses a format this app does not support. Update LePan.": "This backup uses a format this app does not support. Update LeDrive."
 }

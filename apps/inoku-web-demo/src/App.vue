@@ -399,7 +399,33 @@ function doubleClickItem(item:Item){
   showDetails(item);
 }
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
-function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value=""}
+function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value="";previewConvertible.value=false}
+// Browsers cannot play these containers at all. The node converts a Files video to an MP4
+// beside it, as the phones offer (apps/lifedrive-identity/video_convert.go).
+const previewConvertible=ref(false);
+function convertibleVideo(item:Item){return !item.demo&&!item.trashedAt&&!!item.remoteId&&/\.(wmv|avi|flv)$/i.test(item.name)}
+function mp4Name(name:string){return name.replace(/\.[^.]*$/,"")+".mp4"}
+// The node converts whether or not this page stays open; watching only reports what it
+// reports, and the MP4 appears in the folder once the node has saved it.
+async function convertToMp4(item:Item){
+  const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;if(!remote)return;
+  const scope=householdScope(),generation=householdGeneration(),name=mp4Name(item.name);
+  modal.value=null;notify(t("Converting {0} to MP4…",item.name),60000);
+  type Job={job_id?:string;state?:string;error?:string;progress?:number};
+  try{
+    const begun=await householdCall<Job>("video.convert",{path:remote.path});
+    if(!begun.job_id)throw new Error(t("The node refused this request."));
+    while(true){
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      const status=await householdCall<Job>("video.convert_status",{id:begun.job_id});
+      if(householdScope()!==scope||householdGeneration()!==generation)return;
+      if(status.state==="complete"){await syncFromLeither();notify(t("Converted to {0}",name),6500);return}
+      if(status.state==="failed")throw new Error(status.error||t("The request could not be completed."));
+      const percent=Math.round((status.progress??0)*100);
+      notify(percent>0?t("Converting {0} to MP4… {1}%",item.name,percent):t("Converting {0} to MP4…",item.name),60000);
+    }
+  }catch(error){notify(error instanceof Error&&error.message?error.message:t("The request could not be completed."),6500)}
+}
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
 function stopPreviewWork(){previewRun.value++;previewRead?.abort();previewRead=undefined;mediaPreparing.value=false;mediaProgress.value=null}
 // Only display URLs are converted; downloads and synced originals keep their bytes.
@@ -501,6 +527,11 @@ async function openPreview(item:Item,direction=1){
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
   stopPreviewWork();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="preview"&&modalItemId.value===item.id;
+  if(convertibleVideo(item)){
+    previewConvertible.value=true;previewLoading.value=false;videoLoading.value=false;
+    previewError.value=t("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",item.name.slice(item.name.lastIndexOf(".")+1).toUpperCase(),mp4Name(item.name));
+    return;
+  }
   try{
     // Stream remote media so large videos can start and seek immediately.
     // If preparing that URL fails, a recent upload may still be stored locally.
@@ -2049,7 +2080,7 @@ provide("lifedrive-app", {
   nav, navigatePreview, nodeId, nodeName, nodeUrl, notify, copyEntries, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
   networkShareItem, openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
   ownerMid, ownerSession, pairedBinding, pendingBusy, pendingDeliveries, pendingDevices, pendingFiles,
-  mediaPreparing, mediaProgress, previewDetails, previewError, previewItems, previewLoading, previewPoster, previewRun,
+  mediaPreparing, mediaProgress, previewDetails, previewError, previewConvertible, convertToMp4, previewItems, previewLoading, previewPoster, previewRun,
   previewText, previewUrl, profile, profileAvatarDataUrl, profileAvatarError, profileBio, profileDisplayName,
   applyProfileCrop, profileCropSource, profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
   purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,

@@ -111,6 +111,7 @@
 "Available servers" = "利用可能なサーバー";
 "BEGINNER'S GUIDE" = "はじめてのガイド";
 "Back" = "戻る";
+"Back up LINE" = "LINEをバックアップ";
 "Back up WeChat" = "WeChatをバックアップ";
 "Background backup is requested." = "バックグラウンドバックアップを要求しました。";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "バックグラウンドバックアップにはiOS 26以降が必要です。このiPhoneでLePanを開いたままにしてください。";
@@ -241,6 +242,13 @@
 "Connecting to your node…" = "ノードに接続中…";
 "Connecting…" = "接続中…";
 "Continue in background" = "バックグラウンドで続行";
+"Convert" = "変換";
+"Convert to MP4" = "MP4 に変換";
+"Convert to MP4?" = "MP4 に変換しますか？";
+"Converted to {0}" = "{0} に変換しました";
+"Converting on your node. View progress in Share & receive." = "ノードで変換しています。「共有と受信」で進捗を確認できます。";
+"Converting {0} to MP4…" = "{0} を MP4 に変換中…";
+"Converting {0} to MP4… {1}%" = "{0} を MP4 に変換中… {1}%";
 "Copied" = "コピーしました";
 "Copied to {0}" = "{0} にコピーしました";
 "Copied {0} items" = "{0}件をコピーしました";
@@ -564,6 +572,7 @@
 "LIFEDRIVE STATUS" = "LePanの状態";
 "LIFEDRIVE UPDATE" = "LePanの更新";
 "LINE" = "LINE";
+"LINE backup" = "LINEのバックアップ";
 "LO" = "LO";
 "Language" = "言語";
 "Last active {0} ago" = "最終利用：{0}前";
@@ -693,6 +702,7 @@
 "Next item" = "次の項目";
 "Next page" = "次のページ";
 "No LAN download address is available." = "LAN ダウンロード用のアドレスがありません。";
+"No LINE backup yet." = "LINEのバックアップはまだありません。";
 "No WeChat backup yet." = "WeChatのバックアップはまだありません。";
 "No app can open this file. Save or share it instead." = "このファイルを開けるアプリがありません。保存または共有してください。";
 "No attachments in this backup yet" = "このバックアップにはまだ添付ファイルがありません";
@@ -1093,6 +1103,7 @@
 "Show LifeDrive in Apple Files" = "AppleのファイルにLePanを表示";
 "Show LifeDrive in Files" = "ファイルにLePanを表示";
 "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。バックアップは同期済みから操作し、このLePanアカウントの全端末で設定を共有します。";
+"Show WeChat or LINE in Synced. Backup stays off until you enable it there." = "同期済みにWeChatまたはLINEを表示します。そこでオンにするまでバックアップはオフのままです。";
 "Show a new browser code." = "新しいブラウザコードを表示してください。";
 "Show a new code" = "新しいコードを表示";
 "Show the code" = "コードを表示";
@@ -1288,6 +1299,7 @@
 "This backup finished. Tap Sync now to start another background backup." = "バックアップが完了しました。「今すぐ同期」で新たにバックグラウンドバックアップを開始できます。";
 "This backup folder could not be loaded." = "このバックアップフォルダを読み込めませんでした。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "ノードの一覧上限に達したため、バックアップフォルダの一覧は不完全です。";
+"This backup uses a format this app does not support. Update LePan." = "このバックアップの形式はこのアプリでサポートされていません。LePan を更新してください。";
 "This browser" = "このブラウザ";
 "This browser cannot play this media format. Download it instead." = "このブラウザーではこのメディア形式を再生できません。ダウンロードしてください。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "保存したセッションを開けません。ペアリングを維持するにはサイトのストレージを許可してください。";
@@ -1506,6 +1518,7 @@
 "Yesterday" = "昨日";
 "You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected." = "オフラインのため前回の内容を表示しています。接続後に引き下げて更新してください。";
 "You have already sent a file with this name" = "同じ名前のファイルを既に送信しています";
+"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "オンにすると、MacがLINEのチャットをバックアップします。Macをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。";
 "Your backups could not be loaded from LifeDrive." = "LePanからバックアップを読み込めませんでした。";
 "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。";
 "Your devices could not be loaded." = "デバイスを読み込めませんでした。";
@@ -1633,6 +1646,7 @@
 "{0} uploaded; {1} need{2} attention in Transfers." = "{0}件をアップロードしました。「転送」で{1}件の確認が必要です。";
 "{0} upload{1} failed. Open Transfers for details." = "{0}件のアップロードに失敗しました。「転送」で詳細を確認してください。";
 "{0} used" = "{0}使用済み";
+"{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder." = "ここでは {0} の動画を再生できません。ノードで MP4 に変換し、同じフォルダに {1} として保存できます。";
 "{0} waiting · {1} failed" = "{0} 件待機中 · {1} 件失敗";
 "{0} was already in your LifeDrive." = "{0} は既にLePanにあります。";
 "{0} was saved locally. LifeDrive refused it: {1}" = "{0} をローカルに保存しました。LePanに拒否されました：{1}";
@@ -1663,6 +1677,3 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」が参加を求めています。確認コード {1} で確認してください。";
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";
-"Back up LINE" = "LINEをバックアップ";
-"No LINE backup yet." = "LINEのバックアップはまだありません。";
-"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "このスイッチがオンの間、MacがLINEのチャットをバックアップします。Macをノードに接続したままにしてください。チャットはチャットバックアップパスワードで暗号化されます。";

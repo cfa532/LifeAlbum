@@ -99,7 +99,10 @@ type service struct {
 	networkDownloads map[string]*networkDownload
 	// Whole-tree network-drive copies the node runs on its own; see
 	// network_folder_job.go.
-	importJobs            map[string]*importJob
+	importJobs map[string]*importJob
+	// Videos the node converts to MP4, one at a time; see video_convert.go.
+	convertJobs           map[string]*convertJob
+	convertSlot           chan struct{}
 	shareJobs             map[string]*shareCreation // guarded by mu; see share_creation.go
 	driveDownloads        map[string]*driveDownload // Files and Backups ZIPs; see drive_downloads.go
 	networkDiscoveryBusy  bool
@@ -461,7 +464,7 @@ func volatileReadRequest(op string) bool {
 		"file_read", "file_get_info", "file.ticket", "access_check",
 		"drive_list", "drive_search", "trash_list", "thumbnails", "video_poster",
 		"identity.get", "profile_get", "content.state", "storage_get",
-		"upload_status", "share_list", "share_status", "pending_list", "devices.list", "household.members":
+		"upload_status", "share_list", "share_status", "pending_list", "devices.list", "household.members", "video.convert_status":
 		return true
 	}
 	return false
@@ -747,6 +750,10 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return s.networkImportFolder(u, d, r)
 	case "network.import_status":
 		return s.networkImportStatus(u, d, r)
+	case "video.convert":
+		return s.convertVideo(u, d, r)
+	case "video.convert_status":
+		return s.convertVideoStatus(u, d, r)
 	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":
 		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
@@ -1280,7 +1287,7 @@ func clientValues(values map[string]string) map[string]string {
 }
 
 func contentMutation(op string) bool {
-	return op == "network.import" || op == "network.import_step" || op == "network.import_folder" || serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
+	return op == "network.import" || op == "network.import_step" || op == "network.import_folder" || op == "video.convert" || serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
 }
 
 func serialDriveOperation(op string) bool {

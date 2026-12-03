@@ -111,6 +111,7 @@
 "Available servers" = "可用伺服器";
 "BEGINNER'S GUIDE" = "入門指南";
 "Back" = "返回";
+"Back up LINE" = "備份 LINE";
 "Back up WeChat" = "備份微信";
 "Background backup is requested." = "已請求背景備份。";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "背景備份需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。";
@@ -241,6 +242,13 @@
 "Connecting to your node…" = "正在連接節點…";
 "Connecting…" = "正在連接…";
 "Continue in background" = "在背景繼續";
+"Convert" = "轉換";
+"Convert to MP4" = "轉換為 MP4";
+"Convert to MP4?" = "轉換為 MP4？";
+"Converted to {0}" = "已轉換為 {0}";
+"Converting on your node. View progress in Share & receive." = "正在你的節點上轉換。可在「分享與接收」中查看進度。";
+"Converting {0} to MP4…" = "正在將 {0} 轉換為 MP4…";
+"Converting {0} to MP4… {1}%" = "正在將 {0} 轉換為 MP4… {1}%";
 "Copied" = "已複製";
 "Copied to {0}" = "已複製到 {0}";
 "Copied {0} items" = "已複製 {0} 個項目";
@@ -564,6 +572,7 @@
 "LIFEDRIVE STATUS" = "樂盤狀態";
 "LIFEDRIVE UPDATE" = "樂盤更新";
 "LINE" = "LINE";
+"LINE backup" = "LINE 備份";
 "LO" = "LO";
 "Language" = "語言";
 "Last active {0} ago" = "{0}前使用";
@@ -693,6 +702,7 @@
 "Next item" = "下一個項目";
 "Next page" = "下一頁";
 "No LAN download address is available." = "沒有可用的區域網路下載位址。";
+"No LINE backup yet." = "尚無 LINE 備份。";
 "No WeChat backup yet." = "尚無微信備份。";
 "No app can open this file. Save or share it instead." = "沒有可開啟此檔案的應用程式，請儲存或分享。";
 "No attachments in this backup yet" = "此備份中還沒有附件";
@@ -1093,6 +1103,7 @@
 "Show LifeDrive in Apple Files" = "在 Apple「檔案」中顯示樂盤";
 "Show LifeDrive in Files" = "在「檔案」中顯示樂盤";
 "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步頁面顯示微信，並將設定指南新增至檔案。在已同步頁面控制此樂盤帳戶所有裝置共用的備份開關。";
+"Show WeChat or LINE in Synced. Backup stays off until you enable it there." = "在已同步頁面顯示微信或 LINE。在那裡開啟前，備份保持關閉。";
 "Show a new browser code." = "請顯示新的瀏覽器配對碼。";
 "Show a new code" = "顯示新配對碼";
 "Show the code" = "顯示配對碼";
@@ -1288,6 +1299,7 @@
 "This backup finished. Tap Sync now to start another background backup." = "此備份已完成。點一下「立即同步」開始新的背景備份。";
 "This backup folder could not be loaded." = "無法載入此備份資料夾。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "已達到節點清單上限，此備份資料夾的清單不完整。";
+"This backup uses a format this app does not support. Update LePan." = "此備份的格式不受此應用支援。請更新樂盤。";
 "This browser" = "此瀏覽器";
 "This browser cannot play this media format. Download it instead." = "此瀏覽器無法播放這種媒體格式，請下載後播放。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "瀏覽器無法開啟已儲存的工作階段。請允許網站儲存以保持配對。";
@@ -1506,6 +1518,7 @@
 "Yesterday" = "昨天";
 "You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected." = "你已離線，樂盤正顯示上次取得的內容。連接後請下拉重新整理。";
 "You have already sent a file with this name" = "你已傳送過同名檔案";
+"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "開啟後，你的 Mac 會備份 LINE 聊天記錄。請保持 Mac 與節點連線。聊天記錄使用你的聊天備份密碼加密。";
 "Your backups could not be loaded from LifeDrive." = "無法從樂盤載入備份。";
 "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "開啟後，已設定的電腦每小時備份一次微信。請保持電腦與節點連線。聊天記錄使用你的聊天備份密碼加密。";
 "Your devices could not be loaded." = "無法載入你的裝置。";
@@ -1633,6 +1646,7 @@
 "{0} uploaded; {1} need{2} attention in Transfers." = "{0} 個已上傳；{1} 個需要在「傳輸」中處理。";
 "{0} upload{1} failed. Open Transfers for details." = "{0} 個上傳失敗。開啟「傳輸」檢視詳細資訊。";
 "{0} used" = "已用 {0}";
+"{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder." = "此處無法播放 {0} 影片。你的節點可以將它轉換為 MP4，並以 {1} 儲存在同一資料夾中。";
 "{0} waiting · {1} failed" = "{0} 個待上傳 · {1} 個失敗";
 "{0} was already in your LifeDrive." = "{0} 已在你的樂盤中。";
 "{0} was saved locally. LifeDrive refused it: {1}" = "{0} 已儲存在本機。樂盤拒絕了該檔案：{1}";
@@ -1663,6 +1677,3 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
-"Back up LINE" = "備份 LINE";
-"No LINE backup yet." = "尚無 LINE 備份。";
-"Your Mac backs up your LINE chats while this switch is on. Keep the Mac connected to your node. Chats are encrypted with your chat backup password." = "開啟後，你的 Mac 會備份 LINE 聊天記錄。請保持 Mac 與節點連線。聊天記錄以你的聊天備份密碼加密。";

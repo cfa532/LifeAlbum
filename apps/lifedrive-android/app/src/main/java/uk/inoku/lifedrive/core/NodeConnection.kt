@@ -154,12 +154,13 @@ object NodeConnection {
     /** A catalog change may go again after a lost connection when it names its operation: the node
      *  keeps a receipt per operation_id and answers a repeat with the first result, even when the
      *  first attempt did land and only its reply was lost. Without an ID the node would use each
-     *  attempt's nonce, and the change would simply run twice. A network folder import is the same:
-     *  the node hands a repeat the job its operation_id already started. */
+     *  attempt's nonce, and the change would simply run twice. A network folder import and a video
+     *  conversion are the same: the node hands a repeat the job its operation_id already started. */
     fun repeatableChange(op: String, values: Map<String, String>) =
         op in setOf("folder_create", "object_move", "object_copy", "backup_copy_to_files", "object_trash", "trash_restore", "object_purge",
-            "network.import_folder") && "operation_id" in values
+            "network.import_folder", "video.convert") && "operation_id" in values
     fun readOnly(op: String) = op in setOf("identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
         "storage_get", "devices.list", "household.members", "share_list", "share_status", "pending_list", "file_read", "file_get_info", "file.ticket", "access_check", "upload_status",
-        "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails")
+        "video_poster", "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails",
+        "video.convert_status")
 }

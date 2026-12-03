@@ -142,11 +142,15 @@ class AppModel(val context: Context) {
     var incomingLink by mutableStateOf<Uri?>(null)
     var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
     var mediaReturnTarget by mutableStateOf<String?>(null); private set
+    /** A Files video this phone cannot play, waiting for the person to accept its conversion. */
+    var conversionOffer by mutableStateOf<DriveObject?>(null)
     fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
         // Android's player cannot open these containers at all, so the viewer never
-        // opens; the notice points at Download in the file actions instead.
+        // opens. The node can convert a Files video to MP4; for anything else the
+        // notice points at Download in the file actions instead.
         if (needsExternalVideoPlayer(item.name)) {
-            toast = L("This video could not be played. Try again or download it to open it in another app.")
+            if (canConvertVideo(item)) conversionOffer = item
+            else toast = L("This video could not be played. Try again or download it to open it in another app.")
             return
         }
         val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
@@ -912,6 +916,18 @@ class AppModel(val context: Context) {
         if (!isForeground) return
         if (mediaPreview != null) android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
         else toast = text
+    }
+    /** The node converts only what it can resolve in Files: not a shared drive's file or one in Trash. */
+    fun canConvertVideo(item: DriveObject) = needsExternalVideoPlayer(item.name) && item.area == "files" && !item.network && item.trash == null
+    /** The node converts the video and saves the MP4 beside it; this phone only orders and watches. */
+    fun convertToMp4(item: DriveObject) = work {
+        conversionOffer = null
+        val held = identity ?: error(L("Connect to your node first."))
+        val expected = generation
+        FileCopies.enqueue(context, held, item, item.parent, mp4Name(item.name), convert = true)
+        if (generation == expected && identity?.scope == held.scope) {
+            showTransferStarted(L("Converting on your node. View progress in Share & receive."))
+        }
     }
     /** WorkManager owns copies after the picker closes, without the global busy state. */
     fun copyToFiles(item: DriveObject, destination: String, name: String) = work {

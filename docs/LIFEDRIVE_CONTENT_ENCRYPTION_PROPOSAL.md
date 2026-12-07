@@ -427,12 +427,20 @@ decrypts the covering segments.
     - It needs a Leither feature: question Q3 in section 16.
   - (vi) `household_request` `file_read` through the interpreter, which is slow and is
     the path the 2026-09-15 decision moved away from.
+  - (vii) On the home network: the identity service serves decrypted byte ranges to
+    `<video>` from a listener bound to private addresses only, not a public port.
+    - The web app is used mainly on the LAN, so this covers its main case without any
+      Leither feature.
+    - A LAN-only relay like this was built and dropped on 2026-11-16, once 8443 took
+      over ([download options](LEPAN_DOWNLOAD_OPTIONS.md#without-ssl)).
+    - Whether it fits the public file transfer rules in `AGENTS.md` is the owner's
+      call. Q3 then matters only for browsers away from home.
   - A decrypting route served by the MApp itself is not available, because the
     interpreter has no cryptography.
 
-  Without (v), the likely combination is (iv) where a certificate exists and (iii)
-  elsewhere, possibly with (ii). On nodes without a certificate that is a real
-  regression for browser video.
+  Without (v), the likely combination is (vii) at home, (iv) where a certificate exists,
+  and (iii) elsewhere, possibly with (ii). Away from home, on nodes without a
+  certificate, that is a real regression for browser video.
 - **Seeking** costs at most one extra partial segment at each end of a range.
 - **Integrity.** A corrupted block produces an authentication error rather than wrong
   frames.
@@ -536,7 +544,7 @@ option. The table separates the two.
 | Writes on the node | One encryption pass per byte. `IpfsAdd` already hashes every byte. With AES instructions (x86 AES-NI, ARMv8 crypto extensions) the cost is noise. Without them, AES-GCM can fall to tens of MB/s while ChaCha20 stays at a few hundred MB/s. | Yes; small if the cipher suits the hardware (D3; check with `grep -m1 -o aes /proc/cpuinfo` and `openssl speed`) |
 | Thumbnails, posters, ZIP relay, video conversion | One decryption pass, small next to FFmpeg and disk. | Yes, small |
 | Decryption speed in the browser | A pure-JS ChaCha20 library in a Worker runs at roughly a few hundred MB/s on a desktop and less on a phone, still above most network rates. Workers are allowed on plain-HTTP pages. | Not the real problem |
-| **Browser video on nodes without a certificate** | The page cannot hand decrypted bytes to `<video>` by URL, so a video downloads in full before it plays (section 10). | **Yes, unless Leither adds a streaming route (Q3) or the node keeps fragmented playback copies (D6)** |
+| **Browser video on nodes without a certificate** | The page cannot hand decrypted bytes to `<video>` by URL, so a video downloads in full before it plays (section 10). | **At home, avoidable with a LAN-only listener (D6 option vii). Away from home, yes, unless Leither adds a streaming route (Q3) or the node keeps fragmented playback copies (D6)** |
 | **Share creation with re-encryption** | A folder share costs a full read, encrypt and `IpfsAdd` pass, and a second copy of the shared bytes for as long as the share lives. Today a share is almost instant and costs almost no space. | **No.** The key-wrap option (D5a) keeps shares instant, with weaker revocation |
 | **Catalog size** | About 80 extra bytes per row could nearly double a row. `MMBackup` time grows with database size (28 s at 100,000 rows, measured on V0.24.27). | **No.** Option (c) of D11 keeps rows unchanged |
 | Dedup | Storage, not speed. With D4 option (a), today's duplicate fraction (to be measured) is stored again. | **No.** D4 option (c) keeps it close to today |
@@ -545,8 +553,8 @@ option. The table separates the two.
 | Migration | Hours per node, once (section 13), and up to twice the migrated data until GC. | One-time |
 
 **The leaner variant.** If the owner takes the cheaper option at each point, ordinary
-use costs about one cipher pass per byte, and browser video on nodes without a
-certificate remains the one real regression:
+use costs about one cipher pass per byte, and browser video away from home, on nodes
+without a certificate, remains the one real regression:
 
 - key-wrap shares (D5a);
 - a salt in the header instead of a wrapped key in the row (D11 option c);
@@ -569,7 +577,7 @@ and key rotation. The decisions in section 15 name those trades.
 | D5c | Bare-CID links and `ipfs_pin` | Retire for private files, or add `#k=` | — |
 | D5d | Node keeps share keys | Yes (previews, relay), or derive previews from originals | — |
 | D5e | GC after revocation | Force GC, or wait for the watermark | Depends on Q2 |
-| D6 | Browser video and large downloads on nodes without a certificate | MSE; fragmented playback copies; Blob download with a cap; HTTPS relay only; a Leither streaming route; `file_read` | HTTPS on the Leither port is not an option; the streaming route depends on Q3; section 10 |
+| D6 | Browser video and large downloads on nodes without a certificate | MSE; fragmented playback copies; Blob download with a cap; HTTPS relay only; a Leither streaming route; `file_read`; a LAN-only listener at home | HTTPS on the Leither port is not an option; the streaming route depends on Q3; section 10 |
 | D7a | Rollout order | Clients first, then migration | Section 13 |
 | D7b | Existing share links | Revoke, republish, or leave until expiry | — |
 | D7c | Legacy backup containers and legacy drive MiMei | Delete versions after migration, or keep | Destructive |
@@ -583,15 +591,20 @@ and key rotation. The decisions in section 15 name those trades.
 
 The full questionnaire, drafted for a future conversation and not yet sent, is
 `cfa532/Leither: cfa532-docs/integrations/lifedrive/LEITHER_ENCRYPTION_AND_BROWSER_QUESTIONS.md`
-("Leither questions III"). It uses the same numbers:
+("Leither questions III"). It uses the same numbers. Security questions come first;
+the table is in priority order:
 
 | # | Question | Decides | Priority |
 |---|---|---|---|
-| Q3 | Would Leither forward a path prefix on its port to an application's loopback service, streaming with byte ranges and without holding the application's call slot? If not, what path does it recommend for a browser to receive such a stream from a node without a certificate? | D6 option (v), and so whether browser video regresses | 1 |
-| Q1 | Do the versions of a Database MiMei (the catalog after `MMBackup`) and the mutable `cur` of a File MiMei before any `MMBackup` (upload scratch) become blocks that `provide=all` announces? | D9, part of D10 | 2 |
-| Q2 | Can an application session release specific unreferenced CIDs at once, or is `repo gc` system-only and whole-repository? | D5e, D7d | 3 |
-| Q5 | Is there an intended way for an application to encrypt for a Leither user (for example, sealing to a uid's public key)? | D2 option (c), sharing between users | 4 |
-| Q4 | Is there an intended way for a browser to authenticate a node, and the scripts it serves, without HTTPS? | The plain-HTTP delivery limitation (section 17) | 5 |
+| Q1 | Do the versions of a Database MiMei (the catalog after `MMBackup`) and the mutable `cur` of a File MiMei before any `MMBackup` (upload scratch) become blocks that `provide=all` announces? | D9, part of D10 | 1 (security) |
+| Q6 | Does a node behind NAT with nothing forwarded still serve its blocks to Leither peers, or to another node's `/ipfs/` gateway? Is there an existing setting that keeps a node out of the WAN DHT or stops it serving WAN peers? | How exposed existing content on most nodes is, and so how urgent migration is (section 13) | 2 (security) |
+| Q2 | Can an application session release specific unreferenced CIDs at once, or is `repo gc` system-only and whole-repository? | D5e, D7d | 3 (security) |
+| Q5 | Is there an intended way for an application to encrypt for a Leither user (for example, sealing to a uid's public key)? | D2 option (c), sharing between users | 4 (security) |
+| Q4 | Is there an intended way for a browser to authenticate a node, and the scripts it serves, without HTTPS? | The plain-HTTP delivery limitation (section 17) | 5 (security) |
+| Q3 | Would Leither forward a path prefix on its port to an application's loopback service, streaming with byte ranges and without holding the application's call slot? If not, what path does it recommend for a browser to receive such a stream from a node without a certificate? | D6 option (v), and so whether browser video regresses away from home | 6 (convenience) |
+
+Q6 can also be measured without the developer: back up a test file on a node with
+nothing forwarded, then request its CID from another node.
 
 The questionnaire does not ask for HTTPS on the Leither port, filtering of the block
 layer, or data-plane encryption. The first is judged not to fit Leither; the other two

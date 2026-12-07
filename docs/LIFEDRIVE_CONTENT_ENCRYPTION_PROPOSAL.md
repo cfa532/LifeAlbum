@@ -3,7 +3,9 @@
 **Status:** Proposal. Nothing is implemented. The decisions it needs are the owner's and
 are listed in [section 15](#15-open-decisions); the rest of the text says where an
 answer changes the design.
-**Date:** 2026-12-04
+**Date:** 2026-12-04; updated 2026-12-05 with the cost breakdown (section 14), where
+file keys can live (section 7), the browser path without HTTPS (section 10) and the
+questions for the Leither developer (section 16).
 **Applies to:** household mode, where the identity service on `127.0.0.1:4811` holds
 each user's Leither authority and writes their drive, identity and catalog MiMeis with
 `private_right` 0. The legacy non-household MApp mode is out of scope (section 17).
@@ -242,9 +244,16 @@ migration (section 13). At 100,000 rows that adds roughly 8 MB. `MMBackup` time 
 with database size (28 s at 100,000 rows, measured on V0.24.27), so measure it again
 after the change.
 
-Putting the wrapped key in the ciphertext header instead was considered. It would keep
-rows small, but rotating the UCK would mean rewriting content, and two users could
-not share one ciphertext.
+**Where the file key lives (decision D11).** The row is one of three places:
+
+| Option | Catalog growth | Read cost | Rotating the UCK | Two users sharing one ciphertext |
+|---|---|---|---|---|
+| (a) Wrapped key in the row (as described above) | About 80 bytes per row | None extra | Re-wrap rows only | Yes: each user's row wraps the same key |
+| (b) Wrapped key in the ciphertext header | None | The service reads the header before handing out a key | Re-encrypt content | No: the header is bound to one user's key |
+| (c) Random salt in the header; file key derived from the UCK and the salt with HKDF | None | As (b): one small header read, which can be cached | Keep old UCK generations (the header names one); re-encrypt only if a key is exposed | No |
+
+Option (c) removes the catalog growth and its effect on `MMBackup` time, at the price
+of cross-user dedup (D4) and of one extra small read per key request.
 
 **Reference counts.** `counts` in the catalog index, the reference journal and
 `MMAddRef`/`MMDelRef` stay the same, keyed by ciphertext CID instead of plaintext
@@ -385,20 +394,45 @@ decrypts the covering segments.
   through a loopback proxy. `ProfileAvatar.kt` and other direct `/ipfs/` reads need
   the same change.
 - **Browser on a plain-HTTP origin (decision D6).** There is no service worker and no
-  WebCrypto, so a `<video>` element cannot read decrypted bytes by URL. The options:
+  WebCrypto, so a `<video>` element cannot read decrypted bytes by URL.
+
+  **Why the page stays on plain HTTP.**
+  - Leither serves no TLS on its port, and its entry injector hardcodes `http://`
+    ([universal app and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md#measured-constraints)).
+  - Households often cannot open ports 80 or 443.
+  - The owner's assessment (2026-12-05) is that Leither is unlikely to adopt ordinary
+    HTTPS, because it identifies nodes by key rather than by DNS name.
+  - So HTTPS on the Leither port is not counted as an option. Confidentiality does not
+    depend on it: under model C, ciphertext crosses the network and the page decrypts
+    it in JS. Only the playback API is missing.
+
+  The options:
   - (i) Media Source Extensions fed with segments decrypted in a Worker. This works
     only for fragmented MP4 and WebM; phone MOV and MP4 files are usually not
     fragmented.
-  - (ii) Download the whole video to a Blob first. This means waiting and a memory cap.
-  - (iii) Decrypted streaming from the identity service through the HTTPS relay, on
+  - (ii) The node keeps a fragmented playback copy of each video, remuxed with
+    `ffmpeg -c copy` (no re-encoding), so option (i) works for every video.
+    - Cost: video storage doubles. Replacing the original with the fragmented file
+      instead would mean backups are no longer byte-exact.
+    - HEVC support in Media Source Extensions depends on the browser and the device.
+  - (iii) Download the whole video to a Blob first. This means waiting and a memory cap.
+  - (iv) Decrypted streaming from the identity service through the HTTPS relay, on
     nodes with a certificate.
-  - (iv) `household_request` `file_read` through the interpreter, which is slow and is
+  - (v) A streaming route on the Leither port that Leither forwards to the identity
+    service on loopback, with byte ranges and without holding the application's one
+    call slot.
+    - The node would then serve decrypted video to `<video>` over plain HTTP. The bytes
+      would cross the network unencrypted, as `/ipfs/` reads do today, but stored
+      content would stay encrypted and unannounced.
+    - It needs a Leither feature: question Q3 in section 16.
+  - (vi) `household_request` `file_read` through the interpreter, which is slow and is
     the path the 2026-09-15 decision moved away from.
-  - A decrypting route served by the MApp on the Leither port is not available,
-    because the interpreter has no cryptography.
-  
-  The likely combination is (iii) where a certificate exists and (ii) elsewhere. On
-  nodes without a certificate that is a real regression for browser video.
+  - A decrypting route served by the MApp itself is not available, because the
+    interpreter has no cryptography.
+
+  Without (v), the likely combination is (iv) where a certificate exists and (iii)
+  elsewhere, possibly with (ii). On nodes without a certificate that is a real
+  regression for browser video.
 - **Seeking** costs at most one extra partial segment at each end of a range.
 - **Integrity.** A corrupted block produces an authentication error rather than wrong
   frames.
@@ -489,29 +523,38 @@ probably dominates. For example, 500 GB at 50 MB/s takes about 2.8 hours, and at
 
 ## 14. Costs
 
-**Node CPU.** One extra pass per write, and one per node-side read (thumbnails,
-posters, ZIPs, the relay, conversion). For comparison, `IpfsAdd` already hashes every
-byte, and FFmpeg dominates thumbnails and conversion. On a node without hardware AES,
-AES-GCM can become the bottleneck, which is why D3 depends on the `openssl speed`
-measurements in section 5. Under model C, client reads add no node CPU.
+Nothing here has been measured yet. The figures are orders of magnitude for planning,
+to be replaced by measurements on gen8, minipc and homepi.
 
-**Client CPU.** Phones have hardware AES and fast ChaCha20. The browser is the
-slowest: pure-JS ciphers in a Worker (Workers are allowed on plain-HTTP origins).
-Measure on a mid-range phone browser.
+The base design costs about one cipher pass per byte written and per byte read. The
+serious penalties come from a few specific choices, and most of those have a cheaper
+option. The table separates the two.
 
-**Storage.**
+| Where | Cost | Inherent? |
+|---|---|---|
+| Reads on phones, including video | One decryption pass on the device. Phones have hardware AES and fast ChaCha20, far faster than the network link. | Yes, but negligible |
+| Writes on the node | One encryption pass per byte. `IpfsAdd` already hashes every byte. With AES instructions (x86 AES-NI, ARMv8 crypto extensions) the cost is noise. Without them, AES-GCM can fall to tens of MB/s while ChaCha20 stays at a few hundred MB/s. | Yes; small if the cipher suits the hardware (D3; check with `grep -m1 -o aes /proc/cpuinfo` and `openssl speed`) |
+| Thumbnails, posters, ZIP relay, video conversion | One decryption pass, small next to FFmpeg and disk. | Yes, small |
+| Decryption speed in the browser | A pure-JS ChaCha20 library in a Worker runs at roughly a few hundred MB/s on a desktop and less on a phone, still above most network rates. Workers are allowed on plain-HTTP pages. | Not the real problem |
+| **Browser video on nodes without a certificate** | The page cannot hand decrypted bytes to `<video>` by URL, so a video downloads in full before it plays (section 10). | **Yes, unless Leither adds a streaming route (Q3) or the node keeps fragmented playback copies (D6)** |
+| **Share creation with re-encryption** | A folder share costs a full read, encrypt and `IpfsAdd` pass, and a second copy of the shared bytes for as long as the share lives. Today a share is almost instant and costs almost no space. | **No.** The key-wrap option (D5a) keeps shares instant, with weaker revocation |
+| **Catalog size** | About 80 extra bytes per row could nearly double a row. `MMBackup` time grows with database size (28 s at 100,000 rows, measured on V0.24.27). | **No.** Option (c) of D11 keeps rows unchanged |
+| Dedup | Storage, not speed. With D4 option (a), today's duplicate fraction (to be measured) is stored again. | **No.** D4 option (c) keeps it close to today |
+| Ciphertext format | About 0.025% plus a short header per file. | Yes, negligible |
+| Block-level dedup | IPFS dedup of identical blocks across similar files is lost (rare for media). | Yes, small |
+| Migration | Hours per node, once (section 13), and up to twice the migrated data until GC. | One-time |
 
-| Item | Cost |
-|---|---|
-| Ciphertext format | About 0.025% plus a short header per file |
-| Dedup | With D4 option (a), today's duplicate fraction (to be measured); with (b) or (c), close to today |
-| Share copies | With D5a re-encryption, the shared bytes again for each live share; today almost nothing |
-| Catalog rows | About 80 bytes per object; `MMBackup` time grows with it |
-| Migration | Up to twice the migrated data until GC |
-| Block-level dedup | IPFS dedup of identical blocks across similar files is lost (rare for media) |
+**The leaner variant.** If the owner takes the cheaper option at each point, ordinary
+use costs about one cipher pass per byte, and browser video on nodes without a
+certificate remains the one real regression:
 
-**Latency.** Range reads add little. Share creation becomes proportional to size
-under D5a, instead of nearly constant.
+- key-wrap shares (D5a);
+- a salt in the header instead of a wrapped key in the row (D11 option c);
+- a dedup index (D4 option c);
+- a cipher chosen per node after a speed check (D3).
+
+These choices trade against other properties: revocation strength, cross-user dedup,
+and key rotation. The decisions in section 15 name those trades.
 
 ## 15. Open decisions
 
@@ -526,7 +569,7 @@ under D5a, instead of nearly constant.
 | D5c | Bare-CID links and `ipfs_pin` | Retire for private files, or add `#k=` | — |
 | D5d | Node keeps share keys | Yes (previews, relay), or derive previews from originals | — |
 | D5e | GC after revocation | Force GC, or wait for the watermark | Depends on Q2 |
-| D6 | Browser video and large downloads on nodes without a certificate | MSE, Blob download with a cap, HTTPS relay only, `file_read` | Section 10 |
+| D6 | Browser video and large downloads on nodes without a certificate | MSE; fragmented playback copies; Blob download with a cap; HTTPS relay only; a Leither streaming route; `file_read` | HTTPS on the Leither port is not an option; the streaming route depends on Q3; section 10 |
 | D7a | Rollout order | Clients first, then migration | Section 13 |
 | D7b | Existing share links | Revoke, republish, or leave until expiry | — |
 | D7c | Legacy backup containers and legacy drive MiMei | Delete versions after migration, or keep | Destructive |
@@ -534,14 +577,25 @@ under D5a, instead of nearly constant.
 | D8 | Avatars | Encrypted and served through the service, or treated as public profile data | Other members' clients show avatars |
 | D9 | Catalog row encryption | Encrypt row values (and hash the path-keyed `deliveries` fields), or not | Depends on Q1 |
 | D10 | Scratch-MiMei upload path | Encrypt segment-aligned chunks, or retire it in household mode | Depends on Q1 and on client chunk sizes |
+| D11 | Where the file key lives | (a) wrapped in the catalog row; (b) wrapped in the ciphertext header; (c) a salt in the header, key derived from the UCK | Catalog growth against cross-user dedup and rotation; section 7 |
 
 ## 16. Questions for the Leither maintainers
 
-- **Q1.** Do these produce IPFS blocks that `provide=all` announces: versions of a
-  Database MiMei (the catalog after `MMBackup`), and the mutable `cur` of a File MiMei
-  before any `MMBackup` (upload scratch)? The answer decides D9 and part of D10.
-- **Q2.** Can an application session collect specific unreferenced CIDs, or is
-  `repo gc` system-only and whole-repository? The answer decides D5e and D7d.
+The full questionnaire, drafted for a future conversation and not yet sent, is
+`cfa532/Leither: cfa532-docs/integrations/lifedrive/LEITHER_ENCRYPTION_AND_BROWSER_QUESTIONS.md`
+("Leither questions III"). It uses the same numbers:
+
+| # | Question | Decides | Priority |
+|---|---|---|---|
+| Q3 | Would Leither forward a path prefix on its port to an application's loopback service, streaming with byte ranges and without holding the application's call slot? If not, what path does it recommend for a browser to receive such a stream from a node without a certificate? | D6 option (v), and so whether browser video regresses | 1 |
+| Q1 | Do the versions of a Database MiMei (the catalog after `MMBackup`) and the mutable `cur` of a File MiMei before any `MMBackup` (upload scratch) become blocks that `provide=all` announces? | D9, part of D10 | 2 |
+| Q2 | Can an application session release specific unreferenced CIDs at once, or is `repo gc` system-only and whole-repository? | D5e, D7d | 3 |
+| Q5 | Is there an intended way for an application to encrypt for a Leither user (for example, sealing to a uid's public key)? | D2 option (c), sharing between users | 4 |
+| Q4 | Is there an intended way for a browser to authenticate a node, and the scripts it serves, without HTTPS? | The plain-HTTP delivery limitation (section 17) | 5 |
+
+The questionnaire does not ask for HTTPS on the Leither port, filtering of the block
+layer, or data-plane encryption. The first is judged not to fit Leither; the other two
+were declined on 2026-12-04.
 
 ## 17. Out of scope and related
 

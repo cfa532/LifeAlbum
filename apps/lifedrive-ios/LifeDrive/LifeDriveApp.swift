@@ -4,6 +4,7 @@ import SwiftUI
 struct LifeDriveApp: App {
     @UIApplicationDelegateAdaptor(BackupAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.shared
+    @StateObject private var playback = MediaPlaybackActivity.shared
     @Environment(\.scenePhase) private var scenePhase
 
     private var checkingBackup: Bool {
@@ -35,12 +36,15 @@ struct LifeDriveApp: App {
                     if phase == .active { model.setForegroundActive(true) }
                     else if phase == .background { model.setForegroundActive(false) }
                     model.autoSync.setActive(phase == .active)
-                    UIApplication.shared.isIdleTimerDisabled = phase == .active && (model.autoSync.isRunning || checkingBackup)
+                    UIApplication.shared.isIdleTimerDisabled = phase == .active && (model.autoSync.isRunning || playback.isPlaying || checkingBackup)
                 }
                 .onReceive(model.autoSync.$isRunning) { running in
                     // Keep a foreground backup from cancelling itself through
                     // auto-lock. A granted background job also survives manual locking.
-                    UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (running || checkingBackup)
+                    UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (running || playback.isPlaying || checkingBackup)
+                }
+                .onReceive(playback.$isPlaying) { playing in
+                    UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (model.autoSync.isRunning || playing || checkingBackup)
                 }
         }
     }

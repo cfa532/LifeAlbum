@@ -2064,19 +2064,24 @@ private struct VideoPlayerScreen: View {
 struct GalleryVideoPlayer: UIViewControllerRepresentable {
     let player: AVPlayer?
 
+    func makeCoordinator() -> GalleryPlaybackObserver { GalleryPlaybackObserver() }
+
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.view.backgroundColor = .clear
         controller.view.isOpaque = false
         controller.player = player
+        context.coordinator.observe(player)
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
+        context.coordinator.observe(player)
     }
 
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: GalleryPlaybackObserver) {
+        coordinator.observe(nil)
         controller.player?.pause()
         controller.player = nil
     }

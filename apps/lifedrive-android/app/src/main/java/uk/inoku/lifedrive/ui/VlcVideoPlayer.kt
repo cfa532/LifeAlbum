@@ -89,7 +89,8 @@ internal class VlcVideoPlayer private constructor(
             when (event.type) {
                 MediaPlayer.Event.Buffering -> buffering = event.buffering < 100f
                 // Playing is the loaded signal; preparation ends with it.
-                MediaPlayer.Event.Playing -> if (preparing) { preparing = false; onLoaded() }
+                MediaPlayer.Event.Playing -> { wantsPlayback = true; if (preparing) { preparing = false; onLoaded() } }
+                MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> wantsPlayback = false
                 MediaPlayer.Event.Vout -> if (event.voutCount > 0) posterView?.visibility = GONE
                 MediaPlayer.Event.EndReached -> { ended = true; wantsPlayback = false; buffering = false }
                 MediaPlayer.Event.EncounteredError -> { preparing = false; wantsPlayback = false; buffering = false; failure(failed) }
@@ -157,6 +158,7 @@ internal class VlcVideoPlayer private constructor(
     }
 
     private fun updateSpinner() {
+        keepScreenOn = !released && hasMedia && wantsPlayback
         val waiting = !released && (preparing || (wantsPlayback && (buffering || reading)))
         spinner.visibility = if (waiting) VISIBLE else GONE
         onPreparing(waiting)

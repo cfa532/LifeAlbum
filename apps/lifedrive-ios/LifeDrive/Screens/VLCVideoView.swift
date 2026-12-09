@@ -52,6 +52,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         private var reader: VLCByteReader?
         private var preparation: Task<Void, Never>?
         private var hasStartedPlayback = false
+        private let playbackID = UUID()
 
         init(source: Source, cover: UIImage?) {
             self.source = source
@@ -141,6 +142,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
                     try? AVAudioSession.sharedInstance().setActive(true)
                     player.media = media
                     player.play()
+                    MediaPlaybackActivity.shared.setPlaying(true, for: self.playbackID)
                 } catch is CancellationError {
                 } catch {
                     self?.showFailure()
@@ -149,6 +151,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         func stop() {
+            MediaPlaybackActivity.shared.setPlaying(false, for: playbackID)
             preparation?.cancel()
             reader?.cancel()
             reader = nil
@@ -180,6 +183,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         private func refreshPlayback() {
             guard let player, player.media != nil else { return }
             let state = player.state
+            MediaPlaybackActivity.shared.setPlaying(state == .playing || state == .buffering || state == .opening, for: playbackID)
             if state == .error {
                 showFailure()
                 return
@@ -199,6 +203,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         private func showFailure() {
+            MediaPlaybackActivity.shared.setPlaying(false, for: playbackID)
             spinner.stopAnimating()
             errorLabel.isHidden = false
             refreshControls()
@@ -224,8 +229,10 @@ struct VLCVideoView: UIViewControllerRepresentable {
                 start()
             } else if player.isPlaying {
                 player.pause()
+                MediaPlaybackActivity.shared.setPlaying(false, for: playbackID)
             } else {
                 player.play()
+                MediaPlaybackActivity.shared.setPlaying(true, for: playbackID)
             }
         }
 

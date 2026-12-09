@@ -45,6 +45,7 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
     private var videoWidth = 0
     private var videoHeight = 0
     init {
+        keepScreenOn = true
         preparation(true)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         controls.setMediaPlayer(this); controls.setAnchorView(this)
@@ -54,7 +55,8 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
             override fun surfaceDestroyed(holder: SurfaceHolder) { if (!released) player.setDisplay(null) }
         })
-        player.setOnPreparedListener { ready = true; preparation(false); it.start(); controls.show(2000) }
+        player.setOnPreparedListener { ready = true; preparation(false); start(); controls.show(2000) }
+        player.setOnCompletionListener { keepScreenOn = false }
         player.setOnInfoListener { _, what, _ ->
             if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START)preparation(true)
             if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END || what==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)preparation(false)
@@ -63,9 +65,9 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
         player.setOnVideoSizeChangedListener { _, w, h -> post {
             if (w > 0 && h > 0) { videoWidth = w; videoHeight = h; requestLayout() }
         } }
-        player.setOnErrorListener { _, _, _ -> preparation(false);if (!released) failure(L("This media could not be played.")); true }
+        player.setOnErrorListener { _, _, _ -> keepScreenOn = false; preparation(false);if (!released) failure(L("This media could not be played.")); true }
         try { player.setDataSource(source); player.prepareAsync() }
-        catch (_: Exception) { preparation(false);failure(L("This media could not be played.")) }
+        catch (_: Exception) { keepScreenOn = false; preparation(false);failure(L("This media could not be played.")) }
     }
     // Fit on every measure, as StreamPlayer does, so a rotation that now keeps this
     // view re-fits the film to the new screen instead of keeping the old size.
@@ -78,9 +80,9 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
             MeasureSpec.makeMeasureSpec((videoHeight * scale).toInt().coerceIn(1, measuredHeight), MeasureSpec.EXACTLY)
         )
     }
-    fun close() { if (released) return; released = true; controls.hide(); source.close(); player.release() }
-    override fun start() { if (ready && !released) player.start() }
-    override fun pause() { if (ready && !released) player.pause() }
+    fun close() { if (released) return; released = true; keepScreenOn = false; controls.hide(); source.close(); player.release() }
+    override fun start() { if (ready && !released) { player.start(); keepScreenOn = true } }
+    override fun pause() { if (ready && !released) { player.pause(); keepScreenOn = false } }
     override fun getDuration() = if (ready && !released) player.duration else 0
     override fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
     override fun seekTo(position: Int) { if (ready && !released) player.seekTo(position) }

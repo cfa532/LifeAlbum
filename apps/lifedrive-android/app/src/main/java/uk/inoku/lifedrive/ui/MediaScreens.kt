@@ -973,6 +973,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     // The poster is a still of the film, not progress, so the spinner shows
     // above it while the node's bytes are still arriving.
     private fun updateSpinner() {
+        keepScreenOn = !released && wantsPlayback && (preparing || ready)
         val waiting = !released && (preparing || (wantsPlayback && (buffering || reading || seeking)))
         spinner.visibility = if(waiting) VISIBLE else GONE
         onPreparing(waiting)

@@ -311,6 +311,7 @@ struct FileBrowserLabel<Cover: View>: View {
     let name: String
     let detail: String?
     var location: String? = nil
+    var modifiedAt: Date? = nil
     let isFolder: Bool
     let grid: Bool
     @ViewBuilder let cover: (CGFloat) -> Cover
@@ -332,7 +333,16 @@ struct FileBrowserLabel<Cover: View>: View {
                 cover(38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).lineLimit(1)
-                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    if detail != nil || modifiedAt != nil {
+                        HStack(spacing: 4) {
+                            if let detail { Text(detail) }
+                            if let modifiedAt {
+                                if detail != nil { Text("·") }
+                                Text(modifiedAt, style: .date)
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if let location {
                         Text(location).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }

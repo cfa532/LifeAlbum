@@ -317,7 +317,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
       <div v-else-if="viewMode === 'grid'" class="file-grid">
         <FileGridCard v-for="entry in paged" :key="entry.path"
           :name="entry.name" :kind="kindOf(entry)" :thumbnail="thumbs[entry.path]"
-          :detail="entry.folder ? t('Folder') : formatSize(entry.size)"
+          :detail="`${entry.folder ? t('Folder') : formatSize(entry.size)} · ${dateOf(entry)}`"
           :selecting="selecting" :selected="selectedPaths.has(entry.path)" :selection-disabled="batchBusy"
           @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)"
           @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)"

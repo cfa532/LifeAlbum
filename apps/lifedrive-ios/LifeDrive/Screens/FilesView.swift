@@ -2492,7 +2492,8 @@ private struct FileItemLabel: View {
     var body: some View {
         FileBrowserLabel(name: object.displayName,
                          detail: object.isFolder ? nil : ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file),
-                         location: location, isFolder: object.isFolder, grid: grid) { size in
+                         location: location, modifiedAt: object.modifiedAt ?? object.createdAt,
+                         isFolder: object.isFolder, grid: grid) { size in
             FileCover(object: object, size: size)
         }
     }

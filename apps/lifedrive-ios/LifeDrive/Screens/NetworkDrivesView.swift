@@ -324,6 +324,7 @@ struct NetworkDrivesView: View {
     private func entryButton(_ entry: NetworkEntry, drive: NetworkDrive, grid: Bool) -> some View {
         FileBrowserLabel(name: entry.name,
                          detail: entry.folder ? nil : ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file),
+                         modifiedAt: entry.modifiedAt > 0 ? Date(timeIntervalSince1970: Double(entry.modifiedAt) / 1_000_000_000) : nil,
                          isFolder: entry.folder, grid: grid) { size in
             entryCover(entry, drive: drive, size: size)
         }

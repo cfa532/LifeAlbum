@@ -6,6 +6,7 @@ import uk.inoku.lifedrive.core.L
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -897,7 +898,12 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             FileCover(model, item, icon, Modifier.size(38.dp).clip(MaterialTheme.shapes.extraSmall))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                if (!item.folder) Text(sizeLabel(item.size), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = secondary)
+                val date = (item.modified ?: item.created)?.let {
+                    DateUtils.formatDateTime(model.context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH)
+                }
+                val detail = listOfNotNull(if (item.folder) null else sizeLabel(item.size), date).joinToString(" · ")
+                if (detail.isNotEmpty()) Text(detail, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = secondary)
                 if (deleted) Text(item.originalPath, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }

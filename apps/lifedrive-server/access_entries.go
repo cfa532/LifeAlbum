@@ -294,7 +294,7 @@ func entryDriveGetState(c *ctx) (any, error) {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
 	// Read as the authorized caller. A household drive grants no Guest right,
-	// so the empty session is refused (mminfo 1101, mmversions 5006 from V0.24.80).
+	// so the empty session is refused (1101; mmversions answered 5006 on V0.24.80).
 	info, err := c.api.GetVar(access.sid, "mminfo", mid)
 	if err != nil {
 		return fail(c, "lifedrive.drive.state_unavailable", "error.drive.state_unavailable", true), nil

@@ -6,7 +6,8 @@ answer changes the design.
 **Date:** 2026-12-04; updated 2026-12-05 with the cost breakdown (section 14), where
 file keys can live (section 7), the browser path without HTTPS (section 10) and the
 questions for the Leither developer (section 16); updated 2026-12-09 with the
-maintainers' draft answers of 2026-12-08 (section 16).
+maintainers' draft answers of 2026-12-08 and our measurements of 2026-12-09
+(section 16).
 **Applies to:** household mode, where the identity service on `127.0.0.1:4811` holds
 each user's Leither authority and writes their drive, identity and catalog MiMeis with
 `private_right` 0. The legacy non-household MApp mode is out of scope (section 17).
@@ -78,7 +79,7 @@ stored CID removes that premise.
 | Object | Stored today as | Reachable by a third party through | Proposal |
 |---|---|---|---|
 | Files and Backups file content | IPFS DAG added by `IpfsAdd` from node staging (`staged_uploads.go`), referenced by the catalog with `MMAddRef` (`catalog.go`) | `/ipfs/<cid>`, bitswap, DHT | Encrypted with a per-file key (sections 5 to 7) |
-| Upload-scratch MiMeis | File MiMei written by `MFSetData` per chunk, then `MMBackup` (`native_uploads.go`) | macfile id and CID once `MMBackup` commits them, which is also when their blocks are created and announced; not before (Q1 answer, to be measured) | Encrypt each chunk before `MFSetData`, or retire this path in household mode (decision D10) |
+| Upload-scratch MiMeis | File MiMei written by `MFSetData` per chunk, then `MMBackup` (`native_uploads.go`) | macfile id and CID once `MMBackup` commits them, which is also when their blocks are created and announced; not before (Q1 answer, measured 2026-12-09) | Encrypt each chunk before `MFSetData`, or retire this path in household mode (decision D10) |
 | Upload-link deliveries | Catalog `deliveries` rows pointing at CIDs (`catalog_deliveries.go`) | Same as files | Same as files; the visitor uploads plaintext to the node, which encrypts on commit |
 | Video conversions, network-drive imports, PhotoKit uploads | Node staging, then `acceptStagedUpload` and `importStagedFile` (`video_convert.go`, `network_import.go`, `photo_uploads.go`) | Same as files | Same as files, through the one commit path |
 | Share copies | Share-content MiMei, rights `0x07276704` (Guest read), built with `files cp ipfs/<owner-cid>` and `MFSetCid` (`shares.go`, `share_staging.go`); its leaves are the owner's CIDs | Anonymous `/mm/<share>:last/` by design, and the owner's CIDs | Re-encrypted under a share key carried in the link fragment (section 8) |
@@ -477,7 +478,7 @@ inventory, from this source:
 | Writer | Today | Under encryption |
 |---|---|---|
 | Node-staged uploads, deliveries, PhotoKit uploads, video conversions, network imports | `acceptStagedUpload` then `importStagedFile` (`staged_uploads.go`), called from `catalog_uploads.go` and `catalog_deliveries.go`; file in `<state_dir>/incoming/` | Encrypt the staged file, then `IpfsAdd` the ciphertext. This needs one file's size of extra disk during import, unless bytes are encrypted while they are staged, which D4 options (a) and (c) allow and (b) does not |
-| Scratch-MiMei uploads | `MFSetData` per chunk into an upload-scratch MiMei (`native_uploads.go`), `MMBackup`, then `FilesCopy` into the drive work tree | Encrypt each chunk before `MFSetData`, which requires segment-aligned chunks, or retire the path in household mode (D10). Chunks written through the MiMei handle stay on node disk until `MMBackup`, which creates and announces the blocks (Q1 answer, to be measured). Encrypting before `MMBackup` is therefore enough to keep plaintext out of the blockstore |
+| Scratch-MiMei uploads | `MFSetData` per chunk into an upload-scratch MiMei (`native_uploads.go`), `MMBackup`, then `FilesCopy` into the drive work tree | Encrypt each chunk before `MFSetData`, which requires segment-aligned chunks, or retire the path in household mode (D10). Chunks written through the MiMei handle stay on node disk until `MMBackup`, which creates and announces the blocks (Q1 answer, measured 2026-12-09). Encrypting before `MMBackup` is therefore enough to keep plaintext out of the blockstore |
 | Avatar | `MFSetData` into the avatar MiMei (`native_avatar.go`) | Encrypt first (D8) |
 | Identity record | `MFSetData` into the identity MiMei (`runtime.go` `identity`) | Encrypt with the identity-record key. The read-back comparison then compares ciphertext |
 | Share copies | `files cp ipfs/<cid>` into a staging tree (`share_staging.go`), then `MFSetCid` | Re-encrypt under the share key (section 8) |
@@ -617,8 +618,8 @@ Q6 can also be measured without the developer: back up a test file on a node wit
 nothing forwarded, then request its CID from another node.
 
 **Answers (maintainers' draft reply, 2026-12-08).** Nothing was promised; Q2(b), Q3,
-Q4 and Q5 are recorded but not scheduled. The parts on write paths and NAT are
-reasoned from source, not measured.
+Q4 and Q5 are recorded but not scheduled. We measured the parts on write paths and
+NAT on 2026-12-09, on a V0.24.78 node behind NAT, and both held.
 
 - **Q1.** `provide=all` announces every block when it is written to the blockstore.
   Database MiMei versions are leveldb rows, not blocks, so catalog rows are not
@@ -631,8 +632,10 @@ reasoned from source, not measured.
   nodes it dialled. Strangers usually cannot dial in, since hole punching, relays and
   port mapping are off by default. No setting keeps a node out of the WAN DHT. Existing
   plaintext on most nodes is therefore readable by their connected Leither peers, which
-  keeps migration urgent (section 13). Measure it both ways: from a stranger node and
-  from a node the NAT node is connected to.
+  keeps migration urgent (section 13). Measured: a stranger could not fetch from the
+  NAT node; a node it had dialled fetched at once; and a stranger connected to that
+  node then fetched the copy in under 2 s. Content behind NAT spreads through the
+  first peer that fetches it.
 - **Q2.** No release for applications: `RepoGC` and `IpfsPinRm` are for the system
   identity only, and `repo gc` collects the whole repository (D5e, D7d).
 - **Q5.** No key facility; applications can only sign. LifeDrive keeps its own key

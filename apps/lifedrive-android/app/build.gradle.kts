@@ -4,7 +4,8 @@ plugins {
 }
 android {
     namespace = "uk.inoku.lifedrive"
-    compileSdk = 37
+    // Compose 1.13 (BOM 2026.12) requires compiling against API 37.1 or later.
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     flavorDimensions += "distribution"
     defaultConfig {
         applicationId = "uk.inoku.lifedrive"
@@ -51,7 +52,7 @@ android {
     }
 }
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -59,9 +60,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended-android:1.7.8")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
-    implementation("androidx.camera:camera-camera2:1.6.2")
-    implementation("androidx.camera:camera-lifecycle:1.6.2")
-    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
     // camera-view still depends on appcompat 1.1.0, which brings fragment 1.1.0; Play flags that as an
     // outdated SDK. Constraints raise only versions already in the graph, so no unused library is added.
     constraints {
@@ -77,6 +78,6 @@ dependencies {
     // Plays WMV, AVI and FLV, which Android's own player cannot open, as MobileVLCKit does on iOS.
     // 3.7.8's arm64 libraries are 16 KB page-aligned, as Google Play requires.
     implementation("org.videolan.android:libvlc-all:3.7.8")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

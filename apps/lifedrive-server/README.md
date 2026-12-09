@@ -132,6 +132,12 @@ On November 30 the direct APK advanced to Android **0.1.41 (44)**, CID
 `4fce5e7967d1b6fba938b08f3cb754798924596a8e098c1eb1407dec841554b6`,
 carrying ledrive.org share links and the simpler Auto sync screen. The release
 manifest is refreshed without an npm release.
+On December 9 the direct APK advanced to Android **0.1.42 (45)**, CID
+`QmRzrs1SbFh15ZtjCkZAMi8zyyDxGNH8UNDL3oELS3MMQQ`, size 67,880,183 bytes, SHA-256
+`9a08031cf69f996fecd376acb2cd6292ecea3cc22f4a20445039f352a2b8e23c`,
+carrying file-list dates, video playback that keeps the screen awake, connection
+retry improvements, and updated Android components and libraries. The release
+manifest is refreshed without an npm release.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

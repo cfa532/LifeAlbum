@@ -12,7 +12,7 @@ import {
 import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeHTTPSDownloadOrigin, nodeUrl, shareDownloadOrigin, shareUploadPage, startNodeDownload, useShareNode } from "./leitherRuntime";
+import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeHTTPSDownloadOrigin, nodeUrl, shareDownloadOrigin, shareUploadPage, startNodeDownload, startSharedDownload, useShareNode } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
 import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
@@ -26,7 +26,7 @@ import { imageDisplayUrl, type DownloadProgress } from "./mediaDownload";
 import VideoLoadingSpinner from "./VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
-import { fileBadge, fileIcon, fileKind, fileVisual, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
+import { fileBadge, fileIcon, fileKind, fileVisual, fileVisualClass, formatSize, unsupportedBrowserVideo, type Kind } from "./fileVisuals";
 import brandIcon from "./assets/ledrive-icon.png?inline";
 
 // Views, the modal block and the shared-drive page are fetched the first time they are shown, so
@@ -181,13 +181,14 @@ const directUploadPage=ref("");
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
 const directMediaLoading=ref(true);
+const sharedDownloadBusy=ref(false);
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number;source?:string}|null>(null);
 // A shared video, picture or recording opens as the file itself, filling the
 // page. It is not a navigation to the file's URL because Chrome downloads a
 // QuickTime file it is sent to, though a media element plays it.
 const sharedDirect=computed(()=>{
   const visitor=sharedVisitor.value;
-  if(!visitor||visitor.source==="network"||visitor.kind!=="file")return null;
+  if(!visitor||visitor.source==="network"||visitor.kind!=="file"||unsupportedBrowserVideo(visitor.name))return null;
   const kind=fileKind(visitor.name);
   return kind==="video"||kind==="image"||kind==="audio"?kind:null;
 });
@@ -541,9 +542,11 @@ async function openPreview(item:Item,direction=1){
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
   stopPreviewWork();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="preview"&&modalItemId.value===item.id;
-  if(convertibleVideo(item)){
-    previewConvertible.value=true;previewLoading.value=false;videoLoading.value=false;
-    previewError.value=t("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",item.name.slice(item.name.lastIndexOf(".")+1).toUpperCase(),mp4Name(item.name));
+  if(unsupportedBrowserVideo(item.name,item.mimeType)){
+    previewConvertible.value=convertibleVideo(item);previewLoading.value=false;videoLoading.value=false;
+    previewError.value=previewConvertible.value
+      ?t("{0} videos can't play here. Your node can convert this one to MP4 and save it as {1} in the same folder.",item.name.slice(item.name.lastIndexOf(".")+1).toUpperCase(),mp4Name(item.name))
+      :t("This browser cannot play this media format. Download it instead.");
     return;
   }
   try{
@@ -1571,7 +1574,7 @@ async function resolveShare(password:string){
     // Any other shared file opens directly too: the browser shows or saves it
     // as it would the file itself. replace(), so Back leaves the link instead
     // of reopening it. Media stays on this page -- see sharedDirect.
-    if(resolved.share.source!=="network"&&resolved.share.kind==="file"&&!sharedDirect.value)location.replace(sharedVisitor.value.url);
+    if(resolved.share.source!=="network"&&resolved.share.kind==="file"&&!sharedDirect.value&&!unsupportedBrowserVideo(resolved.name))location.replace(sharedVisitor.value.url);
   }catch(error){
     const code=error instanceof Error?error.message:"";
     if(code.includes("password_required")||code.includes("password_invalid")){
@@ -1586,6 +1589,18 @@ async function resolveShare(password:string){
       code.includes("node_unreachable")?t("The sender’s node could not be reached."):
       t("LifeDrive could not open this share link.");
   }finally{sharePasswordBusy.value=false;traceStep("share_open",began);finishOpenTrace()}
+}
+// Unsupported shared videos stay on their share card until Download is chosen.
+// Use the same direct-node download route as shared-folder entries.
+async function downloadSharedFile(){
+  const visitor=sharedVisitor.value;if(!visitor||sharedDownloadBusy.value)return;
+  sharedDownloadBusy.value=true;shareAccessError.value="";
+  try{
+    const base=nodeUrl().replace(/\/$/,""),origin=isPublicShareGateway()?await shareDownloadOrigin():base;
+    if(!origin||!visitor.url.startsWith(base+"/mm/"))throw new Error("lifedrive.share.node_unreachable");
+    startSharedDownload(origin,{path:visitor.url.slice(base.length),name:visitor.name});
+  }catch{shareAccessError.value=t("No public download address is available.")}
+  finally{sharedDownloadBusy.value=false}
 }
 // Choosing and sending are two steps, as in the owner's upload modal: the files
 // are listed first so the sender can see what they picked before it leaves.
@@ -1860,6 +1875,10 @@ async function openBackupObject(object:RemoteObject,direction=1){
   backupPreview.value=object;releaseBackupPreviewUrl();previewError.value="";videoLoading.value=remoteMediaKind(object)==="video";modal.value="backupPreview";
   stopPreviewWork();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="backupPreview"&&backupPreview.value?.path===object.path;
+  if(unsupportedBrowserVideo(object.display_name,object.media_type)){
+    videoLoading.value=false;previewError.value=t("This browser cannot play this media format. Download it instead.");
+    return;
+  }
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
@@ -2138,7 +2157,7 @@ provide("lifedrive-app", {
   storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
   syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, showSyncedPage, t,
   thumbnailUrls, systemShareCreated, toggleSharePassword, trashBackup, trashFromPreview, trashInFlight, trashItems, trashThumbs, trashViewMode, updateManifest, upload,
-  uploadRunning, usedBytes, videoLoading, viewMode,
+  uploadRunning, usedBytes, videoLoading, viewMode, unsupportedBrowserVideo,
 });
 </script>
 
@@ -2210,13 +2229,16 @@ provide("lifedrive-app", {
           <SharedFolder :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :url="sharedVisitor.url"/>
         </template>
         <template v-else-if="sharedVisitor">
-          <p class="share-intro">{{ t("Shared from LifeDrive. This link works in any browser and does not require an account.") }}</p>
+          <p v-if="unsupportedBrowserVideo(sharedVisitor.name)" class="share-intro">{{ t("This browser cannot play this media format. Download it instead.") }}</p>
+          <p v-else class="share-intro">{{ t("Shared from LifeDrive. This link works in any browser and does not require an account.") }}</p>
+          <p v-if="shareAccessError" class="capacity-error" role="alert">{{shareAccessError}}</p>
           <p class="field-help">{{ sharedVisitor.maxViewers&&sharedVisitor.expiresAt?t("Opened by {0} of {1} browsers · expires {2}", sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)):[sharedVisitor.maxViewers?t("{0} of {1} opens", sharedVisitor.viewersUsed, sharedVisitor.maxViewers):t("Unlimited opens"), sharedVisitor.expiresAt?t("Expires {0}", formatShareExpiry(sharedVisitor.expiresAt)):t("Never expires")].join(" · ") }}</p>
           <div class="modal-footer">
             <!-- A folder browses in place: the node's directory index is a page to
                  navigate, and the back button returns here. A file still opens in
                  its own tab so the share card survives the download. -->
-            <a class="primary-button" :href="sharedVisitor.url" :target="sharedVisitor.kind==='folder'?'_self':'_blank'" rel="noopener">{{sharedVisitor.kind==='folder'?t("Browse folder"):t("Open file")}}</a>
+            <button v-if="unsupportedBrowserVideo(sharedVisitor.name)" class="primary-button" :disabled="sharedDownloadBusy" @click="downloadSharedFile"><Download :size="18"/>{{t("Download file")}}</button>
+            <a v-else class="primary-button" :href="sharedVisitor.url" :target="sharedVisitor.kind==='folder'?'_self':'_blank'" rel="noopener">{{sharedVisitor.kind==='folder'?t("Browse folder"):t("Open file")}}</a>
           </div>
         </template>
         <template v-else>

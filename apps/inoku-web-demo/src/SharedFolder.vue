@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ArrowLeft, ArrowRight, Download, RefreshCw, X } from "lucide-vue-next";
 import { runPublic, sharePasswordDigest, viewerToken } from "./leitherClient";
 import { isPublicShareGateway, nodeUrl, shareDownloadOrigin, startSharedDownload } from "./leitherRuntime";
-import { fileKind } from "./fileVisuals";
+import { fileKind, unsupportedBrowserVideo } from "./fileVisuals";
 import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
@@ -48,7 +48,12 @@ async function browse(next:string,push=false){
 function closePreview(){previewRun++;videoWaiting.value=false;preview.value=null;previewUrl.value="";previewError.value="";previewLoading.value=false}
 async function open(entry:Entry){
  if(entry.folder){void browse(entry.path,true);return}
- closePreview();videoWaiting.value=fileKind(entry.name)==="video";preview.value=entry;previewUrl.value=imageUrl(entry);previewLoading.value=true;
+ closePreview();preview.value=entry;
+ if(unsupportedBrowserVideo(entry.name)){
+  previewError.value=t("This browser cannot play this media format. Download it instead.");
+  return;
+ }
+ videoWaiting.value=fileKind(entry.name)==="video";previewUrl.value=imageUrl(entry);previewLoading.value=true;
  const current=previewRun;
  try{
   const result=fileKind(entry.name)==="image"?await images.get(entry,true):url(entry);

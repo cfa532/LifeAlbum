@@ -6,7 +6,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
-import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
+import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, unsupportedBrowserVideo, type Kind } from "./fileVisuals";
 import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipTooLarge } from "./zipArchive";
 import FileGridCard from "./FileGridCard.vue";
@@ -172,7 +172,7 @@ async function changePage(next: number) {
 function changePageSize(size: number) { pageSize.value = size; void changePage(1); }
 
 const mimeOf=networkFileMime;
-// Non-streamable formats still use a bounded whole-file preview. MP4 playback reads ranges.
+// Other previewable formats use a bounded whole-file preview. MP4 playback reads ranges.
 const previewLimit = (kind: Kind) => kind === "video" || kind === "audio" ? 512 * 1024 * 1024 : 128 * 1024 * 1024;
 
 // A file already read is kept (the latest, up to 192 MiB), so opening it again shows it at once
@@ -203,6 +203,11 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   if (kind === "folder") return navigate(entry.path);
 
   closePreview();
+  // As in Files, reject unsupported containers before fetching an entire video.
+  if (unsupportedBrowserVideo(entry.name)) {
+    preview.value = { entry, kind, streaming: false, videoWaiting: false, url: "", failure: t("This browser cannot play this media format. Download it instead.") };
+    return;
+  }
   const abort = previewAbort = new AbortController(), mine = previewRun, key = keyOf(entry);
   // The ref hands back a reactive proxy, never the object stored in it, so a run counter, not
   // object identity, says whether this preview is still the one on screen.

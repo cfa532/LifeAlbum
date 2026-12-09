@@ -4,6 +4,12 @@ import { t } from "./i18n";
 
 export type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
 
+// These containers need conversion before any web preview can play them.
+// Check before creating a media URL or downloading bytes, on every preview surface.
+export function unsupportedBrowserVideo(name:string,type=""):boolean{
+  return /\.(avi|wmv|flv)$/i.test(name)||["video/avi","video/msvideo","video/x-msvideo","video/x-ms-wmv","video/x-flv"].includes(type.split(";",1)[0]!.trim().toLowerCase());
+}
+
 export type FileVisual="folder"|"image"|"audio"|"video"|"pdf"|"word"|"sheet"|"presentation"|"archive"|"text"|"code"|"file";
 function extensionOf(name:string){const dot=name.lastIndexOf(".");return dot>=0?name.slice(dot+1).toLowerCase():""}
 export function fileVisual(name:string,kind:Kind,mimeType=""):FileVisual{
@@ -33,7 +39,7 @@ export function fileKind(name:string,type=""):Kind{
   const extension=name.toLowerCase().split(".").pop()??"";
   if(type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif","tif","tiff","arw","sr2","srf","dng","cr2","cr3","crw","nef","nrw","raf","orf","rw2","pef","srw","raw","rwl","3fr","fff","iiq","x3f","mos","kdc","dcr"].includes(extension))return"image";
   if(type.startsWith("audio/")||["mp3","m4a","aac","wav","ogg","flac","opus"].includes(extension))return"audio";
-  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv","flv"].includes(extension))return"video";
+  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv","wmv","flv"].includes(extension))return"video";
   if(type==="application/pdf"||extension==="pdf")return"pdf";
   return"file";
 }

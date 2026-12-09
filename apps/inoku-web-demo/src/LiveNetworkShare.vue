@@ -8,7 +8,7 @@ import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
 import { sharedImagePreview } from "./sharedImagePreview";
-import { fileKind, formatSize } from "./fileVisuals";
+import { fileKind, formatSize, unsupportedBrowserVideo } from "./fileVisuals";
 import { canStreamNetworkMedia, downloadNetworkEntry, networkFileMime, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { streamNetworkMedia } from "./networkMedia";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
@@ -72,6 +72,11 @@ async function open(entry:NetworkEntry){
  releasePreview();error.value="";previewError.value="";
  const kind=fileKind(entry.name),run=previewRun;
  preview.value={name:entry.name,kind,url:kind==='image'?imageUrl(entry):""};
+ if(unsupportedBrowserVideo(entry.name)){
+  previewLoading.value=false;
+  previewError.value=t("This browser cannot play this media format. Download it instead.");
+  return;
+ }
  previewLoading.value=true;
  try{
   if((kind==='video'||kind==='audio')&&canStreamNetworkMedia(entry.name)){

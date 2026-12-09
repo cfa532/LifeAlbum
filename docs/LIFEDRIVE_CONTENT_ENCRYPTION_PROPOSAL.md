@@ -32,7 +32,8 @@ summarised in `cfa532-docs/reference/LEITHER_AND_MIMEI.md` section 8.1,
 - The provide strategy is `all`: every node announces every CID it stores, private
   ones included, to Leither's own WAN DHT (`/ipfs/mimei/kad/1.0.0`). Any publicly
   reachable Leither node may join that DHT, so a peer holding a provider record
-  learns the CID and can then fetch the bytes.
+  learns the CID and can then fetch the bytes. Measured on 2026-12-09, no such automatic announcement
+  was visible; see section 16, Q6.
 - From V0.24.81, `MFOpenMacFile` opens any macfile id given any non-empty mid the
   caller can read. A Guest-readable share MiMei is enough.
 - Revoking a LifeDrive share removes the share copy's reference only. The owner's
@@ -635,7 +636,14 @@ NAT on 2026-12-09, on a V0.24.78 node behind NAT, and both held.
   keeps migration urgent (section 13). Measured: a stranger could not fetch from the
   NAT node; a node it had dialled fetched at once; and a stranger connected to that
   node then fetched the copy in under 2 s. Content behind NAT spreads through the
-  first peer that fetches it.
+  first peer that fetches it. Setting `Provide.Enabled=false` in the node's `ds/config`, to match
+  the standalone design (`LIFEDRIVE_DESIGN.md` section 10), kept explicit MiMei provides
+  and `mimei sync` working but did not stop a connected peer fetching a known CID.
+  Contrary to the Q1 answer, no automatic block announcement was visible at all:
+  `ipfs findprovs` finds an explicit `ipfs provide` within seconds, but listed no
+  provider for blocks added up to an hour earlier, nor for the application version held
+  for days by three nodes. Exposure comes from CIDs that leak and from peers connected
+  to the node, not from the DHT listing every CID.
 - **Q2.** No release for applications: `RepoGC` and `IpfsPinRm` are for the system
   identity only, and `repo gc` collects the whole repository (D5e, D7d).
 - **Q5.** No key facility; applications can only sign. LifeDrive keeps its own key

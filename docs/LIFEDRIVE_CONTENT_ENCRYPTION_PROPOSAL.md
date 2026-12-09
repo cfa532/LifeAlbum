@@ -5,7 +5,8 @@ are listed in [section 15](#15-open-decisions); the rest of the text says where 
 answer changes the design.
 **Date:** 2026-12-04; updated 2026-12-05 with the cost breakdown (section 14), where
 file keys can live (section 7), the browser path without HTTPS (section 10) and the
-questions for the Leither developer (section 16).
+questions for the Leither developer (section 16); updated 2026-12-09 with the
+maintainers' draft answers of 2026-12-08 (section 16).
 **Applies to:** household mode, where the identity service on `127.0.0.1:4811` holds
 each user's Leither authority and writes their drive, identity and catalog MiMeis with
 `private_right` 0. The legacy non-household MApp mode is out of scope (section 17).
@@ -77,13 +78,13 @@ stored CID removes that premise.
 | Object | Stored today as | Reachable by a third party through | Proposal |
 |---|---|---|---|
 | Files and Backups file content | IPFS DAG added by `IpfsAdd` from node staging (`staged_uploads.go`), referenced by the catalog with `MMAddRef` (`catalog.go`) | `/ipfs/<cid>`, bitswap, DHT | Encrypted with a per-file key (sections 5 to 7) |
-| Upload-scratch MiMeis | File MiMei written by `MFSetData` per chunk, then `MMBackup` (`native_uploads.go`) | macfile id and CID once committed; possibly earlier (question Q1) | Encrypt each chunk before `MFSetData`, or retire this path in household mode (decision D10) |
+| Upload-scratch MiMeis | File MiMei written by `MFSetData` per chunk, then `MMBackup` (`native_uploads.go`) | macfile id and CID once `MMBackup` commits them, which is also when their blocks are created and announced; not before (Q1 answer, to be measured) | Encrypt each chunk before `MFSetData`, or retire this path in household mode (decision D10) |
 | Upload-link deliveries | Catalog `deliveries` rows pointing at CIDs (`catalog_deliveries.go`) | Same as files | Same as files; the visitor uploads plaintext to the node, which encrypts on commit |
 | Video conversions, network-drive imports, PhotoKit uploads | Node staging, then `acceptStagedUpload` and `importStagedFile` (`video_convert.go`, `network_import.go`, `photo_uploads.go`) | Same as files | Same as files, through the one commit path |
 | Share copies | Share-content MiMei, rights `0x07276704` (Guest read), built with `files cp ipfs/<owner-cid>` and `MFSetCid` (`shares.go`, `share_staging.go`); its leaves are the owner's CIDs | Anonymous `/mm/<share>:last/` by design, and the owner's CIDs | Re-encrypted under a share key carried in the link fragment (section 8) |
 | Avatar | Avatar MiMei with `private_right`, referenced by the identity MiMei with `MMAddRef` (`native_avatar.go`, `runtime.go`); clients load `/ipfs/<avatar_cid>` (`App.vue` `avatarUrl`, Android `ProfileAvatar.kt`) | `/ipfs/`, DHT | Encrypted, unless the owner decides avatars are public (D8) |
 | Identity record | Identity MiMei (File type) holding the user JSON: name, bio, device public keys, labels and platforms, MiMei ids, avatar CID, conversion failures, chat-deletion policies (`state.go`, `runtime.go` `identity`) | Its CID and macfile id | Encrypted with a key derived from the user's content key |
-| Catalog database | Database MiMei rows: names, folder structure, CIDs, sizes, times | Unknown: whether database versions become announced IPFS blocks is not documented (Q1) | Encrypt row values if Q1 says yes (D9) |
+| Catalog database | Database MiMei rows: names, folder structure, CIDs, sizes, times | Not announced: Database MiMei versions are leveldb rows, not IPFS blocks, and replicate only through `MMSyncData` to a reader with Read on the catalog (Q1 answer). The CIDs the rows name are announced as file content | Not needed against announcement. Row encryption would protect only against replicas and the operator (D9) |
 | Legacy backup containers and the legacy drive MiMei | File MiMei trees, imported once into the catalog and still referenced (`backup_containers.go`) | CID and macfile id | Retired after migration (section 13) |
 | Thumbnails and video posters | **Not in Leither.** Node disk cache at `<state_dir>/video-posters-v1` (`thumbnails.go`) | Not reachable through Leither | Unchanged; same trust as the state directory |
 | Node-staged uploads | **Not in Leither.** `<state_dir>/incoming/` until a catalog backup containing them is verified (`staged_uploads.go`, `catalog_uploads.go`) | Not reachable through Leither | Unchanged; encrypted when they leave staging |
@@ -325,8 +326,12 @@ CIDs stay referenced by the catalog and stay served.
    had access and could have kept the plaintext.
 
 Whether old share bytes are actually deleted depends on Leither GC, which runs only
-above the 90% watermark unless `repo gc` is forced. **D5e:** after a revocation, does
-LifeDrive force GC (question Q2) or accept the delay?
+above the 90% watermark unless `repo gc` is forced. An application session cannot
+release content: `RepoGC` and `IpfsPinRm` are for the node's system identity only, and
+`repo gc` collects the whole repository (Q2 answer). The identity service could run it
+through the Leither CLI, which it already calls as the node's identity. Until GC,
+unreferenced blocks also stay announced. **D5e:** after a revocation, does LifeDrive
+force a whole-repository GC or accept the delay?
 
 **Alternatives and sub-decisions (D5)**
 
@@ -472,7 +477,7 @@ inventory, from this source:
 | Writer | Today | Under encryption |
 |---|---|---|
 | Node-staged uploads, deliveries, PhotoKit uploads, video conversions, network imports | `acceptStagedUpload` then `importStagedFile` (`staged_uploads.go`), called from `catalog_uploads.go` and `catalog_deliveries.go`; file in `<state_dir>/incoming/` | Encrypt the staged file, then `IpfsAdd` the ciphertext. This needs one file's size of extra disk during import, unless bytes are encrypted while they are staged, which D4 options (a) and (c) allow and (b) does not |
-| Scratch-MiMei uploads | `MFSetData` per chunk into an upload-scratch MiMei (`native_uploads.go`), `MMBackup`, then `FilesCopy` into the drive work tree | Encrypt each chunk before `MFSetData`, which requires segment-aligned chunks, or retire the path in household mode (D10). Whether a scratch MiMei's uncommitted `cur` blocks are announced is Q1 |
+| Scratch-MiMei uploads | `MFSetData` per chunk into an upload-scratch MiMei (`native_uploads.go`), `MMBackup`, then `FilesCopy` into the drive work tree | Encrypt each chunk before `MFSetData`, which requires segment-aligned chunks, or retire the path in household mode (D10). Chunks written through the MiMei handle stay on node disk until `MMBackup`, which creates and announces the blocks (Q1 answer, to be measured). Encrypting before `MMBackup` is therefore enough to keep plaintext out of the blockstore |
 | Avatar | `MFSetData` into the avatar MiMei (`native_avatar.go`) | Encrypt first (D8) |
 | Identity record | `MFSetData` into the identity MiMei (`runtime.go` `identity`) | Encrypt with the identity-record key. The read-back comparison then compares ciphertext |
 | Share copies | `files cp ipfs/<cid>` into a staging tree (`share_staging.go`), then `MFSetCid` | Re-encrypt under the share key (section 8) |
@@ -521,8 +526,10 @@ journal like the existing catalog-reference journal:
 
 **Storage during migration.** Until old plaintext is collected, both copies exist, so
 migrated data can take up to twice its size. Because GC collects only above the 90%
-watermark, plaintext lingers unless `repo gc` is run. **D7d:** does migration end with
-a forced GC run by the operator or the installer? Do not start a batch unless free
+watermark, plaintext lingers, and stays announced, unless `repo gc` is run. Only the
+node's system identity can run it, for the whole repository (Q2 answer). **D7d:** does
+migration end with a forced GC run by the operator, the installer, or the identity
+service through the Leither CLI? Do not start a batch unless free
 space under `StorageMax` covers the batch plus a margin.
 
 **Time.** The job makes one read, encrypt and `IpfsAdd` pass over all content, and I/O
@@ -576,23 +583,26 @@ and key rotation. The decisions in section 15 name those trades.
 | D5b | Password-protected shares | Wrap the share key under a password-derived key, or keep the node-side check only | — |
 | D5c | Bare-CID links and `ipfs_pin` | Retire for private files, or add `#k=` | — |
 | D5d | Node keeps share keys | Yes (previews, relay), or derive previews from originals | — |
-| D5e | GC after revocation | Force GC, or wait for the watermark | Depends on Q2 |
-| D6 | Browser video and large downloads on nodes without a certificate | MSE; fragmented playback copies; Blob download with a cap; HTTPS relay only; a Leither streaming route; `file_read`; a LAN-only listener at home | HTTPS on the Leither port is not an option; the streaming route depends on Q3; section 10 |
+| D5e | GC after revocation | Force GC, or wait for the watermark | Q2: only a whole-repository `repo gc` by the node's system identity |
+| D6 | Browser video and large downloads on nodes without a certificate | MSE; fragmented playback copies; Blob download with a cap; HTTPS relay only; a Leither streaming route; `file_read`; a LAN-only listener at home | HTTPS on the Leither port is not an option; Q3: Leither offers no streaming route and promises none; section 10 |
 | D7a | Rollout order | Clients first, then migration | Section 13 |
 | D7b | Existing share links | Revoke, republish, or leave until expiry | — |
 | D7c | Legacy backup containers and legacy drive MiMei | Delete versions after migration, or keep | Destructive |
 | D7d | Forced GC at the end of migration | Yes or no | Plaintext stays served otherwise |
 | D8 | Avatars | Encrypted and served through the service, or treated as public profile data | Other members' clients show avatars |
-| D9 | Catalog row encryption | Encrypt row values (and hash the path-keyed `deliveries` fields), or not | Depends on Q1 |
-| D10 | Scratch-MiMei upload path | Encrypt segment-aligned chunks, or retire it in household mode | Depends on Q1 and on client chunk sizes |
+| D9 | Catalog row encryption | Encrypt row values (and hash the path-keyed `deliveries` fields), or not | Q1: catalog rows are not announced, so only replicas and the operator are at stake |
+| D10 | Scratch-MiMei upload path | Encrypt segment-aligned chunks, or retire it in household mode | Q1: chunks become announced blocks at `MMBackup`, not before; also depends on client chunk sizes |
 | D11 | Where the file key lives | (a) wrapped in the catalog row; (b) wrapped in the ciphertext header; (c) a salt in the header, key derived from the UCK | Catalog growth against cross-user dedup and rotation; section 7 |
 
 ## 16. Questions for the Leither maintainers
 
-The full questionnaire, drafted for a future conversation and not yet sent, is
+The full questionnaire is
 `cfa532/Leither: cfa532-docs/integrations/lifedrive/LEITHER_ENCRYPTION_AND_BROWSER_QUESTIONS.md`
-("Leither questions III"). It uses the same numbers. Security questions come first;
-the table is in priority order:
+("Leither questions III"). It uses the same numbers. The maintainers answered it in a
+draft reply on 2026-12-08, recorded in
+`cfa532-docs/integrations/lifedrive/LEITHER_ENCRYPTION_AND_BROWSER_ANSWERS_2026-12-08.md`;
+the answers follow the table. Security questions come first; the table is in priority
+order:
 
 | # | Question | Decides | Priority |
 |---|---|---|---|
@@ -605,6 +615,32 @@ the table is in priority order:
 
 Q6 can also be measured without the developer: back up a test file on a node with
 nothing forwarded, then request its CID from another node.
+
+**Answers (maintainers' draft reply, 2026-12-08).** Nothing was promised; Q2(b), Q3,
+Q4 and Q5 are recorded but not scheduled. The parts on write paths and NAT are
+reasoned from source, not measured.
+
+- **Q1.** `provide=all` announces every block when it is written to the blockstore.
+  Database MiMei versions are leveldb rows, not blocks, so catalog rows are not
+  announced (D9); the CIDs they name are. A File MiMei written through a handle
+  (`MMOpen` + `MFSetData`, as `native_uploads.go` does) stays on node disk until
+  `MMBackup` creates and announces the blocks (D10). Temp-file writes (`MFOpenTempFile`
+  + `MFTemp2*`, used by the MApp's upload link and profile upload) are announced as
+  they are written. Unreferenced blocks stay announced until GC.
+- **Q6.** A node behind NAT serves its blocks to peers it is connected to, including
+  nodes it dialled. Strangers usually cannot dial in, since hole punching, relays and
+  port mapping are off by default. No setting keeps a node out of the WAN DHT. Existing
+  plaintext on most nodes is therefore readable by their connected Leither peers, which
+  keeps migration urgent (section 13). Measure it both ways: from a stranger node and
+  from a node the NAT node is connected to.
+- **Q2.** No release for applications: `RepoGC` and `IpfsPinRm` are for the system
+  identity only, and `repo gc` collects the whole repository (D5e, D7d).
+- **Q5.** No key facility; applications can only sign. LifeDrive keeps its own key
+  management (D2).
+- **Q4.** No way for a browser to authenticate a node; an in-page check would arrive
+  over the same plain HTTP. The limitation in section 17 stands.
+- **Q3.** No streaming route or streaming entry, and none promised. Away from home,
+  browsers on nodes without a certificate keep the limits in section 10 (D6).
 
 The questionnaire does not ask for HTTPS on the Leither port, filtering of the block
 layer, or data-plane encryption. The first is judged not to fit Leither; the other two

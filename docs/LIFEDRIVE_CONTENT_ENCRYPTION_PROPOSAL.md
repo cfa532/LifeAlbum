@@ -7,7 +7,8 @@ answer changes the design.
 file keys can live (section 7), the browser path without HTTPS (section 10) and the
 questions for the Leither developer (section 16); updated 2026-12-09 with the
 maintainers' draft answers of 2026-12-08 and our measurements of 2026-12-09
-(section 16).
+(section 16); updated 2026-12-10 with the recovery phrase, D2 option (b)
+(section 6.4).
 **Applies to:** household mode, where the identity service on `127.0.0.1:4811` holds
 each user's Leither authority and writes their drive, identity and catalog MiMeis with
 `private_right` 0. The legacy non-household MApp mode is out of scope (section 17).
@@ -219,9 +220,8 @@ means re-wrapping rows, not rewriting content.
   state directory together with the MiMeis; under encryption that is a hard
   requirement. Decision **D2** chooses who else holds a copy of each UCK:
   - (a) nobody: state-directory backups only;
-  - (b) the user, through a recovery file and secret. `recovery.go` still has the
-    format (`recoveryPayload` carries the user and authority key) and could carry the
-    UCK, but the app removed recovery export;
+  - (b) the user, through a recovery phrase shown at setup and a recovery bundle
+    that the phrase unlocks (section 6.4);
   - (c) each manager device, wrapped to a new per-device X25519 key, so any of the
     user's phones can restore the UCK to a rebuilt node;
   - (d) the operator, wrapped to an offline operator recovery key.
@@ -234,6 +234,76 @@ means re-wrapping rows, not rewriting content.
 - **Removing a user:** destroying the UCK makes that user's remaining ciphertext
   unreadable, including blocks waiting for GC or cached on other nodes. Cross-user
   dedup (D4) limits this to ciphertext no other user references.
+
+### 6.4 Recovery phrase (D2 option b)
+
+A phrase shown once when a user is set up lets that user rebuild their identity
+service state after the node's state directory is lost, without trusting anyone
+else with a key.
+
+**What the phrase is.** The identity service generates 128 random bits and shows
+them as 12 words from the BIP-39 English list, whose checksum catches a mistyped
+word. The user writes them down and confirms three of them before setup finishes.
+The phrase is generated, never chosen by the user: the bundle it unlocks may be
+copied by anyone who holds it, so the phrase is its only protection against offline
+guessing, and a chosen phrase cannot promise 128 bits. "Importing" a phrase means
+typing it back in during recovery, not supplying one at setup.
+
+**What it unlocks.** A recovery bundle per user, encrypted with AES-256-GCM under a
+key derived from the phrase with Argon2id (`golang.org/x/crypto/argon2`, already a
+dependency of the identity service) and a random salt stored in the bundle header.
+The associated data binds the bundle type, version and user ID. The bundle holds:
+
+- every UCK generation (section 6.1), so rows wrapped before a rotation stay readable;
+- `authority.key`, so the user regains write authority over their MiMeis, not only
+  read access;
+- the user record, which lists the user's MiMei IDs (drive, identity, catalog, root,
+  backups). These IDs are not secrets: rights, not obscurity, protect a private
+  MiMei since Leither V0.24.80, and the identity record already lists them.
+
+**Where the bundle lives.** The identity service writes a new bundle whenever its
+contents change (UCK rotation, new container MiMeis) and pushes it to each of the
+user's manager devices, which keep it as an opaque file. A phone holds ciphertext
+only, never the phrase. To write new bundles without asking for the phrase again,
+the service keeps the phrase-derived key in the state directory beside
+`content.key`. That adds nothing for a thief of the state directory, who already has
+the UCK and the authority key.
+
+**Restoring.** With the identity service stopped, the operator runs a restore command
+modelled on `--issue-device-recovery`: it takes a bundle exported from one of the
+user's phones and the phrase, writes `authorities/<user>/authority.key`,
+`content.key` and the user record, and then issues the existing one-time device
+reconnect invitation (`device_recovery.go`). Content is readable again once the
+user's MiMeis are present on the node, either because the Leither repository
+survived or because they were synchronised from a replica.
+
+**Who gets a phrase.** The owner gets one at node setup. Each member is offered one
+at enrollment. A member who skips it is under option (a). A variant lets the owner's
+phrase also wrap the members' bundles; that is option (d) with the phrase as the
+operator key, and it gives the owner every member's content keys.
+
+**How this differs from `recovery.go`.** The existing recovery export restores a
+*device* to a node that still has the user's state: `restore` checks
+`RecoveryHashes` and the user record on the node, both of which are lost with the
+state directory. The apps no longer offer the export. The phrase bundle does not
+depend on node state, so it covers the case D2 is about.
+
+**Limits.**
+
+- A forgotten phrase is no worse than option (a); a forgotten phrase *and* a lost
+  state directory still loses the content.
+- A stolen phrase together with any copy of the bundle gives full read and write
+  access to that user's data, the same as a copy of their state directory. Changing
+  the phrase cannot fix that, because old bundles on phones still open with the old
+  phrase and contain the current UCK. A leaked phrase therefore means rotating the
+  UCK (re-wrapping catalog rows) and the authority key, then issuing a new phrase.
+- Removing a user (section 6.3) destroys the UCK on the node only. Bundles left on
+  that user's phones still hold it, so their content stays readable to whoever has
+  a bundle and the phrase.
+- The phrase is not used as an `MMCreate` mark to make MiMei IDs unguessable.
+  Hiding the IDs protects nothing (above), the derivation's receivers recompute the
+  ID from the record's fields, so the mark is unlikely to stay secret, and a mistyped
+  phrase would silently resolve to a new, empty MiMei instead of the existing one.
 
 ## 7. Catalog, dedup and `MMAddRef`
 
@@ -578,7 +648,7 @@ and key rotation. The decisions in section 15 name those trades.
 | # | Decision | Options | Notes |
 |---|---|---|---|
 | D1 | Encryption model | A node-side; B end to end; C node keys, client decryption | This document assumes C; section 4 |
-| D2 | Who besides the node holds each user's content key | (a) state backup only; (b) user recovery file; (c) manager devices; (d) operator key | Losing the state directory loses content under (a); section 6.3 |
+| D2 | Who besides the node holds each user's content key | (a) state backup only; (b) recovery phrase shown at setup, unlocking a bundle kept on the user's phones; (c) manager devices; (d) operator key | Losing the state directory loses content under (a); sections 6.3 and 6.4 |
 | D3 | Cipher and segment size | AES-256-GCM or ChaCha20-Poly1305; 64 KiB proposed | Needs `openssl speed` on every node and a check of client chunk sizes; section 5 |
 | D4 | Dedup | (a) none; (b) convergent per user or household; (c) random keys plus an index, per user or household | Measure today's duplicate fraction; section 7 |
 | D5a | Share copies | Re-encrypt under the share key, or wrap the owner's file keys | Revocation strength against cost; section 8 |

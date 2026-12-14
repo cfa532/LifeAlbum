@@ -1670,7 +1670,8 @@
     "The drive changed while the video was converting.": "The drive changed while the video was converting.",
     "The converted video could not be saved.": "The converted video could not be saved.",
     "Copy to": "Copy to",
-    "{0} file{1} added to the upload queue.": "{0} file{1} added to the upload queue."
+    "{0} file{1} added to the upload queue.": "{0} file{1} added to the upload queue.",
+    "Connection lost. Retrying automatically…": "Connection lost. Retrying automatically…"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3343,7 +3344,8 @@
     "The drive changed while the video was converting.": "视频转换期间网盘已更改。",
     "The converted video could not be saved.": "转换后的视频无法保存。",
     "Copy to": "复制到",
-    "{0} file{1} added to the upload queue.": "已将 {0} 个文件加入上传队列。"
+    "{0} file{1} added to the upload queue.": "已将 {0} 个文件加入上传队列。",
+    "Connection lost. Retrying automatically…": "连接中断，正在自动重试…"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -5016,7 +5018,8 @@
     "The drive changed while the video was converting.": "影片轉換期間雲端硬碟已變更。",
     "The converted video could not be saved.": "轉換後的影片無法儲存。",
     "Copy to": "複製到",
-    "{0} file{1} added to the upload queue.": "已將 {0} 個檔案加入上傳佇列。"
+    "{0} file{1} added to the upload queue.": "已將 {0} 個檔案加入上傳佇列。",
+    "Connection lost. Retrying automatically…": "連線中斷，正在自動重試…"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6689,6 +6692,7 @@
     "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
     "The converted video could not be saved.": "変換した動画を保存できませんでした。",
     "Copy to": "コピー先",
-    "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。"
+    "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。",
+    "Connection lost. Retrying automatically…": "接続が切れました。自動的に再試行しています…"
   }
 }

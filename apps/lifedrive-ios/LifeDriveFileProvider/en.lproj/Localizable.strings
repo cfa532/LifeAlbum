@@ -238,6 +238,7 @@
 "Connecting to your node for {0}…" = "Connecting to your node for {0}…";
 "Connecting to your node…" = "Connecting to your node…";
 "Connecting…" = "Connecting…";
+"Connection lost. Retrying automatically…" = "Connection lost. Retrying automatically…";
 "Continue in background" = "Continue in background";
 "Convert to MP4" = "Convert to MP4";
 "Copied" = "Copied";

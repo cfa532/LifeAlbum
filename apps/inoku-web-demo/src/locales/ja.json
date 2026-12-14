@@ -1669,5 +1669,6 @@
   "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
   "The converted video could not be saved.": "変換した動画を保存できませんでした。",
   "Copy to": "コピー先",
-  "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。"
+  "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。",
+  "Connection lost. Retrying automatically…": "接続が切れました。自動的に再試行しています…"
 }

@@ -1693,6 +1693,7 @@ async function sendLinkUploads(){
         checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
         saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
         retrying:(retry,maxRetries)=>{row.saving=false;row.detail=t("Retrying upload automatically. {0}",`${retry}/${maxRetries}`);updateTransfer(transfer.id,{saving:false,detail:row.detail})},
+        disconnected:()=>{row.saving=false;row.detail=t("Connection lost. Retrying automatically…");updateTransfer(transfer.id,{saving:false,detail:row.detail})},
       },row.dir);
       updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:stored.held_for_owner?t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name):t("Sent as {0}.",stored.display_name)});
       sent.push(stored.display_name);

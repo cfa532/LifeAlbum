@@ -443,7 +443,7 @@ export type UploadCancellationTicket = {
   uploadID: string; size: number; completionRequested: boolean;
 } & ({ kind: "owner"; scope: string; generation: string; scratchMID: string } |
      { kind: "link"; node: string; token: string; viewer: string; password_hash: string });
-type UploadLifecycle = { checkpoint?: (ticket: UploadCancellationTicket) => void; saving?: () => void; retrying?: (retry: number, maxRetries: number) => void };
+type UploadLifecycle = { checkpoint?: (ticket: UploadCancellationTicket) => void; saving?: () => void; retrying?: (retry: number, maxRetries: number) => void; disconnected?: () => void };
 export class CancelledUpload extends Error {
   constructor(public result: UploadCancellationResult, public ticket: UploadCancellationTicket) { super("Upload cancellation"); }
 }
@@ -607,7 +607,8 @@ export async function uploadToLeither(
 // session exists, so every call re-presents the token, the password digest and
 // this browser's viewer token. The destination folder lives on the record --
 // the uploader supplies only a filename.
-class LinkUploadInterrupted extends Error { constructor(message:string,readonly resumable:boolean){super(message)} }
+// connectionLost: the browser could not reach the node at all, as opposed to the node refusing the call.
+class LinkUploadInterrupted extends Error { constructor(message:string,readonly resumable:boolean,readonly connectionLost=false){super(message)} }
 type LinkUploadResult = { display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean };
 
 export async function uploadOverLink(
@@ -629,6 +630,10 @@ export async function uploadOverLink(
   // may take (the 600 s RPC timeout) instead of spending the few retries on it.
   const busyPollMs = 5000, busyLimitMs = 600000;
   let busySince = 0;
+  // A broken connection is not spent against the retries: the file key resumes the staged bytes or
+  // finds the saved receipt, so the same file is tried again, backing off to every 30 s, until the
+  // node answers. The sender can still cancel it.
+  let disconnects = 0;
   let ticket: UploadCancellationTicket | undefined;
   const trackedLifecycle: UploadLifecycle = {...lifecycle, checkpoint: value => {
     ticket = value;
@@ -650,6 +655,13 @@ export async function uploadOverLink(
           busySince ||= Date.now();
           if(Date.now()-busySince<busyLimitMs){await pause(busyPollMs);continue}
         } else busySince=0;
+        if(!signal?.aborted && error instanceof LinkUploadInterrupted && error.connectionLost && error.resumable) {
+          lifecycle.disconnected?.();
+          await pause(Math.min(30000,2000*2**disconnects));
+          disconnects++;
+          continue;
+        }
+        disconnects=0;
         // Retry temporary failures, including begin failures before a handle is
         // returned. The stable file key recovers staged bytes or a saved receipt.
         if(signal?.aborted || !(error instanceof LinkUploadInterrupted) || !error.resumable || attempt>=maxRetries ||
@@ -704,7 +716,7 @@ async function uploadOverLinkAttempt(
   try {
     begun = await call<LinkUploadBegin>("link_upload_begin", { file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
   } catch(error) {
-    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),true);
+    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),true,error instanceof NodeTransportError);
   }
   if(begun.stored){onProgress?.(100,file.size);return begun}
   const uploadId = begun.upload_id;
@@ -750,7 +762,7 @@ async function uploadOverLinkAttempt(
     // A retry reopens the staged bytes. Only explicit cancellation discards
     // resumable work; older nodes retain their original cleanup behavior.
     if(!begun.resume_supported)try { await call("link_upload_abort", { upload_id: uploadId }, [], null); } catch { /* best-effort cleanup */ }
-    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),!!begun.resume_supported);
+    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),!!begun.resume_supported,error instanceof NodeTransportError);
   }
 }
 

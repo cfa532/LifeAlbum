@@ -238,6 +238,7 @@
 "Connecting to your node for {0}…" = "正在为 {0} 连接节点…";
 "Connecting to your node…" = "正在连接节点…";
 "Connecting…" = "正在连接…";
+"Connection lost. Retrying automatically…" = "连接中断，正在自动重试…";
 "Continue in background" = "在后台继续";
 "Convert to MP4" = "转换为 MP4";
 "Copied" = "已复制";

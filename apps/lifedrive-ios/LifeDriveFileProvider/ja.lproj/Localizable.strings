@@ -238,6 +238,7 @@
 "Connecting to your node for {0}…" = "{0} のためにノードへ接続中…";
 "Connecting to your node…" = "ノードに接続中…";
 "Connecting…" = "接続中…";
+"Connection lost. Retrying automatically…" = "接続が切れました。自動的に再試行しています…";
 "Continue in background" = "バックグラウンドで続行";
 "Convert to MP4" = "MP4 に変換";
 "Copied" = "コピーしました";

@@ -117,6 +117,9 @@ func (s *service) networkImport(u *user, d *device, r request) (any, error) {
 		return nil, errors.New("network source read was incomplete")
 	}
 	if len(bytes) > 0 {
+		// The chunk write marks the upload busy itself while it runs outside
+		// s.mu; hand the mark over (both under s.mu, so it is never unheld).
+		delete(s.uploadBusy, id)
 		if _, err = s.stagedUpload(u, d, "files", request{Op: "upload_write", Values: map[string]string{
 			"upload_id": id, "offset": fmt.Sprint(a.Offset),
 		}, Chunk: bytes}); err != nil {

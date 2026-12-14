@@ -227,9 +227,30 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if a.Accepted || offset != a.Offset || len(r.Chunk) == 0 || len(r.Chunk) > binaryChunkMaxSize || int64(len(r.Chunk)) > a.Size-a.Offset {
 			return nil, errors.New("invalid upload offset or size")
 		}
+		// Write and fsync the chunk without s.mu. On gen8 (2026-12-14) one
+		// chunk's fsync took 61 s while an import saturated the disk, and every
+		// other request on the node waited behind it. uploadBusy keeps a second
+		// write to this upload out until this one is journaled in memory.
+		if s.uploadBusy == nil {
+			s.uploadBusy = map[string]bool{}
+		}
+		if s.uploadBusy[id] {
+			return nil, errors.New("upload chunk already in progress; retry shortly")
+		}
+		s.uploadBusy[id] = true
+		s.mu.Unlock()
 		n, err := writeStagedChunk(s.runtime.stagedPath(id), r.Chunk, offset)
+		s.mu.Lock()
+		delete(s.uploadBusy, id)
 		if err != nil {
 			return nil, err
+		}
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked")
+		}
+		// An abort, expiry or content reset may have dropped it meanwhile.
+		if a, ok = s.uploads[id]; !ok || a.Accepted || a.Offset != offset {
+			return nil, errors.New("upload expired or belongs to another device")
 		}
 		a.Offset += int64(n)
 		a.Expires = now() + uploadIdleSeconds(area)

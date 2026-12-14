@@ -127,6 +127,9 @@ type request struct {
 	// signature without being inside the signed JSON: the chunk travels as a
 	// binary argument beside the packet, and the signed body names its digest.
 	ChunkSHA256 string `json:"chunk_sha256,omitempty"`
+	// arrived is when handle received the request; zero for requests this
+	// service makes itself. Upload completion measures its reply deadline from it.
+	arrived time.Time
 }
 type upload struct {
 	ChatRevision int64 `json:"chat_revision,omitempty"`
@@ -530,6 +533,7 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, errors.New("invalid or expired request"))
 		return
 	}
+	req.arrived = arrived
 	currentTime := now()
 	// A refusal here comes before dispatch, so the "request op=... failed" log
 	// below never saw it: a client that stalled and was then turned away (for

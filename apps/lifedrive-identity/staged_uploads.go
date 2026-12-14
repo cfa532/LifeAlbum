@@ -246,7 +246,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		}
 		result := map[string]any{"upload_id": id, "next_offset": a.Offset, "received": n, "storage_area": area}
 		if a.Accepted {
-			committed, err := s.finishAccepted(u, id, r.Values["defer_conversion"] == "1")
+			committed, err := s.finishAccepted(u, id, r.Values["defer_conversion"] == "1", r.replyBy())
 			if err != nil {
 				return nil, err
 			}
@@ -265,7 +265,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 				return nil, err
 			}
 		}
-		return s.finishAccepted(u, id, r.Values["defer_conversion"] == "1")
+		return s.finishAccepted(u, id, r.Values["defer_conversion"] == "1", r.replyBy())
 	case "upload_abort":
 		// Accepted data belongs to the node queue, not the client's transfer task.
 		if !a.Accepted {
@@ -284,7 +284,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 // The node took responsibility for an accepted file; a catalog commit that
 // fails for a transient reason leaves it staged (listed and readable here) for
 // the worker to commit. Only a conflict is reported as a failure.
-func (s *service) finishAccepted(u *user, id string, deferConversion bool) (map[string]any, error) {
+func (s *service) finishAccepted(u *user, id string, deferConversion bool, replyBy time.Time) (map[string]any, error) {
 	// Backup clients can move to the next transfer as soon as the bytes and
 	// acceptance journal are durable. Conversion uses the existing worker and
 	// never runs under this request. Files keeps synchronous conflict reporting.
@@ -295,7 +295,7 @@ func (s *service) finishAccepted(u *user, id string, deferConversion bool) (map[
 		s.wakeCommits()
 		return stagedCompletionReply(id, a), nil
 	}
-	result, err := s.finishCatalogUpload(u, id)
+	result, err := s.finishCatalogUpload(u, id, replyBy)
 	if err == nil || errors.Is(err, errCatalogUploadConflict) {
 		return result, err
 	}
@@ -412,14 +412,35 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 // Leither. The upload stays staged; the finished import wakes the commit worker.
 var errImportRunning = errors.New("import still running")
 
-// importWait is how long a caller waits for an import before leaving the file
-// staged. Every client request reaches this service through the MApp's
-// HouseholdRequest/HouseholdChunk bridge, which gives up after 60 s
-// (lifedrive-server/household_transport.go), so the wait plus the drive lock,
-// login and catalog write must finish well inside that. With 2 minutes, gen8
-// committed a 112 MB video on 2026-12-14 after 2m5s while the phone had
-// already been told "household service: context deadline exceeded".
+// errReplyDue reports that an upload request reached its reply deadline before
+// its catalog write could start. The upload stays staged for the worker.
+var errReplyDue = errors.New("upload reply deadline reached")
+
+// importWait is how long a caller without a client waiting on it (the commit
+// worker, network imports, conversions, request-link deliveries) waits for an
+// import before leaving the file staged.
 const importWait = 30 * time.Second
+
+// uploadReplyBudget is how long after it arrived an upload request may run
+// before it must answer. Every client request reaches this service through
+// the MApp's HouseholdRequest/HouseholdChunk bridge, which gives up after 60 s
+// (lifedrive-server/household_transport.go); the rest of that minute is left
+// for the one catalog write that follows (about 10 s on gen8's busy disk) and
+// the reply. When the budget runs out, whatever was slow -- the import, the
+// wait for the global lock or the drive gate -- the request answers "staged"
+// and the commit worker finishes the file. Before this, a fixed 2-minute
+// import wait made gen8 commit a 112 MB video on 2026-12-14 after 2m5s while
+// the phone had already been told "household service: context deadline
+// exceeded".
+const uploadReplyBudget = 40 * time.Second
+
+// replyBy is when an upload request must stop waiting and answer.
+func (r request) replyBy() time.Time {
+	if r.arrived.IsZero() {
+		return time.Now().Add(importWait)
+	}
+	return r.arrived.Add(uploadReplyBudget)
+}
 
 type stagedImport struct {
 	done chan struct{}
@@ -433,11 +454,11 @@ type stagedImport struct {
 // catalog then references the CID, which is what keeps the imported blocks.
 //
 // Leither keeps importing after its caller stops waiting, so each file has at
-// most one import, run without an RPC deadline. Callers wait up to importWait
-// and may join it again later. On 2026-11-24 gen8 ran six imports of one
+// most one import, run without an RPC deadline. Callers wait until their
+// deadline and may join it again later. On 2026-11-24 gen8 ran six imports of one
 // 268 MB video at once, each started after the previous one's three-minute RPC
 // deadline, and its data disk stayed saturated until they ended.
-func (rt *runtime) importStagedFile(sid, path string, size int64) (string, error) {
+func (rt *runtime) importStagedFile(sid, path string, size int64, until time.Time) (string, error) {
 	stat, err := os.Stat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() != size {
 		return "", errors.New("incomplete upload")
@@ -462,12 +483,18 @@ func (rt *runtime) importStagedFile(sid, path string, size int64) (string, error
 		}()
 	}
 	rt.importsMu.Unlock()
-	timer := time.NewTimer(importWait)
+	timer := time.NewTimer(max(time.Until(until), 0))
 	defer timer.Stop()
 	select {
 	case <-job.done:
 	case <-timer.C:
-		return "", errImportRunning
+		// A deadline already passed fires at once; an import that has ended
+		// still counts.
+		select {
+		case <-job.done:
+		default:
+			return "", errImportRunning
+		}
 	}
 	rt.importsMu.Lock()
 	if rt.imports[path] == job {

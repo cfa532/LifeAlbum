@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 )
 
 // A resumed staging entry already gives us its exact receipt ID. Read that
@@ -154,7 +155,7 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 
 func (rt *runtime) linkUploadCID(sid, id string, upload linkUpload) (string, error) {
 	if upload.SpoolDir != "" {
-		return rt.importStagedFile(sid, upload.stagedPath(id), upload.Size)
+		return rt.importStagedFile(sid, upload.stagedPath(id), upload.Size, time.Now().Add(importWait))
 	}
 	// The writer must be closed before backing up the isolated scratch file.
 	_ = rt.rpc.MMClose(upload.Handle)

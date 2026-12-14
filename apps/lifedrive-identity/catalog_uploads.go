@@ -21,32 +21,44 @@ func statSize(value any) int64 {
 // disk until a catalog backup that contains the upload has been verified, so
 // the upload journal (uploads.json) holds only unfinished or unpublished work.
 // Caller holds s.mu; it is released across Leither calls.
-func (s *service) finishCatalogUpload(u *user, id string) (map[string]any, error) {
-	unlock := s.lockDrive(u.DriveMID)
-	defer unlock()
-	a, ok := s.uploads[id]
-	if !ok || a.UserID != u.ID || !a.Accepted || a.ContentGeneration != u.ContentGeneration {
-		return nil, errors.New("upload generation changed")
+//
+// The import runs before the drive gate is taken, and the gate is held only for
+// the catalog write. An import takes minutes on a busy disk; held under the
+// gate, it made every other change to the drive (another upload, a delete) wait
+// behind it, past the 60 s the MApp bridge gives a request. replyBy bounds the
+// whole call: the import wait ends there, and a write that cannot start by then
+// is left to the worker (errReplyDue).
+func (s *service) finishCatalogUpload(u *user, id string, replyBy time.Time) (map[string]any, error) {
+	a, err := s.committableUpload(u, id)
+	if err != nil {
+		return nil, err
 	}
-	if a.Failed != "" {
-		return nil, errors.New(a.Failed)
-	}
-	if !currentChatUpload(u, a) {
-		a.Failed = "chat history was deleted; refresh the backup before uploading again"
-		s.uploads[id] = a
-		if err := s.saveUploads(); err != nil {
+	cid := a.ImportedCID
+	if cid == "" {
+		owner := *u
+		owner.Devices = nil
+		s.mu.Unlock()
+		cid, err = s.importUpload(&owner, id, a, replyBy)
+		s.mu.Lock()
+		if err != nil {
 			return nil, err
 		}
-		return nil, errors.New(a.Failed)
 	}
-	if s.fatal || u.State != "active" || !active(u.Devices[a.DeviceID]) {
-		return nil, errors.New("upload device revoked")
+	unlock := s.lockDrive(u.DriveMID)
+	defer unlock()
+	// The upload, device or account may have changed while s.mu was released.
+	if a, err = s.committableUpload(u, id); err != nil {
+		return nil, err
+	}
+	if time.Now().After(replyBy) {
+		return nil, errReplyDue
 	}
 	owner := *u
 	owner.Devices = nil
 	s.mu.Unlock()
-	result, err := s.commitCatalogUpload(&owner, id, a)
+	result, err := s.commitCatalogUpload(&owner, id, a, cid)
 	s.mu.Lock()
+	ok := false
 	if err != nil {
 		if errors.Is(err, errCatalogUploadConflict) {
 			if a, ok = s.uploads[id]; ok {
@@ -89,7 +101,42 @@ func (s *service) retireSupersededFailures(committed upload) {
 	}
 }
 
-func (s *service) commitCatalogUpload(u *user, id string, a upload) (map[string]any, error) {
+// Caller holds s.mu. The checks an accepted upload must pass before it is
+// committed; run again after any release of s.mu.
+func (s *service) committableUpload(u *user, id string) (upload, error) {
+	a, ok := s.uploads[id]
+	if !ok || a.UserID != u.ID || !a.Accepted || a.ContentGeneration != u.ContentGeneration {
+		return a, errors.New("upload generation changed")
+	}
+	if a.Failed != "" {
+		return a, errors.New(a.Failed)
+	}
+	if !currentChatUpload(u, a) {
+		a.Failed = "chat history was deleted; refresh the backup before uploading again"
+		s.uploads[id] = a
+		if err := s.saveUploads(); err != nil {
+			return a, err
+		}
+		return a, errors.New(a.Failed)
+	}
+	if s.fatal || u.State != "active" || !active(u.Devices[a.DeviceID]) {
+		return a, errors.New("upload device revoked")
+	}
+	return a, nil
+}
+
+// Imports an accepted upload's staged bytes, holding no lock. A retry after an
+// uncertain import imports the staged file again; Leither returns the same CID.
+func (s *service) importUpload(u *user, id string, a upload, replyBy time.Time) (string, error) {
+	sid, err := s.runtime.login(u)
+	if err != nil {
+		return "", err
+	}
+	return s.runtime.importStagedFile(sid, s.runtime.stagedPath(id), a.Size, replyBy)
+}
+
+// Caller holds the drive gate, not s.mu. cid is the upload's imported content.
+func (s *service) commitCatalogUpload(u *user, id string, a upload, cid string) (map[string]any, error) {
 	op := "upload:" + id
 	var done map[string]any
 	err := s.runtime.readCatalog(u, func(ix *catalogIndex) error {
@@ -99,18 +146,6 @@ func (s *service) commitCatalogUpload(u *user, id string, a upload) (map[string]
 	})
 	if err != nil || done != nil {
 		return done, err
-	}
-	// Import outside the catalog lock; a large file must not stall other
-	// writes. A retry after an uncertain import imports the staged file again.
-	cid := a.ImportedCID
-	if cid == "" {
-		sid, err := s.runtime.login(u)
-		if err != nil {
-			return nil, err
-		}
-		if cid, err = s.runtime.importStagedFile(sid, s.runtime.stagedPath(id), a.Size); err != nil {
-			return nil, err
-		}
 	}
 	return s.runtime.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
 		o, err := tx.attach(a.Area, a.Target, a.TargetParentID, cid, a.Kind, a.Size, a.ExpectedCID)
@@ -168,7 +203,7 @@ func (s *service) catalogWorker() {
 				continue
 			}
 			// A running import wakes this worker when it ends; waiting for it
-			// here would hold the drive lock to no purpose.
+			// here would only delay the other pending files.
 			if s.runtime.importRunning(s.runtime.stagedPath(id)) {
 				continue
 			}
@@ -176,7 +211,7 @@ func (s *service) catalogWorker() {
 				failed = true
 				continue
 			}
-			if _, err := s.finishCatalogUpload(u, id); err != nil && !errors.Is(err, errCatalogUploadConflict) {
+			if _, err := s.finishCatalogUpload(u, id, time.Now().Add(importWait)); err != nil && !errors.Is(err, errCatalogUploadConflict) {
 				failed = true
 			}
 			// One import can exceed the slice; check between files so large

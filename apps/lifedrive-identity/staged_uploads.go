@@ -413,9 +413,13 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 var errImportRunning = errors.New("import still running")
 
 // importWait is how long a caller waits for an import before leaving the file
-// staged. It stays inside the HTTP server's five-minute response window with
-// room for the catalog write that follows.
-const importWait = 2 * time.Minute
+// staged. Every client request reaches this service through the MApp's
+// HouseholdRequest/HouseholdChunk bridge, which gives up after 60 s
+// (lifedrive-server/household_transport.go), so the wait plus the drive lock,
+// login and catalog write must finish well inside that. With 2 minutes, gen8
+// committed a 112 MB video on 2026-12-14 after 2m5s while the phone had
+// already been told "household service: context deadline exceeded".
+const importWait = 30 * time.Second
 
 type stagedImport struct {
 	done chan struct{}

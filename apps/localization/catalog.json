@@ -63,7 +63,6 @@
     "An item with that name already exists here.": "An item with that name already exists here.",
     "An item with that name already exists in the destination folder.": "An item with that name already exists in the destination folder.",
     "An item with that name already exists there.": "An item with that name already exists there.",
-    "An upload is already running. Drop these items again when it finishes.": "An upload is already running. Drop these items again when it finishes.",
     "An upload link needs a password of 4-64 characters.": "An upload link needs a password of 4-64 characters.",
     "An upload link needs a password.": "An upload link needs a password.",
     "Android Files": "Android Files",
@@ -1655,7 +1654,6 @@
     "Use 0 for unlimited downloads": "Use 0 for unlimited downloads",
     "LifeDrive was updated.": "LePan was updated.",
     "Reload": "Reload",
-    "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
     "Note": "Note",
     "[File]": "[File]",
     "Not saved on the computer": "Not saved on the computer",
@@ -1671,7 +1669,8 @@
     "Your node could not convert {0} to MP4.": "Your node could not convert {0} to MP4.",
     "The drive changed while the video was converting.": "The drive changed while the video was converting.",
     "The converted video could not be saved.": "The converted video could not be saved.",
-    "Copy to": "Copy to"
+    "Copy to": "Copy to",
+    "{0} file{1} added to the upload queue.": "{0} file{1} added to the upload queue."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -1737,7 +1736,6 @@
     "An item with that name already exists here.": "此处已有同名项目。",
     "An item with that name already exists in the destination folder.": "目标文件夹中已有同名项目。",
     "An item with that name already exists there.": "该位置已有同名项目。",
-    "An upload is already running. Drop these items again when it finishes.": "正在上传。请在完成后再次拖入这些项目。",
     "An upload link needs a password of 4-64 characters.": "上传链接需要 4–64 个字符的密码。",
     "An upload link needs a password.": "上传链接需要密码。",
     "Android Files": "Android 文件",
@@ -3329,7 +3327,6 @@
     "Use 0 for unlimited downloads": "填 0 表示不限下载次数",
     "LifeDrive was updated.": "乐盘已更新。",
     "Reload": "重新加载",
-    "An upload is already running. Paste these files again when it finishes.": "已有上传正在进行。完成后请再次粘贴这些文件。",
     "Note": "笔记",
     "[File]": "[文件]",
     "Not saved on the computer": "电脑上未保存",
@@ -3345,7 +3342,8 @@
     "Your node could not convert {0} to MP4.": "你的节点无法将 {0} 转换为 MP4。",
     "The drive changed while the video was converting.": "视频转换期间网盘已更改。",
     "The converted video could not be saved.": "转换后的视频无法保存。",
-    "Copy to": "复制到"
+    "Copy to": "复制到",
+    "{0} file{1} added to the upload queue.": "已将 {0} 个文件加入上传队列。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -3411,7 +3409,6 @@
     "An item with that name already exists here.": "此處已有同名項目。",
     "An item with that name already exists in the destination folder.": "目標資料夾中已有同名項目。",
     "An item with that name already exists there.": "該位置已有同名項目。",
-    "An upload is already running. Drop these items again when it finishes.": "正在上傳。請在完成後再次拖入這些項目。",
     "An upload link needs a password of 4-64 characters.": "上傳連結需要 4–64 個字元的密碼。",
     "An upload link needs a password.": "上傳連結需要密碼。",
     "Android Files": "Android 檔案",
@@ -5003,7 +5000,6 @@
     "Use 0 for unlimited downloads": "填入 0 表示不限下載次數",
     "LifeDrive was updated.": "樂盤已更新。",
     "Reload": "重新載入",
-    "An upload is already running. Paste these files again when it finishes.": "已有上傳正在進行。完成後請再次貼上這些檔案。",
     "Note": "筆記",
     "[File]": "[檔案]",
     "Not saved on the computer": "電腦上未儲存",
@@ -5019,7 +5015,8 @@
     "Your node could not convert {0} to MP4.": "你的節點無法將 {0} 轉換為 MP4。",
     "The drive changed while the video was converting.": "影片轉換期間雲端硬碟已變更。",
     "The converted video could not be saved.": "轉換後的影片無法儲存。",
-    "Copy to": "複製到"
+    "Copy to": "複製到",
+    "{0} file{1} added to the upload queue.": "已將 {0} 個檔案加入上傳佇列。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5085,7 +5082,6 @@
     "An item with that name already exists here.": "ここには同じ名前の項目があります。",
     "An item with that name already exists in the destination folder.": "移動先に同じ名前の項目があります。",
     "An item with that name already exists there.": "その場所には同じ名前の項目があります。",
-    "An upload is already running. Drop these items again when it finishes.": "アップロード中です。完了後にもう一度ドロップしてください。",
     "An upload link needs a password of 4-64 characters.": "アップロードリンクには4～64文字のパスワードが必要です。",
     "An upload link needs a password.": "アップロードリンクにはパスワードが必要です。",
     "Android Files": "Androidのファイル",
@@ -6677,7 +6673,6 @@
     "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
     "LifeDrive was updated.": "LePanが更新されました。",
     "Reload": "再読み込み",
-    "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。",
     "Note": "ノート",
     "[File]": "[ファイル]",
     "Not saved on the computer": "パソコンに保存されていません",
@@ -6693,6 +6688,7 @@
     "Your node could not convert {0} to MP4.": "ノードで {0} を MP4 に変換できませんでした。",
     "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
     "The converted video could not be saved.": "変換した動画を保存できませんでした。",
-    "Copy to": "コピー先"
+    "Copy to": "コピー先",
+    "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。"
   }
 }

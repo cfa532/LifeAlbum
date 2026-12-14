@@ -62,7 +62,6 @@
   "An item with that name already exists here.": "ここには同じ名前の項目があります。",
   "An item with that name already exists in the destination folder.": "移動先に同じ名前の項目があります。",
   "An item with that name already exists there.": "その場所には同じ名前の項目があります。",
-  "An upload is already running. Drop these items again when it finishes.": "アップロード中です。完了後にもう一度ドロップしてください。",
   "An upload link needs a password of 4-64 characters.": "アップロードリンクには4～64文字のパスワードが必要です。",
   "An upload link needs a password.": "アップロードリンクにはパスワードが必要です。",
   "Android Files": "Androidのファイル",
@@ -1654,7 +1653,6 @@
   "Use 0 for unlimited downloads": "0でダウンロード回数の制限なし",
   "LifeDrive was updated.": "LeDriveが更新されました。",
   "Reload": "再読み込み",
-  "An upload is already running. Paste these files again when it finishes.": "アップロードの実行中です。完了したら、これらのファイルをもう一度貼り付けてください。",
   "Note": "ノート",
   "[File]": "[ファイル]",
   "Not saved on the computer": "パソコンに保存されていません",
@@ -1670,5 +1668,6 @@
   "Your node could not convert {0} to MP4.": "ノードで {0} を MP4 に変換できませんでした。",
   "The drive changed while the video was converting.": "動画の変換中にドライブが変更されました。",
   "The converted video could not be saved.": "変換した動画を保存できませんでした。",
-  "Copy to": "コピー先"
+  "Copy to": "コピー先",
+  "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。"
 }

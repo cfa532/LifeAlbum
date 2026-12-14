@@ -62,7 +62,6 @@
   "An item with that name already exists here.": "An item with that name already exists here.",
   "An item with that name already exists in the destination folder.": "An item with that name already exists in the destination folder.",
   "An item with that name already exists there.": "An item with that name already exists there.",
-  "An upload is already running. Drop these items again when it finishes.": "An upload is already running. Drop these items again when it finishes.",
   "An upload link needs a password of 4-64 characters.": "An upload link needs a password of 4-64 characters.",
   "An upload link needs a password.": "An upload link needs a password.",
   "Android Files": "Android Files",
@@ -1654,7 +1653,6 @@
   "Use 0 for unlimited downloads": "Use 0 for unlimited downloads",
   "LifeDrive was updated.": "LeDrive was updated.",
   "Reload": "Reload",
-  "An upload is already running. Paste these files again when it finishes.": "An upload is already running. Paste these files again when it finishes.",
   "Note": "Note",
   "[File]": "[File]",
   "Not saved on the computer": "Not saved on the computer",
@@ -1670,5 +1668,6 @@
   "Your node could not convert {0} to MP4.": "Your node could not convert {0} to MP4.",
   "The drive changed while the video was converting.": "The drive changed while the video was converting.",
   "The converted video could not be saved.": "The converted video could not be saved.",
-  "Copy to": "Copy to"
+  "Copy to": "Copy to",
+  "{0} file{1} added to the upload queue.": "{0} file{1} added to the upload queue."
 }

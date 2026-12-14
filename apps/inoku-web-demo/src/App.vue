@@ -1036,19 +1036,43 @@ function cancelUpload(id:string){
   const controller=uploadControllers.get(id);
   if(controller)controller.abort();else void retryCancellation(transfer);
 }
+// Files picked, dropped or pasted while an upload runs join one queue and are
+// sent after it, one at a time, instead of being turned away. Each job keeps
+// the household generation it was added under.
+type UploadJob = UploadCandidate & { kind:string; transfer:Transfer; uploadGeneration:ReturnType<typeof householdGeneration>; done:()=>void };
+const uploadQueue:UploadJob[]=[];
+// Resolves when these files have been sent, failed or cancelled.
 async function runUploads(candidates:UploadCandidate[]){
-  if(uploadRunning.value||clipboardBusy.value||!candidates.length)return false;
+  if(clipboardBusy.value||!candidates.length)return false;
   const uploadGeneration=householdGeneration();
-  uploadRunning.value=true;
-  const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file.name,candidate.file.type);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:t("{0} · Waiting to upload", formatSize(candidate.file.size)),progress:1,status:"active",kind} as Transfer}});
+  const settled:Promise<void>[]=[];
+  const jobs:UploadJob[]=candidates.map(candidate=>{
+    const kind=fileKind(candidate.file.name,candidate.file.type);let done=()=>{};
+    settled.push(new Promise<void>(resolve=>{done=resolve}));
+    return{...candidate,kind,uploadGeneration,done,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:t("{0} · Waiting to upload", formatSize(candidate.file.size)),progress:1,status:"active",kind} as Transfer};
+  });
   for(const job of jobs)uploadControllers.set(job.transfer.id,new AbortController());
   transfers.value.unshift(...jobs.map(job=>job.transfer));
-  notify(t("{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.", jobs.length, jobs.length===1?" is":"s are"),6500);
+  uploadQueue.push(...jobs);
+  if(uploadRunning.value)notify(t("{0} file{1} added to the upload queue.", jobs.length, jobs.length===1?"":"s"),5200);
+  else{
+    notify(t("{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.", jobs.length, jobs.length===1?" is":"s are"),6500);
+    void drainUploads();
+  }
+  await Promise.all(settled);
+  return true;
+}
+async function drainUploads(){
+  uploadRunning.value=true;
   let completed=0,failed=0,cancelled=0;
   try{
-    for(const {file,parentPath,parentId,kind,transfer} of jobs){
+    // The queue is read between files, so jobs added meanwhile are sent too.
+    // uploadRunning is cleared in the same turn that finds it empty, so a job
+    // added later always starts a new pass.
+    for(let job=uploadQueue.shift();job;job=uploadQueue.shift()){
+      const {file,parentPath,parentId,kind,transfer,uploadGeneration}=job;
       const controller=uploadControllers.get(transfer.id)!;
-      if(controller.signal.aborted){uploadControllers.delete(transfer.id);await settleCancellation(transfer,"cancelled");cancelled++;continue}
+      if(controller.signal.aborted){uploadControllers.delete(transfer.id);try{await settleCancellation(transfer,"cancelled")}finally{job.done()}cancelled++;continue}
       const blobId=`blob_${randomId()}`,objectId=`file_${randomId()}`;
       let local:Item|null=null;
       updateTransfer(transfer.id,{detail:t("{0} · Preparing upload", formatSize(file.size))});
@@ -1075,17 +1099,21 @@ async function runUploads(candidates:UploadCandidate[]){
           if(local)local.detail=t("Saved locally · LifeDrive upload failed");
           updateTransfer(transfer.id,{status:"failed",saving:false,detail:t("{0}Upload failed · {1}", local?t("Saved locally · "):"", code)});failed++;
         }
-      }finally{uploadControllers.delete(transfer.id)}
+      }finally{uploadControllers.delete(transfer.id);job.done()}
     }
-  }finally{void refreshThumbnails();uploadRunning.value=false}
+  }finally{
+    uploadRunning.value=false;
+    // A pass that throws must not leave queued callers waiting for ever.
+    for(const job of uploadQueue.splice(0))job.done();
+    void refreshThumbnails();
+  }
   if(cancelled)void syncFromLeither();
   if(!failed&&completed)notify(t("{0} file{1} uploaded to LifeDrive.", completed, completed===1?"":"s"));
   else if(completed)notify(t("{0} uploaded; {1} need{2} attention in Transfers.", completed, failed, failed===1?"s":""),5200);
   else if(failed)notify(t("{0} upload{1} failed. Open Transfers for details.", failed, failed===1?"":"s"),5200);
-  return true;
 }
 async function upload(){
-  if(uploadRunning.value||!pendingFiles.value.length)return;
+  if(!pendingFiles.value.length)return;
   const parentPath=folderPath(currentFolder.value),parentId=folderId.value;
   const candidates=pendingFiles.value.map(file=>({file,parentPath,parentId}));
   pendingFiles.value=[];modal.value=null;
@@ -1094,7 +1122,6 @@ async function upload(){
 async function onDriveDrop(event:DragEvent){
   driveDragDepth=0;driveDropActive.value=false;
   const dataTransfer=event.dataTransfer;if(!dataTransfer)return;
-  if(uploadRunning.value){notify(t("An upload is already running. Drop these items again when it finishes."),5200);return}
   const basePath=folderPath(currentFolder.value),baseParentId=folderId.value;
   try{
     const dropped=await collectDroppedFiles(dataTransfer);
@@ -2080,13 +2107,11 @@ async function pasteFiles(e:ClipboardEvent){
   const files=[...(e.clipboardData?.files??[])];
   if(editing||modal.value||activeView.value!=="files"||authState.value!=="authenticated"||!files.length)return;
   e.preventDefault();clearTimeout(internalPasteTimer);
-  if(uploadRunning.value){notify(t("An upload is already running. Paste these files again when it finishes."),5200);return}
   const parentPath=folderPath(currentFolder.value),parentId=folderId.value;
   let occupied:Set<string>;
   try{occupied=new Set(demoMode?items.value.filter(item=>item.parentId===parentId&&!item.trashedAt).map(item=>item.name):(await listLeitherObjects(parentPath)).objects.map(object=>object.display_name))}
   catch{notify(t("Paste could not be completed. Refresh the folder and try again."),5200);return}
   const named=files.map(file=>{const name=freeName(occupied,file.name,false);return name===file.name?file:new File([file],name,{type:file.type,lastModified:file.lastModified})});
-  if(uploadRunning.value){notify(t("An upload is already running. Paste these files again when it finishes."),5200);return}
   void runUploads(named.map(file=>({file,parentPath,parentId})));
 }
 function keydown(e:KeyboardEvent){

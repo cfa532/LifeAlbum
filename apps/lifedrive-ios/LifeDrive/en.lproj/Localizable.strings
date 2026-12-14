@@ -64,8 +64,6 @@
 "An item with that name already exists here." = "An item with that name already exists here.";
 "An item with that name already exists in the destination folder." = "An item with that name already exists in the destination folder.";
 "An item with that name already exists there." = "An item with that name already exists there.";
-"An upload is already running. Drop these items again when it finishes." = "An upload is already running. Drop these items again when it finishes.";
-"An upload is already running. Paste these files again when it finishes." = "An upload is already running. Paste these files again when it finishes.";
 "An upload link needs a password of 4-64 characters." = "An upload link needs a password of 4-64 characters.";
 "An upload link needs a password." = "An upload link needs a password.";
 "Android Files" = "Android Files";
@@ -1599,6 +1597,7 @@
 "{0} files delivered. Completed files are skipped when you retry." = "{0} files delivered. Completed files are skipped when you retry.";
 "{0} files remaining" = "{0} files remaining";
 "{0} files sent. They are waiting for the owner to accept them." = "{0} files sent. They are waiting for the owner to accept them.";
+"{0} file{1} added to the upload queue." = "{0} file{1} added to the upload queue.";
 "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB." = "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB.";
 "{0} file{1} uploaded to LifeDrive." = "{0} file{1} uploaded to LePan.";
 "{0} file{1} uploading in the background. Keep this page open until finished, especially for large files." = "{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.";

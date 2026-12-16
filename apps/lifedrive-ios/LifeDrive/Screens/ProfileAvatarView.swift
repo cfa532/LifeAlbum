@@ -131,7 +131,8 @@ enum ProfileAvatarCache {
         let file = folder.appendingPathComponent(cid)
         if let saved = try? Data(contentsOf: file) { return saved }
         guard let client, let origin = await client.nodeURL(),
-              let (data, response) = try? await URLSession.shared.data(from: origin.appendingPathComponent("ipfs").appendingPathComponent(cid)),
+              let (data, response) = try? await NodeEndpoint.of(client.reachabilityNodeID).read(
+                origin.appendingPathComponent("ipfs").appendingPathComponent(cid), action: { try await URLSession.shared.data(from: $0) }),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_500_000 else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)

@@ -31,6 +31,16 @@ class NodeResolver(context: Context, private val node: String, private val initi
         if (seen != generation) return current()
         return found ?: error(L("Your node could not be reached."))
     }
+    /** Whether [origin] is still the address in use: false once a request through it has failed or the network has changed. */
+    fun holds(origin: String) = prefs.getString(node, null) == origin
+    /** One try of a request at the node's address, which is given up if the connection fails, so
+     *  that the next try looks the node up again instead of repeating a dead address. */
+    suspend fun <T> attempt(action: suspend (String) -> T): T {
+        val origin = current()
+        try { return action(origin) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (NodeConnection.connectionFailure(e)) retire(origin); throw e }
+    }
     /** A slow failure must not erase a newer route another request has already found. */
     fun retire(failed: String? = null) {
         val saved = prefs.getString(node, null)

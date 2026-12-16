@@ -96,8 +96,10 @@ actor TextPeek {
         request.timeoutInterval = 15
         request.setValue("bytes=0-\(Self.headBytes - 1)", forHTTPHeaderField: "Range")
         let readRequest = request
-        guard let (data, response) = try? await NodeConnection.shared.request(node: nodeID, replayable: true, action: {
-            try await HouseholdStore.transport(for: url).data(for: readRequest)
+        guard let (data, response) = try? await NodeEndpoint.of(nodeID).read(url, action: { address in
+            var request = readRequest
+            request.url = address
+            return try await HouseholdStore.transport(for: address).data(for: request)
         }) else { return nil }
         guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode),
               key.scope == HouseholdStore.cacheKey("media"), !Task.isCancelled else { return nil }

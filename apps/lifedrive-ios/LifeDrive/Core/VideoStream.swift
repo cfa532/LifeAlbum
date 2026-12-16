@@ -214,8 +214,10 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         var request = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("bytes=\(offset)-\(offset + count - 1)", forHTTPHeaderField: "Range")
         let readRequest = request, transport = session
-        let (data, response) = try await NodeConnection.shared.request(node: nodeID, replayable: true) {
-            try await transport.data(for: readRequest)
+        let (data, response) = try await NodeEndpoint.of(nodeID).read(remote) { address in
+            var request = readRequest
+            request.url = address
+            return try await transport.data(for: request)
         }
         // A node that ignored the Range answered with the whole file. Keeping
         // only the part that was asked for is what makes that survivable.
@@ -243,8 +245,10 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         var probe = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
         probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         let readRequest = probe
-        let (bytes, response) = try await NodeConnection.shared.request(node: nodeID, replayable: true) {
-            try await session.bytes(for: readRequest)
+        let (bytes, response) = try await NodeEndpoint.of(nodeID).read(remote) { address in
+            var request = readRequest
+            request.url = address
+            return try await session.bytes(for: request)
         }
         // The headers are the whole point of this call; nothing is read from
         // the body, and cancelling stops a node that answered 200 from sending

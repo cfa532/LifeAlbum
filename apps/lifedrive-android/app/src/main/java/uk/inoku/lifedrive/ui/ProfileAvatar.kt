@@ -56,8 +56,10 @@ import uk.inoku.lifedrive.core.*
         try {
             val photo = withContext(Dispatchers.IO) {
                 val data = ProfileAvatarCache.data(model.context, cid) {
-                    val origin = NodeResolver(model.context, held.node, held.endpoint).current()
-                    Http.request(origin.trimEnd('/') + "/ipfs/" + Uri.encode(cid), maxBytes = 1_500_000)
+                    val resolver = NodeResolver(model.context, held.node, held.endpoint)
+                    NodeConnection.request(held.scope, true) {
+                        resolver.attempt { origin -> Http.request(origin.trimEnd('/') + "/ipfs/" + Uri.encode(cid), maxBytes = 1_500_000) }
+                    }
                 }
                 BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = 2 })
                     ?.also { ProfileAvatarCache.remember(cid, it) }

@@ -240,8 +240,7 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
     }
 
     private suspend fun contentRange(item: DriveObject, start: Long, count: Int): ByteArray {
-        val url = contentUrl(item)
-        return NodeConnection.request(identity.scope, true) {
+        return readContent(item) { url ->
             Http.request(url, headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
                 maxBytes = count, expectedRange = start..(start + count - 1), onResponse = { NodeConnection.responded(identity.scope) })
         }
@@ -293,8 +292,13 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
         val cacheItem=if(version==null)item else DriveObject(JSONObject(item.raw.toString()).put("content_id","chat-tag:$version"),item.area)
         MediaLocalFiles.lock(identity,cacheItem).withLock{MediaLocalFiles.file(context,identity,cacheItem).delete()}
     }
-    private suspend fun contentUrl(item: DriveObject) =
-        Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build().toString()
+    /** Each try goes to the address the node has now, so a retry does not repeat a dead one. */
+    private suspend fun <T> readContent(item: DriveObject, action: suspend (String) -> T): T =
+        NodeConnection.request(identity.scope, true) {
+            household.resolver.attempt { origin ->
+                action(Uri.parse(origin).buildUpon().appendPath("ipfs").appendPath(item.cid).build().toString())
+            }
+        }
     private suspend fun downloadWhole(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit) = coroutineScope {
         check(!item.folder)
         val size = item.size; check(size >= 0)
@@ -305,8 +309,8 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
         val ticks = kotlinx.coroutines.channels.Channel<Long>(kotlinx.coroutines.channels.Channel.CONFLATED)
         launch { for (done in ticks) progress(done, size) }
         try {
-            NodeConnection.request(identity.scope, true) {
-                Http.download(contentUrl(item), target, size, progress = { ticks.trySend(it) },
+            readContent(item) { url ->
+                Http.download(url, target, size, progress = { ticks.trySend(it) },
                     onResponse = { NodeConnection.responded(identity.scope) })
             }
         } finally { ticks.close() }

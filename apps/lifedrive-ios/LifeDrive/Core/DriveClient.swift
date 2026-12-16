@@ -53,7 +53,7 @@ actor DriveClient {
         nodeID = cacheID
         reachabilityNodeID = identity.nodeID
         household = identity.household.map(HouseholdClient.init)
-        endpoint = NodeEndpoint(nodeID: identity.nodeID)
+        endpoint = NodeEndpoint.of(identity.nodeID)
         session = LeitherSession(endpoint: endpoint)
         driveMID = backups ? "" : (identity.household?.driveMID ?? UserDefaults.standard.string(forKey: Self.midKey(cacheID)) ?? "")
     }
@@ -150,12 +150,12 @@ actor DriveClient {
             return result
         }
         guard storageArea == "files" else { throw HouseholdError(L("Pair a household node to use separate backup storage.")) }
-        let sid = try await session.sessionID()
-        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
-        var request = values
-        request["sid"] = sid
-        return try await HproseClient(endpoint: node, timeout: timeout, reachabilityNodeID: reachabilityNodeID)
-            .runMApp(entry, request: request, arguments: arguments)
+        return try await endpoint.attempt { node in
+            var request = values
+            request["sid"] = try await session.sessionID()
+            return try await HproseClient(endpoint: node, timeout: timeout, reachabilityNodeID: reachabilityNodeID)
+                .runMApp(entry, request: request, arguments: arguments)
+        }
     }
 
     /// Runs a public entry. A share visitor and a QR hand-off carry no session

@@ -86,6 +86,9 @@ class IdentityStore(context: Context) {
     @Synchronized fun remove(account: String) { prefs.edit().remove(account).commit() }
 }
 
+/** The address a call was queued for failed before the call was sent. */
+private class AddressRetired : Exception()
+
 class HouseholdClient(val credential: Credential, private val context: Context) {
     val contentGeneration = ContentReset.generation(context, credential)
     val resolver = NodeResolver(context, credential.node, credential.endpoint)
@@ -141,12 +144,16 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
                 var envelope: Envelope? = null
                 val sealed = Http.run(origin, "household_request", listOfNotNull(if (binary) chunk else null),
                     onResponse = { NodeConnection.responded(credential.scope) }, priority = coverPriority(op, values)) {
+                    // Another call may have found this address dead while this one waited its turn.
+                    if (!resolver.holds(origin)) throw AddressRetired()
                     val (bytes, signature) = signedRequest()
                     Envelope(credential.node, credential.transportKey, obj("body" to String(bytes), "device_key" to publicKey, "signature" to b64(signature)))
                         .also { envelope = it }.let { mapOf("packet" to it.packet) }
                 }
                 (envelope ?: error(L("Invalid node response"))).open(sealed)
             } catch (e: CancellationException) { throw e }
+            // Nothing was sent, so any request may go to the new address.
+            catch (_: AddressRetired) { return callOnce(op, values, chunk, binaryChunk, refreshEndpoint) }
             catch (e: Exception) {
                 // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
                 if (NodeConnection.connectionFailure(e)) { resolver.retire(origin); throw e }

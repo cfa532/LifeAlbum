@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Combine
 
 /// Leither admits one invocation per application. Queue our own calls rather
@@ -95,6 +96,22 @@ struct HproseClient: Sendable {
         return URLSession(configuration: configuration)
     }()
 
+    /// Gives up on an address that never accepted the connection. URLSession has
+    /// no connection timeout, only the 60 s one for a slow reply, so a dead address
+    /// held a call, and every call queued behind it, for that long. Until the node
+    /// accepts, none of the request body can be sent. Same limit as Android.
+    private final class ConnectLimit: NSObject, URLSessionTaskDelegate, Sendable {
+        private let expired = OSAllocatedUnfairLock(initialState: false)
+        var gaveUp: Bool { expired.withLock { $0 } }
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { [weak task, expired] in
+                guard let task, task.state == .running, task.countOfBytesSent == 0 else { return }
+                expired.withLock { $0 = true }
+                task.cancel()
+            }
+        }
+    }
+
     func invoke(_ method: String, _ arguments: [HproseValue]) async throws -> HproseValue {
         var writer = HproseWriter()
         writer.writeCall(method, arguments: arguments)
@@ -104,6 +121,7 @@ struct HproseClient: Sendable {
         request.setValue("application/hprose", forHTTPHeaderField: "Content-Type")
         request.httpBody = writer.stream
         let data: Data
+        let connecting = ConnectLimit()
         do {
             if let backupTransfer {
                 let transport: BackupUploadTransport
@@ -114,8 +132,10 @@ struct HproseClient: Sendable {
                 }
                 data = try await transport.upload(request, policy: backupTransfer)
             } else {
-                (data, _) = try await Self.session.data(for: request)
+                (data, _) = try await Self.session.data(for: request, delegate: connecting)
             }
+        } catch let error as URLError where error.code == .cancelled && connecting.gaveUp {
+            throw HproseError.transport(URLError(.timedOut).localizedDescription)
         } catch let error as URLError where error.code == .cancelled {
             // The caller went away -- SwiftUI cancels a screen's .task when the
             // screen does, so leaving a tab cancels whatever it was loading.
@@ -170,12 +190,12 @@ struct HproseClient: Sendable {
     /// refuses it 90 s later; signed before queueing behind this phone's other
     /// calls, it could reach a busy node already expired.
     func runMApp(_ entry: String, arguments: [HproseValue] = [], appID: String = LifeDrive.appID, priority: Int,
-                 prepare: () throws -> [String: String]) async throws -> [String: HproseValue] {
+                 prepare: () async throws -> [String: String]) async throws -> [String: HproseValue] {
         let gate=endpoint.absoluteString+"|"+appID
         try await MAppCalls.shared.acquire(gate, priority: priority)
         do {
             try Task.checkCancellation()
-            let result=try await runMAppOnce(entry,request:try prepare(),arguments:arguments,appID:appID)
+            let result=try await runMAppOnce(entry,request:try await prepare(),arguments:arguments,appID:appID)
             await MAppCalls.shared.release(gate)
             return result
         } catch {await MAppCalls.shared.release(gate);throw error}

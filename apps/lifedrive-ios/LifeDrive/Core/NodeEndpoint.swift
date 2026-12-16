@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 
 /// Resolves the household directly through Leither entry pages. No gateway hop.
 actor NodeEndpoint {
@@ -11,7 +12,19 @@ actor NodeEndpoint {
     private var receivedInitialPath = false
     private var pathGeneration: UInt64 = 0
 
-    init(nodeID: String) {
+    /// One per node, so every client in the app learns together that an address
+    /// failed. With one each, a failure in one left the others on the dead address.
+    static func of(_ nodeID: String) -> NodeEndpoint {
+        known.withLock { known in
+            if let endpoint = known[nodeID] { return endpoint }
+            let endpoint = NodeEndpoint(nodeID: nodeID)
+            known[nodeID] = endpoint
+            return endpoint
+        }
+    }
+    private static let known = OSAllocatedUnfairLock<[String: NodeEndpoint]>(initialState: [:])
+
+    private init(nodeID: String) {
         self.nodeID = nodeID
         let cached = UserDefaults.standard.string(forKey: Self.cacheKey(nodeID)).flatMap(URL.init(string:))
         if let cached, !(cached.host?.lowercased().hasPrefix("gw.") ?? false) { resolved = cached }
@@ -80,6 +93,41 @@ actor NodeEndpoint {
         // Let an already-running race replace the failed cached route.
         resolved = nil
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
+    }
+
+    /// Whether `node` is still the address in use: false once a request through
+    /// it has failed or the network has changed.
+    func holds(_ node: URL) -> Bool { resolved == node }
+
+    /// One try of a request at the node's address, which is given up if the
+    /// connection fails, so that the next try looks the node up again.
+    nonisolated func attempt<T: Sendable>(_ action: (URL) async throws -> T) async throws -> T {
+        guard let node = await current() else {
+            try Task.checkCancellation()
+            throw HouseholdError(L("Your node could not be reached."), isConnectionFailure: true)
+        }
+        do { return try await action(node) }
+        catch {
+            if NodeConnection.connectionFailure(error) { await retire(node) }
+            throw error
+        }
+    }
+
+    /// Reads a file URL built earlier from this node's address. Each try goes to
+    /// the address the node has now, so a retry does not repeat a dead one.
+    nonisolated func read<T: Sendable>(_ remote: URL, action: @escaping @Sendable (URL) async throws -> T) async throws -> T {
+        try await NodeConnection.shared.request(node: nodeID, replayable: true) {
+            // Signed file URLs name no address; their requests look the node up themselves.
+            guard remote.scheme == "http", var parts = URLComponents(url: remote, resolvingAgainstBaseURL: false) else {
+                return try await action(remote)
+            }
+            return try await self.attempt { node in
+                let origin = URLComponents(url: node, resolvingAgainstBaseURL: false)
+                parts.scheme = origin?.scheme; parts.encodedHost = origin?.encodedHost; parts.port = origin?.port
+                guard let url = parts.url else { throw URLError(.badURL) }
+                return try await action(url)
+            }
+        }
     }
 
     /// The entry pages to ask, in order.

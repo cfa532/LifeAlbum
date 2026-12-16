@@ -541,7 +541,8 @@ internal fun shareFailureText(error: Exception): String? {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val origin = NodeResolver(model.context, node).current()
+                    val resolver = NodeResolver(model.context, node)
+                    suspend fun open() = resolver.attempt { origin ->
                     val reply = Http.run(origin, "share_open", mapOf("token" to token, "viewer" to (model.preferences.getString("viewer", null) ?: b64(randomBytes(24)).also { model.preferences.edit().putString("viewer", it).apply() }),
                         "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray()))))
                     reply.put("_share_origin", origin)
@@ -553,6 +554,10 @@ internal fun shareFailureText(error: Exception): String? {
                         if (validCID(hash)) reply.put("content_id", hash)
                     }
                     reply
+                    }
+                    // Opening again as the same viewer is the same opening, so a lost connection is retried.
+                    try { open() } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { if (!NodeConnection.connectionFailure(e)) throw e; open() }
                 }
                 name = result.optString("name", L("Shared file")); cid = result.optString("content_id").takeIf(::validCID).orEmpty()
                 if (result.optJSONObject("share")?.optString("kind") == "upload") uploadURL = "http://drive.lepan.org/?n=$node#share=$token"

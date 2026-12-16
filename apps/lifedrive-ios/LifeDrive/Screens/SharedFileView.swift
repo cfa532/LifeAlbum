@@ -93,7 +93,7 @@ struct SharedFileView: View {
             // Direct CID links can be saved immediately; provider discovery for
             // their optional preview must not delay the existing save action.
             guard let cid = link.cid, file?.media == nil, !link.nodeID.isEmpty,
-                  let node = await NodeEndpoint(nodeID: link.nodeID).current() else { return }
+                  let node = await NodeEndpoint.of(link.nodeID).current() else { return }
             guard !Task.isCancelled else { return }
             file?.media = SharedMediaClient(endpoint: node, token: "", password: "", name: file?.name ?? link.name,
                 folder: false, network: false, root: node.appendingPathComponent("ipfs").appendingPathComponent(cid))

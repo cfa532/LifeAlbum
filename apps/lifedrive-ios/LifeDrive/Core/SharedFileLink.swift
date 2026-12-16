@@ -77,9 +77,19 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
         if let cid {
             return ReceivedSharedFile(name: name, url: nil, cid: cid, isFolder: false, isUploadLink: false)
         }
-        let endpoint = NodeEndpoint(nodeID: nodeID)
-        guard let node = await endpoint.current() else { throw HouseholdError(L("The sender’s node could not be reached.")) }
         guard let token else { throw HouseholdError(L("Invalid share link.")) }
+        let endpoint = NodeEndpoint.of(nodeID)
+        // Opening again as the same viewer is the same opening, so a lost connection is retried.
+        do {
+            return try await NodeConnection.shared.request(node: nodeID, replayable: true) {
+                try await endpoint.attempt { try await open(token, password: password, on: $0) }
+            }
+        } catch where NodeConnection.connectionFailure(error) {
+            throw HouseholdError(L("The sender’s node could not be reached."))
+        }
+    }
+
+    private func open(_ token: String, password: String, on node: URL) async throws -> ReceivedSharedFile {
         // Resolve on the sender's node without using the recipient's credentials.
         let record = try await HproseClient(endpoint: node).runMApp("share_open", request: [
             "token": token, "viewer": viewerToken(),

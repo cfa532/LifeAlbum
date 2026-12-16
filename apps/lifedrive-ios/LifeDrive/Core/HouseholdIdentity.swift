@@ -80,6 +80,9 @@ enum HouseholdStore {
     }
 }
 
+/// The address a call was queued for failed before the call was sent.
+private struct AddressRetired: Error {}
+
 struct HouseholdError: LocalizedError {
     let message: String
     let isConnectionFailure: Bool
@@ -139,7 +142,7 @@ actor HouseholdClient {
     init(_ credential: HouseholdCredential) {
         self.credential = credential
         contentGeneration = ContentReset.generation(credential)
-        resolver = NodeEndpoint(nodeID: credential.nodeID)
+        resolver = NodeEndpoint.of(credential.nodeID)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.httpCookieStorage = nil
@@ -263,6 +266,8 @@ actor HouseholdClient {
                 let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID,
                     backupTransfer: transfer).runMApp("household_request", arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [],
                                                       priority: backgroundDownload ? 0 : coverPriority(op, values)) {
+                    // Another call may have found this address dead while this one waited its turn.
+                    guard await resolver.holds(node) else { throw AddressRetired() }
                     let request = try signedRequest()
                     let envelope = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
                         "body": String(decoding: request.bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
@@ -282,6 +287,9 @@ actor HouseholdClient {
                 return decoded
             } catch is CancellationError {
                 throw CancellationError()
+            } catch is AddressRetired {
+                // Nothing was sent, so any request may go to the new address.
+                return try await callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk, refreshEndpoint: refreshEndpoint)
             } catch HproseError.transport(let message) {
                 // Read-only retries must rediscover the node after leaving its
                 // LAN, rather than repeating a request to the saved LAN IP.
@@ -343,8 +351,10 @@ actor HouseholdClient {
             var request = URLRequest(url: url)
             request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
             let readRequest = request
-            let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, replayable: true) {
-                try await Self.reads.data(for: readRequest)
+            let (data, response) = try await resolver.read(url) { address in
+                var request = readRequest
+                request.url = address
+                return try await Self.reads.data(for: request)
             }
             let http = response as? HTTPURLResponse
             let range = http?.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/") ?? []
@@ -379,8 +389,8 @@ actor HouseholdClient {
             return try await fileRange(path, start: 0, count: size, area: area, contentID: contentID)
         }
         guard let url = try await fileURL(path, area: area, contentID: contentID) else { throw URLError(.cannotFindHost) }
-        let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, replayable: true) {
-            try await Self.reads.data(for: URLRequest(url: url))
+        let (data, response) = try await resolver.read(url) { address in
+            try await Self.reads.data(for: URLRequest(url: address))
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200, Int64(data.count) == size else {
             throw HouseholdError(L("The node returned an incomplete or different file range."))

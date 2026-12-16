@@ -166,7 +166,7 @@ object Http {
                         expectedRange: LongRange? = null, onResponse: (suspend () -> Unit)? = null): ByteArray = withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
+        connection.connectTimeout = minOf(timeout, 15_000); connection.readTimeout = timeout
         connection.useCaches = false
         if (fingerprint != null) {
             check(connection is HttpsURLConnection && fingerprint.matches(Regex("[a-f0-9]{64}"))) { L("Invalid pinned node address") }
@@ -214,7 +214,7 @@ object Http {
                          progress: ((Long) -> Unit)? = null, onResponse: (suspend () -> Unit)? = null): Unit = withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
+        connection.connectTimeout = minOf(timeout, 15_000); connection.readTimeout = timeout
         connection.useCaches = false
         val received = java.util.concurrent.atomic.AtomicBoolean(false)
         try { suspendCancellableCoroutine<Unit> { continuation ->

@@ -142,15 +142,20 @@ import java.time.format.FormatStyle
     }
 
     val cachedKey = cachedArchives.joinToString("|") { it.path + ":" + it.index.cid }
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(account, cachedKey, reload,restored) {
         if(!restored)return@LaunchedEffect
-        discovering = true
-        try {
-            discoveredArchives = model.client("backups").chatArchives(app)
-            discoveryFailure = null
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { discoveryFailure = chatFailure(e) }
-        finally { discovering = false }
+        // Again on every return to the app: a backup may have arrived while it was
+        // away, and a newer index reloads the list.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            discovering = true
+            try {
+                discoveredArchives = model.client("backups").chatArchives(app)
+                discoveryFailure = null
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { discoveryFailure = chatFailure(e) }
+            finally { discovering = false }
+        }
     }
 
     LaunchedEffect(account,loadKey,reload,restored){

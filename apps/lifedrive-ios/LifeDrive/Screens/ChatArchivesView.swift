@@ -41,6 +41,7 @@ private struct ChatListPage: View {
     @State private var searching=false
     @FocusState private var searchFocused:Bool
     @ObservedObject private var connection = NodeConnection.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     init(app:ChatApp,cacheScope:String,cacheEpoch:UInt64,initial:CachedChatList?) {
         self.app=app;self.cacheScope=cacheScope;self.cacheEpoch=cacheEpoch
@@ -177,6 +178,10 @@ private struct ChatListPage: View {
             }
         }
         .task(id: discoveryKey+":\(restored)") { if restored {await discover()} }
+        // A backup may have arrived while the app was away; a newer index reloads the list.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, restored { Task { await discover() } }
+        }
         // A load that failed while Offline left no error; read again once the node answers.
         .onChange(of: connection.offline) { wasOffline, offline in
             guard wasOffline, !offline, restored else { return }

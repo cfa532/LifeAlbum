@@ -31,11 +31,15 @@ type mediaJournal struct {
 	Sources map[string]mediaSource         `json:"sources"`
 	Items   map[string]*archive.Attachment `json:"items"`
 	Packs   map[string]File                `json:"packs"`
+	// Released maps a pack the node has committed, and this computer has
+	// removed, to its ciphertext size.
+	Released map[string]int64 `json:"released,omitempty"`
 }
 
-// MediaArchive retains encrypted packs and a private source journal on the
-// computer. Source cleanup never drops an already-captured attachment. A plan
-// against the receiver's actual catalog skips packs it already holds.
+// MediaArchive keeps a private source journal on the computer, and each
+// encrypted pack until the node has committed it. Source cleanup never drops an
+// already-captured attachment from the backup. A plan against the receiver's
+// actual catalog skips packs it already holds.
 type MediaArchive struct {
 	DeletionCutoffs map[string]int64
 	root            string
@@ -210,6 +214,7 @@ func (m *MediaArchive) flush() error {
 		return err
 	}
 	m.journal.Packs[rel] = File{Path: rel, Tag: tag(m.key, name, plain)}
+	delete(m.journal.Released, rel) // the same content captured again is local again
 	for _, part := range m.pending {
 		part.File = name
 	}
@@ -245,11 +250,54 @@ func (m *MediaArchive) Finish() error {
 	if err := m.flush(); err != nil {
 		return err
 	}
+	return m.saveJournal()
+}
+
+func (m *MediaArchive) saveJournal() error {
 	b, err := json.Marshal(m.journal)
 	if err != nil {
 		return err
 	}
 	return privateAtomicWrite(filepath.Join(m.root, "journal.json"), b)
+}
+
+// ReleaseStored removes this computer's copies of the manifest's packs and
+// returns the bytes freed. Call it only after the node has accepted the complete
+// manifest: the receiver answers once every file in it is committed. The journal
+// is saved first, so an interrupted removal finishes on the next backup instead
+// of leaving a pack that is neither here nor known to be on the node.
+func (m *MediaArchive) ReleaseStored(manifest *Manifest) (int64, error) {
+	if m.journal.Released == nil {
+		m.journal.Released = map[string]int64{}
+	}
+	var freed int64
+	for _, file := range manifest.Files {
+		pack, ok := m.journal.Packs[file.Path]
+		if _, released := m.journal.Released[file.Path]; !ok || pack.Tag != file.Tag || released {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(m.root, filepath.FromSlash(file.Path)))
+		if err != nil {
+			return 0, err
+		}
+		m.journal.Released[file.Path] = info.Size()
+		freed += info.Size()
+	}
+	if freed > 0 {
+		if err := m.saveJournal(); err != nil {
+			return 0, err
+		}
+	}
+	return freed, m.removeReleased()
+}
+
+func (m *MediaArchive) removeReleased() error {
+	for name := range m.journal.Released {
+		if err := os.Remove(filepath.Join(m.root, filepath.FromSlash(name))); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *MediaArchive) Catalog() []*archive.Attachment {
@@ -278,6 +326,12 @@ func (m *MediaArchive) AddToManifest(out string, manifest *Manifest, only ...map
 	for _, name := range names {
 		if !strings.HasPrefix(name, "media/") || filepath.Base(name) != strings.TrimPrefix(name, "media/") {
 			return errors.New("invalid media journal pack path")
+		}
+		if _, released := m.journal.Released[name]; released {
+			file := m.journal.Packs[name]
+			file.Released = true
+			manifest.Files = append(manifest.Files, file)
+			continue
 		}
 		src, dst := filepath.Join(m.root, filepath.FromSlash(name)), filepath.Join(out, filepath.FromSlash(name))
 		// A reused -out directory already holds this pack. Reuse the link

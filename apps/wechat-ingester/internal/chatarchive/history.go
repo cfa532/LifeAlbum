@@ -159,6 +159,9 @@ func BuildHistory(dir string, manifest *Manifest, key []byte) error {
 		for _, name := range names {
 			f := cumulative[name]
 			checkpoint.Files = append(checkpoint.Files, f)
+			if f.Released {
+				continue // listed for the node to check; there is no local copy to link
+			}
 			target := filepath.Join(phase, filepath.FromSlash(name))
 			if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 				return err

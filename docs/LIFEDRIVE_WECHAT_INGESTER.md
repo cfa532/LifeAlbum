@@ -509,6 +509,17 @@ receipts and live backup objects, receives resumable bounded batches, and must
 have every referenced pack before accepting its conversation metadata. Catalog
 errors stop upload rather than being treated as an empty archive.
 
+A pack stays on the computer only until `chat-push` has sent a complete
+snapshot, which returns once the node reports every file committed. The helper
+then saves the pack's name and size under `released` in `journal.json` and
+removes the file (16 December 2026; before that, packs stayed for good and took
+19 GB). Later manifests still list released packs, so the node keeps checking
+that it has them. If it ever lacks one, the upload stops with an error naming
+it: the computer cannot resend it. Setting the `attachments` state folder aside
+captures everything WeChat still has again. A snapshot made with `-out` alone
+does not contain released packs, and a helper older than this change cannot run
+once packs have been released. `line-chat-push` does not release packs.
+
 The local encrypted `.history/YYYY-MM` checkpoints are uploaded newest month
 first. A new archive publishes an index containing only completed months;
 updates retain the previously visible index while replacing recent month files

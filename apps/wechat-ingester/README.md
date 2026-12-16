@@ -165,8 +165,12 @@ preserved; a separate owner-only `image-key.json` under the account state adds
 viewable previews without sending the image key to the node. See the
 [user manual](../../docs/LEPAN_WECHAT_BACKUP_USER_MANUAL.md) for setup and reading.
 New archives publish recent chat months and their required packs first, then
-backfill older months. Encrypted packs are retained locally and resumed against
-the node's live receipts. `chat-verify` reads back and checks every complete file;
+backfill older months, resuming against the node's live receipts. The computer
+keeps an encrypted pack only until the node has committed the complete snapshot,
+then removes its copy; `journal.json` records which packs are on the node and
+stops their attachments being captured again. After that the node holds the only
+copy of an attachment WeChat itself has deleted. `chat-verify` restores removed
+packs while it runs. It reads back and checks every complete file;
 `-month YYYY-MM` verifies a completed checkpoint before backfill finishes.
 
 Routine `chat-push` reads the saved key map and the encrypted database files; it

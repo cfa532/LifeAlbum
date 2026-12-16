@@ -459,8 +459,9 @@ The attachment-capable receiver and native reader must be installed together.
 `chat-push` captures all available files below the selected account's `msg`
 directory, maps messages with the current hardlink database, and retains cached
 voice payloads from the message media databases. It does not depend on WeChat's
-“open folder” menu. The existing private archive state retains encrypted packs
-and source receipts so interrupted transfers can resume without starting over.
+“open folder” menu. The private archive state keeps source receipts, and each
+encrypted pack until the node has stored it, so interrupted transfers can resume
+without starting over. Packs the node has stored are then removed from the Mac.
 
 The separate image key can be read from a private JSON file via
 `-image-key-file FILE`, or automatically from `<account-state>/image-key.json`.
@@ -474,7 +475,7 @@ change when the database keys are already saved.
 The scheduled Mac agent checks the switch once a minute, starts after observing
 it enabled, then captures hourly while enabled. The manual wrapper invocation
 still starts a capture immediately. Off pauses subsequent upload batches;
-already saved encrypted packs are retained for resuming.
+encrypted packs the node has not stored yet are kept for resuming.
 
 For a saved encrypted snapshot, `wci chat-send -snapshot DIR -endpoint URL
 -token-file FILE` resumes upload. `wci chat-verify -snapshot DIR -owner WXID

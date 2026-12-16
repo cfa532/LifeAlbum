@@ -169,6 +169,9 @@ type Manifest struct {
 type File struct {
 	Path string `json:"path"` // relative to the account folder, with .enc where encrypted
 	Tag  string `json:"tag"`
+	// Released marks a pack this computer no longer holds because the node has
+	// it. It guides local staging only and is never written to a manifest.
+	Released bool `json:"-"`
 }
 
 // AccountFolder names an account without revealing its WeChat ID.

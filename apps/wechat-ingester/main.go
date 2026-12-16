@@ -1178,7 +1178,16 @@ func cmdChatPush(args []string) error {
 	fmt.Printf("encrypted %d conversations, %d messages into %d files (extracted %d)\n", m.Conversations, m.Messages, len(m.Files), sum.Messages)
 	fmt.Printf("included %d locally cached owner/contact/group/sender avatars\n", sum.Avatars)
 	fmt.Printf("preserved %d attachments (%d bytes); %d media messages have no resolved local attachment\n", m.Attachments, m.AttachmentBytes, sum.MissingAttachments)
+	released := 0
+	for _, f := range m.Files {
+		if f.Released {
+			released++
+		}
+	}
 	if *endpoint == "" {
+		if released > 0 {
+			fmt.Printf("%d attachment packs are only on the node and are not in this snapshot\n", released)
+		}
 		return nil
 	}
 	if *token == "" {
@@ -1199,6 +1208,14 @@ func cmdChatPush(args []string) error {
 	}
 	if err = sendChatSnapshot(dir, m, *endpoint, *token, filepath.Join(work, "chat.tgz"), check); err != nil {
 		return err
+	}
+	// The node has now committed every file of this snapshot.
+	freed, err := mediaArchive.ReleaseStored(m)
+	if err != nil {
+		return err
+	}
+	if freed > 0 {
+		fmt.Printf("removed local copies of attachment packs stored on the node: %d bytes\n", freed)
 	}
 	return saveSchedule(true, time.Now().Unix())
 }
@@ -1600,6 +1617,9 @@ func sendChatSnapshotStage(dir string, m *chatarchive.Manifest, endpoint, token,
 	for _, name := range needed {
 		if !allowed[name] || seen[name] {
 			return fmt.Errorf("receiver requested an unexpected or duplicate file")
+		}
+		if _, e := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); os.IsNotExist(e) {
+			return fmt.Errorf("the node no longer has %s, and this computer removed its copy after the node stored it; nothing was sent", name)
 		}
 		seen[name] = true
 	}

@@ -25,8 +25,13 @@ type Verification struct {
 // tag. Verified ciphertext replaces only its own local cache entry. It then
 // reconstructs every attachment locally, checks its full SHA-256, and never
 // writes a plaintext restore or sends the archive key/password to the node.
-func (m *MediaArchive) Verify(snapshot string, manifest *Manifest, fetch func(string, int64) ([]byte, error)) (Verification, error) {
-	var result Verification
+// Packs this computer has released are restored for the check and removed again.
+func (m *MediaArchive) Verify(snapshot string, manifest *Manifest, fetch func(string, int64) ([]byte, error)) (result Verification, err error) {
+	defer func() {
+		if e := m.removeReleased(); err == nil {
+			err = e
+		}
+	}()
 	if err := ValidateManifest(manifest); err != nil {
 		return result, err
 	}
@@ -146,11 +151,16 @@ func (m *MediaArchive) Verify(snapshot string, manifest *Manifest, fetch func(st
 	}
 	sort.Strings(packs)
 	for i, name := range packs {
-		info, e := os.Stat(filepath.Join(m.root, filepath.FromSlash(name)))
-		if e != nil {
-			return result, e
+		local := filepath.Join(m.root, filepath.FromSlash(name))
+		size, released := m.journal.Released[name]
+		if !released {
+			info, e := os.Stat(local)
+			if e != nil {
+				return result, e
+			}
+			size = info.Size()
 		}
-		data, e := fetch(name, info.Size())
+		data, e := fetch(name, size)
 		if e != nil {
 			return result, e
 		}
@@ -164,12 +174,14 @@ func (m *MediaArchive) Verify(snapshot string, manifest *Manifest, fetch func(st
 		}
 		// Snapshots hard-link these immutable packs. Replacing identical bytes
 		// would retain another full archive's disk allocation unnecessarily.
-		local, e := os.ReadFile(filepath.Join(m.root, filepath.FromSlash(name)))
-		if e != nil {
-			return result, e
+		var held []byte
+		if !released {
+			if held, e = os.ReadFile(local); e != nil {
+				return result, e
+			}
 		}
-		if !bytes.Equal(local, data) {
-			if e = privateAtomicWrite(filepath.Join(m.root, filepath.FromSlash(name)), data); e != nil {
+		if !bytes.Equal(held, data) {
+			if e = privateAtomicWrite(local, data); e != nil {
 				return result, e
 			}
 		}

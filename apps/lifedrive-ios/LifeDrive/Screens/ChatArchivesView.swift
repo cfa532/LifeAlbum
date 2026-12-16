@@ -232,6 +232,7 @@ private struct ChatListPage: View {
         failure=nil
         if chats.isEmpty && locked.isEmpty {loaded=false}
         var accounts:[CachedChatAccount]=[],blocked:[CachedLockedChat]=[]
+        var indexes:[String:Data]=[:]
         for archive in archives {
             guard let client=model.client(for:archive.index) else{continue}
             do {
@@ -240,8 +241,10 @@ private struct ChatListPage: View {
                     blocked.append(CachedLockedChat(archive:archive,keyFile:file));continue
                 }
                 let data=try await ChatArchives.open(archive.index,name:"index.json",key:key,with:client)
-                let rows=try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client)
+                let held=cachedList?.accounts.first{$0.archive.path==archive.path}?.avatars ?? [:]
+                let rows=try await ChatArchives.loadSummaries(from:data,archive:archive,client:client,avatars:held)
                 accounts.append(CachedChatAccount(archive:archive,keyFile:file,key:key,chats:rows))
+                indexes[archive.path]=data
             }catch {
                 guard !Task.isCancelled else{return}
                 failure=chatFailure(error)
@@ -250,17 +253,43 @@ private struct ChatListPage: View {
                 else if let saved=cachedList?.locked.first(where:{$0.archive.path==archive.path}) {blocked.append(saved)}
             }
         }
-        guard !Task.isCancelled,model.identity?.cacheIdentity==identity.cacheIdentity,
-              cacheScope==ChatPageCache.scope(model.identity,generation:model.contentGeneration),cacheEpoch==ChatPageCache.shared.epoch else{return}
         let sourceArchives=archives
+        guard await show(accounts,blocked,archives:sourceArchives,identity:identity) else{return}
+        // The chats are on screen; new avatars follow.
+        for (position,account) in accounts.enumerated() {
+            guard let data=indexes[account.archive.path],let key=account.key,let client=model.client(for:account.archive.index) else{continue}
+            do {
+                guard let images=try await ChatArchives.loadAvatars(from:data,archive:account.archive,key:key,client:client) else{continue}
+                let updated=try await ChatArchives.background { () throws -> CachedChatAccount? in
+                    guard images != account.avatars else{return nil}
+                    let shown=Set(account.rows.map(\.id))
+                    let rows=try ChatArchives.summaries(from:data,archive:account.archive,avatars:images).filter{shown.contains($0.id)}
+                    return CachedChatAccount(archive:account.archive,keyFile:account.keyFile,key:key,chats:rows)
+                }
+                guard let updated else{continue}
+                accounts[position]=updated
+                guard await show(accounts,blocked,archives:sourceArchives,identity:identity) else{return}
+            }catch {
+                guard !Task.isCancelled else{return}
+                failure=chatFailure(error)
+            }
+        }
+    }
+
+    /// Puts loaded accounts on screen and into the page cache. False when the
+    /// page they were loaded for is gone.
+    private func show(_ accounts:[CachedChatAccount],_ blocked:[CachedLockedChat],archives sourceArchives:[ChatArchive],identity:DeviceIdentity) async -> Bool {
+        guard !Task.isCancelled,model.identity?.cacheIdentity==identity.cacheIdentity,
+              cacheScope==ChatPageCache.scope(model.identity,generation:model.contentGeneration),cacheEpoch==ChatPageCache.shared.epoch else{return false}
         let snapshot=await Task.detached(priority:.userInitiated){[accounts,blocked] in
             CachedChatList(archives:sourceArchives,accounts:accounts,locked:blocked).preparedAvatars()
         }.value
-        guard !Task.isCancelled,cacheEpoch==ChatPageCache.shared.epoch else{return}
+        guard !Task.isCancelled,cacheEpoch==ChatPageCache.shared.epoch else{return false}
         // Applying it must not replace a freshly discovered archive list.
         let discovered=discoveredArchives
         apply(snapshot);discoveredArchives=discovered
         ChatPageCache.shared.save(snapshot,scope:cacheScope,name:"list:"+app.rawValue,epoch:cacheEpoch)
+        return true
     }
 
 }
@@ -347,6 +376,8 @@ private struct ChatMessagePage: View {
     @State private var earlierTask:Task<Void,Never>?
     @State private var failure: String?
     @State private var avatarSource: ChatSummary?
+    /// An index whose avatar file is still to be read.
+    @State private var avatarIndex: Data?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     let cacheScope:String
@@ -500,6 +531,8 @@ private struct ChatMessagePage: View {
                 do { try await Task.sleep(for:.seconds(30)) } catch { return }
             }
         }
+        // Beside the loop above, so a slow avatar file never delays its checks.
+        .task(id: avatarIndex) {await refreshAvatars()}
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -614,7 +647,8 @@ private struct ChatMessagePage: View {
         } catch is CancellationError {} catch {failure=chatFailure(error)}
     }
 
-    /// Revalidate both the month list and avatars before fetching newer messages.
+    /// Revalidate the month list before fetching newer messages. Avatars follow
+    /// in refreshAvatars, so their file never holds messages back.
     private func refreshIndex() async throws -> Int64 {
         guard let identity = model.identity else { throw CancellationError() }
         let client = DriveClient(identity: identity, backups: true)
@@ -632,10 +666,29 @@ private struct ChatMessagePage: View {
         let archive = ChatArchive(path: chat.archive.path, keyFile: chat.archive.keyFile, index: index)
         let data = try await ChatArchives.open(index,name:"index.json",key:key,with:client)
         let id = chat.id
-        let updated = try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client).first { $0.id==id }
+        let updated = try await ChatArchives.loadSummaries(from:data,archive:archive,client:client,avatars:currentChat.senderAvatars).first { $0.id==id }
         try checkCurrentPage()
         avatarSource = updated
+        avatarIndex = data
         return ChatDeletions.cached(chat.archive.path)[chat.id] ?? cutoff
+    }
+
+    private func refreshAvatars() async {
+        guard isCurrentPage,let data=avatarIndex,let source=avatarSource,let identity=model.identity else{return}
+        do {
+            let client=DriveClient(identity:identity,backups:true)
+            if let images=try await ChatArchives.loadAvatars(from:data,archive:source.archive,key:key,client:client) {
+                let id=chat.id
+                let updated=try await ChatArchives.background {
+                    try ChatArchives.summaries(from:data,archive:source.archive,avatars:images).first{$0.id==id}
+                }
+                try checkCurrentPage()
+                // A newer index read meanwhile names its own avatars.
+                guard avatarIndex==data else{return}
+                avatarSource=updated
+            }
+            avatarIndex=nil
+        } catch is CancellationError {} catch {failure=chatFailure(error)}
     }
 
     private func refreshChat() async {

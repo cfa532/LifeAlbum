@@ -158,6 +158,7 @@ import java.time.format.FormatStyle
         failure=null
         if(chats.isEmpty()&&locked.isEmpty())loaded=false
         val accounts=mutableListOf<CachedChatAccount>();val blocked=mutableListOf<CachedLockedChat>()
+        val indexes=mutableMapOf<String,Pair<ByteArray,ByteArray>>()
         val client=runCatching{model.client("backups")}.getOrNull()?:return@LaunchedEffect
         for(archive in archives){
             try {
@@ -165,8 +166,10 @@ import java.time.format.FormatStyle
                 val key=store.load(file.salt)
                 if(key==null){blocked+=CachedLockedChat(archive,file);continue}
                 val data=ChatArchives.open(client,archive.index,"index.json",key)
-                val rows=ChatArchives.loadSummaries(data,archive,key,client)
+                val held=cachedList?.accounts?.firstOrNull{it.archive.path==archive.path}?.chats?.firstOrNull()?.senderAvatars.orEmpty()
+                val rows=ChatArchives.loadSummaries(data,archive,client,held)
                 accounts+=CachedChatAccount(archive,file,hex(sha(key)),rows)
+                indexes[archive.path]=data to key
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 failure=chatFailure(e)
@@ -174,13 +177,36 @@ import java.time.format.FormatStyle
                     ?:cachedList?.locked?.firstOrNull{it.archive.path==archive.path}?.let{blocked+=it}
             }
         }
-        currentCoroutineContext().ensureActive()
-        if(pageScope!="${model.identity?.scope}:${model.contentGeneration}"||cacheEpoch!=ChatPageCache.epoch)return@LaunchedEffect
-        val snapshot=withContext(Dispatchers.Default){CachedChatList(archives,accounts,blocked).preparedAvatars()}
-        currentCoroutineContext().ensureActive()
-        if(cacheEpoch!=ChatPageCache.epoch)return@LaunchedEffect
-        val discovered=discoveredArchives;apply(snapshot);discoveredArchives=discovered
-        ChatPageCache.save(model.context,pageScope,pageName,snapshot,ChatPageCache.lists,cacheEpoch)
+        // Puts loaded accounts on screen and into the page cache. False when the
+        // page they were loaded for is gone.
+        suspend fun show():Boolean{
+            currentCoroutineContext().ensureActive()
+            if(pageScope!="${model.identity?.scope}:${model.contentGeneration}"||cacheEpoch!=ChatPageCache.epoch)return false
+            val current=accounts.toList()
+            val snapshot=withContext(Dispatchers.Default){CachedChatList(archives,current,blocked).preparedAvatars()}
+            currentCoroutineContext().ensureActive()
+            if(cacheEpoch!=ChatPageCache.epoch)return false
+            val discovered=discoveredArchives;apply(snapshot);discoveredArchives=discovered
+            ChatPageCache.save(model.context,pageScope,pageName,snapshot,ChatPageCache.lists,cacheEpoch)
+            return true
+        }
+        if(!show())return@LaunchedEffect
+        // The chats are on screen; new avatars follow.
+        for((position,entry) in accounts.toList().withIndex()){
+            val (data,key)=indexes[entry.archive.path]?:continue
+            try {
+                val images=ChatArchives.loadAvatars(data,entry.archive,key,client)?:continue
+                val updated=withContext(Dispatchers.Default){
+                    val held=entry.chats.firstOrNull()?.senderAvatars.orEmpty()
+                    if(images.size==held.size&&images.all{(id,image)->held[id]?.contentEquals(image)==true})return@withContext null
+                    val shown=entry.chats.mapTo(HashSet()){it.id}
+                    entry.copy(chats=ChatArchives.summaries(data,entry.archive,images).filter{it.id in shown})
+                }?:continue
+                accounts[position]=updated
+                if(!show())return@LaunchedEffect
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){failure=chatFailure(e)}
+        }
     }
 
     open?.let { chat ->
@@ -332,6 +358,8 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
     var failure by remember(pageID) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState((opening?.position?:0).coerceAtMost(messages.size),opening?.offset?:0)
     var avatarSource by remember(chat.id, chat.archive.path) { mutableStateOf(chat) }
+    // An index whose avatar file is still to be read.
+    var avatarIndex by remember(chat.id, chat.archive.path) { mutableStateOf<ByteArray?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val dark = isSystemInDarkTheme()
@@ -408,11 +436,26 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
         if(index.cid.isNotEmpty() && index.cid==avatarSource.archive.index.cid)return cutoff
         val archive=chat.archive.copy(index=index)
         val data=ChatArchives.open(client,index,"index.json",key)
-        val updated=ChatArchives.loadSummaries(data,archive,key,client).firstOrNull{it.id==chat.id}
+        val updated=ChatArchives.loadSummaries(data,archive,client,avatarSource.senderAvatars).firstOrNull{it.id==chat.id}
         currentCoroutineContext().ensureActive()
         if(!currentPage())throw CancellationException()
-        if(updated!=null)avatarSource=updated
+        if(updated!=null){avatarSource=updated;avatarIndex=data}
         return ChatDeletions.cached(client.identity,model.context,chat.archive.path)[chat.id]?:cutoff
+    }
+    // Avatars follow the messages, so their file never holds messages back.
+    suspend fun refreshAvatars() {
+        val data=avatarIndex?:return
+        val source=avatarSource
+        try {
+            val images=ChatArchives.loadAvatars(data,source.archive,key,model.client("backups"))
+            val updated=images?.let{withContext(Dispatchers.Default){ChatArchives.summaries(data,source.archive,it).firstOrNull{row->row.id==chat.id}}}
+            currentCoroutineContext().ensureActive()
+            // A newer index read meanwhile names its own avatars.
+            if(!currentPage() || avatarIndex!==data)return
+            if(updated!=null)avatarSource=updated
+            avatarIndex=null
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){failure=chatFailure(e)}
     }
     suspend fun loadMonth() = messageReads.withLock {
         if(!initialized || !historyComplete)return@withLock
@@ -601,6 +644,8 @@ private data class OpenedChatMonth(val month:String,val version:String,val data:
             }
         }
     }
+    // Beside the loop above, so a slow avatar file never delays its checks.
+    LaunchedEffect(pageID,avatarIndex) { refreshAvatars() }
     DisposableEffect(lifecycleOwner,pageID) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) rememberMessages()

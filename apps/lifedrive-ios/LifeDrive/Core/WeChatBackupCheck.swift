@@ -109,7 +109,7 @@ enum WeChatBackupCheck {
                     let file = try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile,with:client))
                     guard let key = ChatKeyStore.load(salt:file.salt) else { continue }
                     let index = try await ChatArchives.open(archive.index,name:"index.json",key:key,with:client)
-                    let chats = try await ChatArchives.loadSummaries(from:index,archive:archive,key:key,client:client)
+                    let chats = try await ChatArchives.loadSummaries(from:index,archive:archive,client:client,avatars:[:])
                         .sorted { ($0.lastTime ?? .distantPast) > ($1.lastTime ?? .distantPast) }
                     for chat in chats.prefix(30) {
                         guard let month=chat.months.first else {continue}

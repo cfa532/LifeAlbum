@@ -284,30 +284,39 @@ enum ChatArchives {
         return data
     }
 
-    static func loadSummaries(from data:Data,archive:ChatArchive,key:SymmetricKey,client:DriveClient) async throws->[ChatSummary] {
-        struct Reference:Decodable{let avatars_file:String?;let avatars_tag:String?}
-        let reference=try await background {try JSONDecoder().decode(Reference.self,from:data)}
-        var avatarData:Data?
-        if let file=reference.avatars_file {
-            guard file=="avatars.json",let object=try await client.backupObject(at:archive.path+"/"+file+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
-            avatarData=try await open(object,name:file,key:key,with:client,version:reference.avatars_tag)
-        }
-        let images=avatarData
+    /// The index's rows, with the avatars this phone already holds. The avatar
+    /// file is one object of about 12 MB, sent whole when any avatar changes;
+    /// waiting for it kept new chats off the screen on a slow link, so callers
+    /// show these rows first and read it with loadAvatars afterwards.
+    static func loadSummaries(from data:Data,archive:ChatArchive,client:DriveClient,avatars:[String:Data]) async throws->[ChatSummary] {
         let cutoffs=try await ChatDeletions.read(archive.path,client:client)
         return try await background {
-            try summaries(from:data,archive:archive,avatarData:images).filter {row in
+            try summaries(from:data,archive:archive,avatars:avatars).filter {row in
                 let cutoff=cutoffs[row.id] ?? 0
                 return cutoff==0 || (row.lastTime?.timeIntervalSince1970 ?? 0)>Double(cutoff)
             }
         }
     }
 
-    static func summaries(from data: Data, archive: ChatArchive,avatarData:Data?=nil) throws -> [ChatSummary] {
+    /// The avatar file this index names; nil for an index without one, whose
+    /// avatars, if any, are its own.
+    static func loadAvatars(from data:Data,archive:ChatArchive,key:SymmetricKey,client:DriveClient) async throws->[String:Data]? {
+        struct Reference:Decodable{let avatars_file:String?;let avatars_tag:String?}
+        let reference=try await background {try JSONDecoder().decode(Reference.self,from:data)}
+        guard let file=reference.avatars_file else{return nil}
+        guard file=="avatars.json",let object=try await client.backupObject(at:archive.path+"/"+file+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
+        let bytes=try await open(object,name:file,key:key,with:client,version:reference.avatars_tag)
+        return try await background {
+            struct Images:Decodable{let version:Int;let avatars:[String:Data]}
+            let images=try JSONDecoder().decode(Images.self,from:bytes)
+            guard images.version==1 else{throw HouseholdError(L("Unsupported backup format"))}
+            return images.avatars
+        }
+    }
+
+    static func summaries(from data: Data, archive: ChatArchive,avatars held:[String:Data]=[:]) throws -> [ChatSummary] {
         let index = try JSONDecoder().decode(IndexFile.self, from: data)
-        struct Images:Decodable{let version:Int;let avatars:[String:Data]}
-        let external=try avatarData.map{try JSONDecoder().decode(Images.self,from:$0)}
-        if let external, external.version != 1 { throw HouseholdError(L("Unsupported backup format")) }
-        let avatars = external?.avatars ?? index.avatars ?? [:]
+        let avatars = index.avatars ?? held
         let dates = DateParser()
         return index.conversations.map {
             ChatSummary(id: $0.id, name: $0.name, isRoom: $0.is_room ?? false, lastTime: dates.date($0.last_time),

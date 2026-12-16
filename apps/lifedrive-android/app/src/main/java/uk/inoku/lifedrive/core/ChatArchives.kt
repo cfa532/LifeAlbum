@@ -126,7 +126,20 @@ object ChatArchives {
         error(L("This file is not in the backup yet."))
     }
 
-    suspend fun loadSummaries(json:ByteArray,archive:ChatArchive,key:ByteArray,client:DriveClient):List<ChatSummary>{
+    /** The index's rows, with the avatars this phone already holds. The avatar
+     * file is one object of about 12 MB, sent whole when any avatar changes;
+     * waiting for it kept new chats off the screen on a slow link, so callers
+     * show these rows first and read it with loadAvatars afterwards. */
+    suspend fun loadSummaries(json:ByteArray,archive:ChatArchive,client:DriveClient,avatars:Map<String,ByteArray>):List<ChatSummary>{
+        val cutoffs=ChatDeletions.read(client,client.context,archive.path)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
+            summaries(json,archive,avatars).filter{row->val cutoff=cutoffs[row.id]?:0;cutoff==0L||(row.lastTime?.toEpochSecond()?:0)>cutoff}
+        }
+    }
+
+    /** The avatar file this index names; null for an index without one, whose
+     * avatars, if any, are its own. */
+    suspend fun loadAvatars(json:ByteArray,archive:ChatArchive,key:ByteArray,client:DriveClient):Map<String,ByteArray>?{
         val (file,tag)=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
             // The index can contain thousands of conversations and embedded
             // avatars. Read only its reference fields here, without a full
@@ -147,14 +160,20 @@ object ChatArchives {
                 file to tag
             }
         }
-        val images=if(file.isNotEmpty()){
-            check(file=="avatars.json"){L("Unsupported backup format")}
-            val item=client.backupObject(archive.path+"/"+file+".enc")?:error(L("This file is not in the backup yet."))
-            open(client,item,file,key,tag.takeIf{it.isNotEmpty()})
-        }else null
-        val cutoffs=ChatDeletions.read(client,client.context,archive.path)
+        if(file.isEmpty())return null
+        check(file=="avatars.json"){L("Unsupported backup format")}
+        val item=client.backupObject(archive.path+"/"+file+".enc")?:error(L("This file is not in the backup yet."))
+        val bytes=open(client,item,file,key,tag.takeIf{it.isNotEmpty()})
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
-            summaries(json,archive,images).filter{row->val cutoff=cutoffs[row.id]?:0;cutoff==0L||(row.lastTime?.toEpochSecond()?:0)>cutoff}
+            val images=JSONObject(bytes.toString(Charsets.UTF_8))
+            check(images.optInt("version")==1){L("Unsupported backup format")}
+            decodeAvatars(images)
+        }
+    }
+
+    private fun decodeAvatars(source:JSONObject):Map<String,ByteArray> = buildMap {
+        source.optJSONObject("avatars")?.let{images->
+            for(id in images.keys())decodeAvatar(images.optString(id))?.let{put(id,it)}
         }
     }
 
@@ -179,19 +198,10 @@ object ChatArchives {
         return labels
     }
 
-    fun summaries(json: ByteArray, archive: ChatArchive,avatarData:ByteArray?=null): List<ChatSummary> {
+    fun summaries(json: ByteArray, archive: ChatArchive,held:Map<String,ByteArray> = emptyMap()): List<ChatSummary> {
         val index = JSONObject(json.toString(Charsets.UTF_8))
         val list = index.getJSONArray("conversations")
-        val avatarIndex = avatarData?.let { JSONObject(it.toString(Charsets.UTF_8)).also { obj ->
-            check(obj.optInt("version") == 1) { L("Unsupported backup format") }
-        } } ?: index
-        val avatars = buildMap<String, ByteArray> {
-            avatarIndex.optJSONObject("avatars")?.let { images ->
-                for (id in images.keys()) decodeAvatar(images.optString(id))?.let { image ->
-                    put(id, image)
-                }
-            }
-        }
+        val avatars = if (index.has("avatars")) decodeAvatars(index) else held
         return (0 until list.length()).map { i ->
             val c = list.getJSONObject(i)
             val months = c.optJSONArray("months")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty().sortedDescending()

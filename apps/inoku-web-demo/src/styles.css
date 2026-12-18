@@ -4849,6 +4849,27 @@ button:disabled {
 
 /* The sender's queue lives in the narrow share card, so it drops the upload
    modal's icon column and lets long filenames wrap instead of truncating. */
+.link-drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 22px 12px;
+  border: 1.5px dashed #b6c3b9;
+  border-radius: 14px;
+  color: var(--moss);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.link-drop-zone.active {
+  border-color: var(--moss);
+  background: var(--moss-soft);
+}
+
+.link-upload-error { overflow-wrap: anywhere; }
 .link-upload-list {
   max-height: 230px;
   margin-top: 12px;

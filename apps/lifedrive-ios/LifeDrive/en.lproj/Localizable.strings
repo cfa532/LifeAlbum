@@ -377,6 +377,7 @@
 "Drive reset. Tap Sync now to rebuild backups." = "Drive reset. Tap Sync now to rebuild backups.";
 "Drive updated. Local copies and unsent files are preserved below." = "Drive updated. Local copies and unsent files are preserved below.";
 "Drop files here" = "Drop files here";
+"Drop files or folders here" = "Drop files or folders here";
 "Drop to upload to {0}" = "Drop to upload to {0}";
 "Earlier backup · iOS/{0}" = "Earlier backup · iOS/{0}";
 "Edge" = "Edge";
@@ -703,6 +704,7 @@
 "No downloads yet" = "No downloads yet";
 "No file ticket returned" = "No file ticket returned";
 "No files" = "No files";
+"No files added. “{0}” exceeds the {1} limit per file." = "No files added. “{0}” exceeds the {1} limit per file.";
 "No files found" = "No files found";
 "No links yet" = "No links yet";
 "No links yet. Hold a file or folder and choose Share." = "No links yet. Hold a file or folder and choose Share.";

@@ -176,6 +176,7 @@ const linkUploadPassword=ref("");
 // rows from files.
 type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPaused=ref(false);
+const linkDropActive=ref(false), linkDropReading=ref(false);
 const directUploadPage=ref("");
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
@@ -183,6 +184,7 @@ const shareVisit=ref(isShareRequest());
 const directMediaLoading=ref(true);
 const sharedDownloadBusy=ref(false);
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number;source?:string}|null>(null);
+const canChooseLinkFiles=computed(()=>sharedVisitor.value?.kind==="upload"&&!directUploadPage.value&&!linkUploadBusy.value&&!linkDropReading.value);
 // A shared video, picture or recording opens as the file itself, filling the
 // page. It is not a navigation to the file's URL because Chrome downloads a
 // QuickTime file it is sent to, though a media element plays it.
@@ -616,9 +618,23 @@ async function walkDroppedEntry(entry:FileSystemEntry,prefix:string,files:Droppe
 }
 async function collectDroppedFiles(dataTransfer:DataTransfer){
   const files:DroppedFile[]=[],directories=new Set<string>();
-  const entries=Array.from(dataTransfer.items).filter(item=>item.kind==="file").map(item=>typeof item.webkitGetAsEntry==="function"?item.webkitGetAsEntry():null).filter((entry):entry is FileSystemEntry=>Boolean(entry));
-  if(entries.length){for(const entry of entries)await walkDroppedEntry(entry,"",files,directories);return{files,directories:[...directories]}}
-  for(const file of Array.from(dataTransfer.files)){const relativePath=file.webkitRelativePath||file.name;files.push({file,relativePath});const parts=relativePath.split("/").filter(Boolean);parts.pop();let current="";for(const part of parts){current=current?`${current}/${part}`:part;directories.add(current)}}
+  // Capture every item before the first await. Some browsers expose a mix of
+  // directory entries and plain files, and the drag data expires after drop.
+  const items=Array.from(dataTransfer.items??[]).filter(item=>item.kind==="file");
+  const sources=items.length
+    ?items.map((item,index)=>item.webkitGetAsEntry?.()??item.getAsFile()??dataTransfer.files[index])
+    :Array.from(dataTransfer.files);
+  for(const source of sources){
+    if(!source)throw new Error("Unreadable dropped item");
+    if("isDirectory" in source){
+      await walkDroppedEntry(source,"",files,directories);
+      continue;
+    }
+    const file=source;
+    const relativePath=file.webkitRelativePath||file.name;
+    files.push({file,relativePath});
+    for(let parent=relativeParent(relativePath);parent;parent=relativeParent(parent))directories.add(parent);
+  }
   return{files,directories:[...directories]};
 }
 function joinRemotePath(parent:string,relative:string){const clean=relative.split("/").filter(Boolean).join("/");return clean?`${parent==="/"?"":parent}/${clean}`:parent}
@@ -1550,6 +1566,7 @@ function itemLocation(item:Item){return items.value.find(parent=>parent.id===ite
 function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
 async function openSharedItem(){
   const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
+  linkDropActive.value=false;
   shareVisit.value=!!shareMatch;
   if(shareMatch){
     // Resolve through the node: a visitor has no device identity and no local
@@ -1633,27 +1650,58 @@ async function downloadSharedFile(){
 // are listed first so the sender can see what they picked before it leaves.
 function chooseLinkUploads(event:Event){
   const input=event.target as HTMLInputElement;
-  if(linkUploadBusy.value)return;
-  for(const file of [...(input.files??[])].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))){
-    if(linkUploads.value.some(row=>row.name===file.name&&row.size===file.size&&row.file.lastModified===file.lastModified))continue;
-    linkUploads.value.push({file:markRaw(file),name:file.name,size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
-  }
-  linkUploads.value.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  if(!canChooseLinkFiles.value)return;
+  const files=Array.from(input.files??[],file=>({file,relativePath:file.webkitRelativePath||file.name}));
   input.value="";
+  if(files.length)queueLinkFiles(files);
 }
-// A chosen folder is sent file by file with the folder each one sat in, so the owner gets the structure
-// back. Hidden files (.DS_Store and the like) are left out. Re-selecting a folder
-// is allowed: the node recognizes completed files before spending remaining quota.
-function chooseLinkFolder(event:Event){
-  const input=event.target as HTMLInputElement;
-  if(linkUploadBusy.value)return;
-  const chosen=[...(input.files??[])].filter(file=>!(file.webkitRelativePath||file.name).split("/").some(part=>part.startsWith("."))).sort((a,b)=>(a.webkitRelativePath||a.name).localeCompare(b.webkitRelativePath||b.name,undefined,{numeric:true}));
-  input.value="";
-  if(!chosen.length){notify(t("That folder has no files to send."));return}
-  for(const file of chosen){
-    const relative=file.webkitRelativePath||file.name,dir=relative.includes("/")?relative.slice(0,relative.lastIndexOf("/")):"";
-    if(linkUploads.value.some(row=>row.name===relative&&row.size===file.size&&row.file.lastModified===file.lastModified))continue;
-    linkUploads.value.push({file:markRaw(file),name:relative,dir,size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
+function onLinkDragOver(event:DragEvent){
+  if(!containsDraggedFiles(event)||!event.dataTransfer)return;
+  event.preventDefault();
+  linkDropActive.value=canChooseLinkFiles.value;
+  event.dataTransfer.dropEffect=linkDropActive.value?"copy":"none";
+}
+function onLinkDragLeave(event:DragEvent){
+  if(event.relatedTarget instanceof Node&&(event.currentTarget as HTMLElement).contains(event.relatedTarget))return;
+  linkDropActive.value=false;
+}
+async function onLinkDrop(event:DragEvent){
+  linkDropActive.value=false;
+  const transfer=event.dataTransfer,visitor=sharedVisitor.value;
+  if(!transfer||!containsDraggedFiles(event))return;
+  event.preventDefault();
+  if(!canChooseLinkFiles.value)return;
+  linkDropReading.value=true;
+  shareAccessError.value="";
+  try{
+    const {files,directories}=await collectDroppedFiles(transfer);
+    if(!shareVisit.value||visitor!==sharedVisitor.value)return;
+    if(!files.length&&!directories.length){shareAccessError.value=t("No readable files or folders were dropped.");return}
+    queueLinkFiles(files);
+  }catch{
+    if(visitor===sharedVisitor.value)shareAccessError.value=t("The dropped items could not be prepared for upload.");
+  }finally{linkDropReading.value=false}
+}
+function queueLinkFiles(files:DroppedFile[]){
+  const visitor=sharedVisitor.value;
+  if(visitor?.kind!=="upload")return;
+  shareAccessError.value="";
+  // Skip hidden entries inside folders, but allow an explicitly chosen standalone file.
+  const chosen=files.filter(({relativePath})=>!relativePath.includes("/")||!relativePath.split("/").some(part=>part.startsWith(".")));
+  if(!chosen.length){shareAccessError.value=t("That folder has no files to send.");return}
+  // Validate the whole selection before adding any rows to the existing queue.
+  const oversized=chosen.find(({file})=>file.size>visitor.maxBytes);
+  if(oversized){
+    shareAccessError.value=t("No files added. “{0}” exceeds the {1} limit per file.",oversized.relativePath,formatSize(visitor.maxBytes));
+    return;
+  }
+  const key=(name:string,file:File)=>JSON.stringify([name,file.size,file.lastModified]);
+  const seen=new Set(linkUploads.value.map(row=>key(row.name,row.file)));
+  for(const {file,relativePath:name} of chosen){
+    const id=key(name,file);
+    if(seen.has(id))continue;
+    seen.add(id);
+    linkUploads.value.push({file:markRaw(file),name,dir:relativeParent(name),size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
   }
   linkUploads.value.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
@@ -1664,7 +1712,8 @@ function removeLinkUpload(row:LinkUpload){
   linkUploads.value.splice(index,1);
 }
 async function sendLinkUploads(){
-  if(linkUploadBusy.value)return;
+  if(!canChooseLinkFiles.value)return;
+  shareAccessError.value="";
   // Pressing the button again is a retry, so failed rows become sendable first.
   for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail=t("Ready to send")}
   if(!linkUploads.value.some(row=>row.status==="ready"))return;
@@ -2200,7 +2249,7 @@ provide("lifedrive-app", {
     <VideoLoadingSpinner v-if="sharedDirect==='video'&&directMediaLoading&&!sharedVisitor?.url"/>
     <MediaDownloadProgress v-if="sharedDirect==='audio'&&directMediaLoading" :value="1"/>
   </div>
-  <div v-else-if="shareVisit" class="owner-auth-shell">
+  <div v-else-if="shareVisit" class="owner-auth-shell" @dragover="onLinkDragOver" @dragleave="onLinkDragLeave" @drop="onLinkDrop">
     <div class="modal-backdrop">
       <section class="modal-card small-modal" :class="{'live-share-card':sharedVisitor?.source==='network'||sharedVisitor?.kind==='folder'}">
         <div class="modal-header"><div><p v-if="!(sharedVisitor&&sharedVisitor.kind==='upload'&&!shareAccessBlocked)" class="eyebrow">{{ t("SHARED ITEM") }}</p><h2><template v-if="sharedVisitor&&sharedVisitor.kind==='upload'&&!shareAccessBlocked">{{ t("Target folder:") }} </template>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:t("Opening shared item"))}}</h2></div></div>
@@ -2223,6 +2272,11 @@ provide("lifedrive-app", {
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
           <p class="field-help">{{ t("Up to {0} per file · {1} of {2} files left · expires {3}", formatSize(sharedVisitor.maxBytes), sharedVisitor.maxViewers-sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)) }}</p>
+          <div v-if="!linkUploadBusy" class="link-drop-zone" :class="{active:linkDropActive}" role="status">
+            <Upload :size="20" aria-hidden="true"/>
+            {{linkDropReading?t("Preparing uploads…"):t("Drop files or folders here")}}
+          </div>
+          <p v-if="shareAccessError" class="owner-auth-error link-upload-error" role="alert">{{shareAccessError}}</p>
           <p v-if="linkUploads.length" class="field-help">{{t("{0} waiting · {1} failed",linkUploadWaiting,linkUploadFailed)}}<span v-if="linkUploadPaused"> · {{t("Paused. Retry to continue; completed files are skipped.")}}</span></p>
           <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
             <div v-for="entry in visibleLinkUploads" :key="`${entry.name}-${entry.file.lastModified}-${entry.size}`" class="link-upload-file" :class="entry.status">
@@ -2239,13 +2293,13 @@ provide("lifedrive-app", {
             <div><strong>{{transfer.name}}</strong><small>{{transfer.detail}}</small></div>
             <button class="text-button" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button>
           </div>
-          <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
-          <input ref="linkFolderInput" class="visually-hidden" type="file" webkitdirectory multiple @change="chooseLinkFolder"/>
+          <input ref="linkUploadInput" class="visually-hidden" type="file" multiple :disabled="!canChooseLinkFiles" @change="chooseLinkUploads"/>
+          <input ref="linkFolderInput" class="visually-hidden" type="file" webkitdirectory multiple :disabled="!canChooseLinkFiles" @change="chooseLinkUploads"/>
           <div class="modal-footer">
             <button v-if="linkUploadBusy" class="secondary-button" :disabled="linkUploadPaused" @click="linkUploadPaused=true">{{t("Pause after this file")}}</button>
-            <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?t("Add files"):t("Choose files")}}</button>
-            <button class="secondary-button" :disabled="linkUploadBusy" @click="linkFolderInput?.click()">{{ t("Choose folder") }}</button>
-            <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>
+            <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="!canChooseLinkFiles" @click="linkUploadInput?.click()">{{linkUploads.length?t("Add files"):t("Choose files")}}</button>
+            <button class="secondary-button" :disabled="!canChooseLinkFiles" @click="linkFolderInput?.click()">{{ t("Choose folder") }}</button>
+            <button v-if="linkUploadPending" class="primary-button" :disabled="!canChooseLinkFiles" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>
           </div>
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.source==='network'">

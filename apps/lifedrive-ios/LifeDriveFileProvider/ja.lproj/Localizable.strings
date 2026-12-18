@@ -377,6 +377,7 @@
 "Drive reset. Tap Sync now to rebuild backups." = "ドライブをリセットしました。「今すぐ同期」でバックアップを再構築してください。";
 "Drive updated. Local copies and unsent files are preserved below." = "ドライブを更新しました。ローカルコピーと未送信ファイルは下に保持されています。";
 "Drop files here" = "ここにファイルをドロップ";
+"Drop files or folders here" = "ここにファイルまたはフォルダをドロップ";
 "Drop to upload to {0}" = "ドロップして {0} にアップロード";
 "Earlier backup · iOS/{0}" = "以前のバックアップ · iOS/{0}";
 "Edge" = "Edge";
@@ -703,6 +704,7 @@
 "No downloads yet" = "ダウンロードはまだありません";
 "No file ticket returned" = "ファイルのアクセスチケットが返されませんでした";
 "No files" = "ファイルがありません";
+"No files added. “{0}” exceeds the {1} limit per file." = "「{0}」が1ファイルあたりの上限（{1}）を超えているため、ファイルは追加されませんでした。";
 "No files found" = "ファイルが見つかりません";
 "No links yet" = "リンクはまだありません";
 "No links yet. Hold a file or folder and choose Share." = "リンクはありません。ファイルやフォルダを長押しして「共有」を選んでください。";

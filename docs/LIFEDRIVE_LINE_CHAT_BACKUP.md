@@ -5,7 +5,7 @@ user-exported file attachments — from a Mac and read them in LePan. This is th
 Tier-2 successor to the retired [Tier-1 media archive](LIFEDRIVE_LINE_MEDIA.md),
 which kept files but could not attribute them to a chat.
 
-Last updated: 2026-11-30.
+Last updated 2026-12-19.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ reads LINE's data out of the **iPhone's encrypted MobileSync backup** on the Mac
 Nothing reads LINE's own Mac database (see "Mac database" below for why).
 
 ```
-iPhone  --(Finder/USB encrypted backup)-->  Mac MobileSync backup
+iPhone  --(encrypted Wi-Fi backup)-->  private snapshot on the Mac
    Mac:  wci line-decrypt  (FDA'd binary)  ->  decrypted Line.sqlite + thumbs
          line_media_meta.py (file names/sizes)
          wci line-chat-push  ->  local receiver :18787  ->  node backup area
@@ -31,16 +31,44 @@ iPhone  --(Finder/USB encrypted backup)-->  Mac MobileSync backup
   from `ZUSER` (`ZCUSTOMNAME`/`ZADDRESSBOOKNAME`/`ZNAME` and `ZPICTUREURL`, the
   latter fetched from LINE's public CDN `obs.line-scdn.net/<path>/preview`);
   messages from `ZMESSAGE`; group names from `ZUNIFIEDGROUP`.
-- **Scheduler**: a launchd agent (`com.inoku.wci-line-chat-push`, hourly —
-  `StartInterval` 3600; was 6 h) runs
-  the driver `scripts/wci-line-chat-push.sh` (installed at `~/.local/bin/`). It
-  honors the phone's "Back up LINE" switch (`/LINE/control.json`). Freshness comes
-  from Finder — the job reuses whatever MobileSync backup exists; it never
-  triggers a backup. Config in `~/.wci-line-chat.env`; secrets (backup-encryption
-  password, chat-backup password) are user-owned mode-600 files, never in the repo.
+- **Schedule** — The Mac mini runs `com.inoku.wci-line-chat-push` at login and
+  hourly. It reads the phone's Back up LINE switch before capturing. An
+  unavailable node or a disabled switch leaves any pending backup alone.
 
 The on/off switch and chat reader exist in both apps (iOS Synced LINE section;
 Android LINE card), mirroring WeChat.
+
+## Automatic Wi-Fi backup
+
+1. Pair the iPhone with the Mac by cable. In Finder, select the phone, open
+   General, enable Show this iPhone when on Wi-Fi and click Apply. Keep local
+   backup encryption enabled with the existing password. Disconnect USB and
+   keep the iPhone on the same network. Approve any prompts on the phone.
+2. Install the Homebrew `libimobiledevice` tools and the signed LINE helper.
+   Keep the existing private `~/.wci-line-chat.env`. The Wi-Fi job uses the last
+   component of `LINE_BACKUP_DIR` solely to identify the paired device.
+3. Install `scripts/line_wifi.py` alongside `line_media_meta.py` in
+   `LINE_SCRIPTS_DIR`. The launch agent runs
+   `/bin/bash ~/.local/bin/wci-line-chat-push.sh --wifi` with an absolute
+   script path, `RunAtLoad` enabled and `StartInterval` set to 3600.
+   Running the driver without arguments still imports an existing Finder
+   backup and leaves it in place.
+
+The job uses `idevicebackup2` in network mode. It needs space for a fresh
+encrypted phone backup on each cycle. It stops capture if free space drops
+to 10 GiB. Only the LINE archive goes to the node. The full phone backup
+under `~/.lifealbum-line/wifi/snapshot/` stays on the Mac until confirmation.
+This temporary copy cannot serve as a permanent device restore point.
+
+The job checks the device ID, completed snapshot status and encryption before
+extracting LINE. It uses private temporary storage for the decrypted database.
+After the helper confirms the final upload, the job compares the message and
+file counts and asks the receiver to check the same manifest against the
+catalog again. A successful exit alone is insufficient. Only a confirmed
+snapshot with no outstanding files is eligible for deletion. If the upload
+fails, the next run retries that snapshot before starting another capture.
+The phone, Finder backups, credentials, contact cache and archive state are
+outside the cleanup directory.
 
 ## What works
 
@@ -138,7 +166,9 @@ FDA process). The only plaintext SQLite in that folder is sticker metadata.
   contacts sync, then back up the iPhone to the Mac. The next run seeds the cache.
 - **Trigger a run now**: `launchctl kickstart gui/$(id -u)/com.inoku.wci-line-chat-push`
   — do NOT add `-k` while one is running (it SIGTERMs mid-commit). A run can take
-  >1 min for the node commit; wait for `pushed LINE chat archive to the node.`
+  more than a minute for the node commit. In Wi-Fi mode check
+  `~/Library/Logs/wci-line-chat-push.log` for the node confirmation followed
+  by `Removed this job's confirmed local iPhone backup.`
 - **Full Disk Access**: only the signed `LINE Backup.app` binary has it; running
   the decrypt from a non-FDA shell fails on MobileSync. The user's Terminal has
   FDA; the agent path proves the bundle's FDA.

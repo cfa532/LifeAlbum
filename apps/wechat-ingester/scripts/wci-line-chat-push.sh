@@ -1,7 +1,6 @@
 #!/bin/bash
-# Scheduled LINE Tier-2 chat backup for the launchd agent (Option A: reuse the
-# existing Finder backup, no second copy). It decrypts LINE's data out of the
-# iPhone's encrypted MobileSync backup and pushes the chat archive to the node.
+# No arguments: import an existing encrypted Finder backup, without deleting it.
+# --wifi: own the capture, retry, node verification and cleanup via line_wifi.py.
 #
 # The decrypt runs through the Full-Disk-Access-granted "LINE Backup.app" wci
 # binary (`wci line-decrypt`), so MobileSync can be read unattended without
@@ -9,9 +8,7 @@
 # only the decrypted output (a normal folder), so they need no special access.
 #
 # Honors the phone's "Back up LINE" switch (/LINE/control.json): when the switch
-# is off or the node is unreachable, it does nothing. Freshness comes from
-# Finder — keep "Back up this iPhone to this Mac" on, so a new backup lands
-# whenever the phone is connected; this job then syncs it to the node.
+# is off or the node is unreachable, it does nothing.
 #
 # Secrets are read from user-owned files (mode 600); this script never contains
 # or prints them:
@@ -26,7 +23,6 @@ config="${WCI_LINE_CHAT_ENV:-$HOME/.wci-line-chat.env}"
 source "$config"
 
 : "${LINE_BACKUP_DIR:?set LINE_BACKUP_DIR (…/MobileSync/Backup/<udid>)}"
-: "${LINE_OUT_DIR:?set LINE_OUT_DIR}"
 : "${LINE_SCRIPTS_DIR:?set LINE_SCRIPTS_DIR}"
 : "${LINE_BACKUP_PW_FILE:?set LINE_BACKUP_PW_FILE}"
 : "${LINE_CHAT_PW_FILE:?set LINE_CHAT_PW_FILE}"
@@ -39,19 +35,36 @@ python="${LINE_PYTHON:-/usr/bin/python3}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
-# 1. Cheap gate first: honor the Back up LINE switch before any heavy work.
-line_control="${endpoint%/chat-ingest}/line-control"
-token="$(cat "$token_file")"
-state="$(curl -sS -q --noproxy '*' -m 20 -H "Authorization: Bearer $token" "$line_control" || true)"
-case "$state" in
-  *'"backup":true'*) : ;;
-  *) log "Back up LINE is off (or node unreachable); nothing to do."; exit 0 ;;
+# Pass paths only. Keep the receiver token out of command lines and logs.
+extra=(-token-file "$token_file")
+case "${1:-}" in
+  --wifi)
+    exec "$python" -I "$LINE_SCRIPTS_DIR/line_wifi.py" "$0" "${LINE_BACKUP_DIR%/}" "$endpoint" "$token_file"
+    ;;
+  --snapshot)
+    # Private, fresh scratch directory supplied by line_wifi.py. Never remove
+    # anything at the configured Finder path, even on a failed retry.
+    LINE_BACKUP_DIR=$2
+    LINE_OUT_DIR="$3/decrypted"
+    mkdir "$LINE_OUT_DIR"
+    extra+=(-out "$3/archive")
+    ;;
+  "")
+    line_control="${endpoint%/chat-ingest}/line-control"
+    state="$(printf 'Authorization: Bearer %s\n' "$(cat "$token_file")" |
+      curl -q -fsS --noproxy '*' -m 20 -H @- "$line_control")"
+    case "$state" in
+      *'"backup":true'*) : ;;
+      *) log "Back up LINE is off."; exit 0 ;;
+    esac
+    [[ -f "$LINE_BACKUP_DIR/Manifest.plist" ]] || { log "Finder backup unavailable."; exit 0; }
+    LINE_OUT_DIR="$(mktemp -d "$HOME/.lifealbum-line/import.XXXXXXXX")"
+    trap 'rm -rf -- "$LINE_OUT_DIR"' EXIT
+    ;;
+  *) log "Unknown backup mode."; exit 2 ;;
 esac
 
-[[ -f "$LINE_BACKUP_DIR/Manifest.plist" ]] || { log "no backup at $LINE_BACKUP_DIR; nothing to do."; exit 0; }
-
-# 2. Decrypt LINE's data out of the existing backup (FDA'd binary reads MobileSync).
-rm -rf "$LINE_OUT_DIR"; mkdir -p "$LINE_OUT_DIR"
+# 2. Extract LINE only, leaving the encrypted input untouched.
 log "decrypting LINE data from the iPhone backup…"
 "$binary" line-decrypt -backup "$LINE_BACKUP_DIR" -password-file "$LINE_BACKUP_PW_FILE" -out "$LINE_OUT_DIR"
 
@@ -112,6 +125,13 @@ fi
 # A torn optional group DB is dropped rather than failing the whole push.
 [[ -n "$ug_db" ]] && ! sqlite3 "$ug_db" 'PRAGMA schema_version;' >/dev/null 2>&1 && ug_db=""
 
+if [[ "${1:-}" == --snapshot ]]; then
+  # A successful .recover can still have produced an empty database.
+  count="$(sqlite3 -readonly "$line_db" 'SELECT count(*) FROM ZMESSAGE JOIN ZCHAT ON ZCHAT.Z_PK=ZMESSAGE.ZCHAT WHERE length(ZCHAT.ZMID)>0;')"
+  [[ "$count" =~ ^[1-9][0-9]*$ ]] || { log "No readable LINE messages."; exit 1; }
+  printf '%s\n' "$count" > "$3/message-count"
+fi
+
 # 3. Media metadata (file names/sizes). Pure stdlib python reading the decrypted
 #    DB only — no Full Disk Access, no third-party packages.
 meta="$LINE_OUT_DIR/line_media_meta.json"
@@ -119,7 +139,7 @@ meta="$LINE_OUT_DIR/line_media_meta.json"
 
 # 4. Build + push the chat archive. line-chat-push re-checks the switch itself.
 log "pushing LINE chat archive…"
-exec "$binary" line-chat-push \
+"$binary" line-chat-push \
   -db "$line_db" \
   ${ug_db:+-ug "$ug_db"} \
   -thumbs "$LINE_OUT_DIR/thumbs" \
@@ -128,4 +148,4 @@ exec "$binary" line-chat-push \
   -owner line \
   -password-file "$LINE_CHAT_PW_FILE" \
   -endpoint "$endpoint" \
-  -token-file "$token_file"
+  "${extra[@]}"

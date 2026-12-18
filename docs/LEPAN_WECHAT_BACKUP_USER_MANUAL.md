@@ -194,16 +194,24 @@ when moving or reinstalling the capture tool.
 
 ### Connect the Mac to the node
 
-The current gen8 setup uses an SSH tunnel. In a separate Terminal window, run:
+For a manual SSH tunnel over Tailscale, run this in a separate Terminal window:
 
 ```sh
-ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
-  -L 18787:127.0.0.1:8787 pi@100.79.13.15
+ssh -N -C -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
+  -L 127.0.0.1:18787:127.0.0.1:8787 pi@100.79.13.15
 ```
 
 Use your own node's SSH user and address if different. Leave the connection
 open while backing up. The loopback HTTP address in the configuration travels
 inside this encrypted tunnel. Do not replace it with remote plain HTTP.
+The automatic tunnel also uses `-C`. This compresses the list of files the
+Mac sends for comparison on every backup. Encrypted attachments themselves
+benefit little from compression.
+
+If the private network stalls during attachment uploads and the node already
+has a direct SSH connection, you can use that connection for the same tunnel.
+Use an SSH host alias configured with the existing SSH port and trusted host
+key. Keep both ends of the forward on loopback. Leave the receiver private.
 
 The hourly job does not establish this tunnel. After a Mac restart or a lost
 connection, reconnect it. The node must be reachable over the network used by
@@ -420,6 +428,7 @@ To remove the receiver's account access, revoke **WeChat backup** under
 | Switch cannot load or save | Check the phone's node connection and account access. The control setting is stored on the node. |
 | `Back up WeChat is off; nothing to do.` | Enable the switch on the phone, then run the wrapper again. |
 | Connection refused or control request fails | Reconnect the SSH tunnel and check that `wci-serve.service` is active on the node. |
+| Timeout on `/chat-plan` | Check the Mac's connection to the node and the node's catalog response time. The deadline covers both sending the file list and comparing it. Updated helpers allow ten minutes and log the size and duration of requests taking ten seconds or longer. |
 | `401 bad token` | Make the private Mac and node token values match; restart only the receiver service after changing its configuration. |
 | Missing database or decryption failure | Recheck the account folder and database keys. WeChat updates or account changes may require refreshing the keys. |
 | Wrong archive password | Use the password originally chosen for that archive. Changing the Mac password file does not reset existing archive encryption. |

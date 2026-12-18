@@ -173,7 +173,7 @@ func installAgents(p backupProfile, exe string) error {
 	definitions := []map[string]any{}
 	if !p.Connection.ExternalTunnel {
 		definitions = append(definitions, map[string]any{"Label": tunnelLabel(p), "RunAtLoad": true, "KeepAlive": true, "ThrottleInterval": 30,
-			"ProgramArguments": []string{"/usr/bin/ssh", "-N", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=60", "-o", "ServerAliveCountMax=3",
+			"ProgramArguments": []string{"/usr/bin/ssh", "-N", "-T", "-C", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=60", "-o", "ServerAliveCountMax=3",
 				"-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", p.Connection.Port, p.Connection.RemotePort), p.Connection.SSH},
 			"StandardErrorPath": filepath.Join(logs, tunnelLabel(p)+".log")})
 	}

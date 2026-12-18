@@ -43,6 +43,11 @@ func FetchCiphertext(endpoint, token, app, account, file string, expected int64)
 // archive file (~170 bytes each), so this admits ~390k packs and chat months.
 const maxPlanBytes = 64 << 20
 
+// The deadline covers sending the entire manifest over the tunnel, the
+// receiver's catalog lookup and the reply. Large archives need the same
+// allowance as an archive read, even when very few files have changed.
+const planTimeout = 10 * time.Minute
+
 func PlanBundle(endpoint, token string, manifest []byte) ([]string, error) {
 	var err error
 	for attempt := 0; attempt < 4; attempt++ {
@@ -63,7 +68,13 @@ func planBundleOnce(endpoint, token string, manifest []byte) ([]string, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	started := time.Now()
+	defer func() {
+		if elapsed := time.Since(started); elapsed >= 10*time.Second {
+			fmt.Fprintf(os.Stderr, "slow chat plan: %d manifest bytes in %s (including catalog lookup)\n", len(manifest), elapsed.Round(time.Millisecond))
+		}
+	}()
+	resp, err := (&http.Client{Timeout: planTimeout}).Do(req)
 	if err != nil {
 		return nil, err
 	}

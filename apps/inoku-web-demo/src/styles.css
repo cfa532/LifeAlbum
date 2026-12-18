@@ -4870,6 +4870,16 @@ button:disabled {
 }
 
 .link-upload-error { overflow-wrap: anywhere; }
+.link-upload-result {
+  width: min(380px, calc(100% - 36px));
+  color: var(--ink);
+}
+
+.link-upload-result::backdrop {
+  background: rgba(24, 31, 28, 0.36);
+  backdrop-filter: blur(5px);
+}
+
 .link-upload-list {
   max-height: 230px;
   margin-top: 12px;

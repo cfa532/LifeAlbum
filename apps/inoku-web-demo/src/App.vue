@@ -176,6 +176,9 @@ const linkUploadPassword=ref("");
 // rows from files.
 type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPaused=ref(false);
+const linkUploadDialog=ref<HTMLDialogElement|null>(null);
+const linkUploadResult=ref<{sent:number;failed:number}|null>(null);
+let linkDelivered=0;
 const linkDropActive=ref(false), linkDropReading=ref(false);
 const directUploadPage=ref("");
 // A share link is a visitor surface, not a way into the drive. This flag selects
@@ -184,7 +187,7 @@ const shareVisit=ref(isShareRequest());
 const directMediaLoading=ref(true);
 const sharedDownloadBusy=ref(false);
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number;source?:string}|null>(null);
-const canChooseLinkFiles=computed(()=>sharedVisitor.value?.kind==="upload"&&!directUploadPage.value&&!linkUploadBusy.value&&!linkDropReading.value);
+const canChooseLinkFiles=computed(()=>sharedVisitor.value?.kind==="upload"&&!directUploadPage.value&&!linkUploadBusy.value&&!linkDropReading.value&&!linkUploadResult.value);
 // A shared video, picture or recording opens as the file itself, filling the
 // page. It is not a navigation to the file's URL because Chrome downloads a
 // QuickTime file it is sent to, though a media element plays it.
@@ -1567,6 +1570,7 @@ function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
 async function openSharedItem(){
   const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
   linkDropActive.value=false;
+  linkUploadResult.value=null;
   shareVisit.value=!!shareMatch;
   if(shareMatch){
     // Resolve through the node: a visitor has no device identity and no local
@@ -1710,19 +1714,21 @@ function removeLinkUpload(row:LinkUpload){
   if(row.saving)return;
   if(row.transferId){cancelUpload(row.transferId);if(row.controller)return}
   linkUploads.value.splice(index,1);
+  if(!linkUploads.value.length)linkUploadPaused.value=false;
 }
 async function sendLinkUploads(){
   if(!canChooseLinkFiles.value)return;
+  const visitor=sharedVisitor.value;
   shareAccessError.value="";
   // Pressing the button again is a retry, so failed rows become sendable first.
   for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail=t("Ready to send")}
   if(!linkUploads.value.some(row=>row.status==="ready"))return;
+  if(!linkUploadPaused.value)linkDelivered=0;
   linkUploadBusy.value=true;linkUploadPaused.value=false;
-  const sent:string[]=[];
   // Each pass takes the next ready row. A row either leaves the list on success
   // or becomes "failed", so this always terminates.
   for(;;){
-    if(linkUploadPaused.value)break;
+    if(linkUploadPaused.value||visitor!==sharedVisitor.value||!shareVisit.value)break;
     const row=linkUploads.value.find(entry=>entry.status==="ready");
     if(!row)break;
     row.status="sending";row.detail=t("Sending");row.progress=0;
@@ -1745,11 +1751,10 @@ async function sendLinkUploads(){
         disconnected:()=>{row.saving=false;row.detail=t("Connection lost. Retrying automatically…");updateTransfer(transfer.id,{saving:false,detail:row.detail})},
       },row.dir);
       updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:stored.held_for_owner?t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name):t("Sent as {0}.",stored.display_name)});
-      sent.push(stored.display_name);
-      // A delivered file leaves the list: the toast reports it, and what remains
-      // on screen is only what still needs the sender's attention.
+      linkDelivered++;
+      // The summary counts confirmed deliveries. Keep only unfinished files in the queue.
       const index=linkUploads.value.indexOf(row);if(index>=0)linkUploads.value.splice(index,1);
-      if(sharedVisitor.value)sharedVisitor.value.viewersUsed=stored.uploads_used;
+      if(visitor)visitor.viewersUsed=stored.uploads_used;
     }catch(error){
       if(controller.signal.aborted){
         await settleCancellation(transfer,error instanceof CancelledUpload?error.result:"cancelled");
@@ -1770,12 +1775,12 @@ async function sendLinkUploads(){
     }finally{uploadControllers.delete(transfer.id);row.controller=undefined;row.saving=false}
   }
   linkUploadBusy.value=false;
-  const failed=linkUploads.value.filter(row=>row.status==="failed").length;
-  if(failed){
-    notify(t("{0} files delivered · {1} failed. You can retry the failed files.",sent.length,failed),8000);
-  }else if(sent.length){
-    notify(t("{0} files delivered. Completed files are skipped when you retry.",sent.length),6000);
-  }
+  if(visitor!==sharedVisitor.value||!shareVisit.value||linkUploadWaiting.value)return;
+  linkUploadPaused.value=false;
+  if(!linkDelivered&&!linkUploadFailed.value)return;
+  linkUploadResult.value={sent:linkDelivered,failed:linkUploadFailed.value};
+  await nextTick();
+  linkUploadDialog.value?.showModal();
 }
 // ---- Needs your approval---------------------------------------------------------
 async function loadPendingDeliveries(){
@@ -2301,6 +2306,14 @@ provide("lifedrive-app", {
             <button class="secondary-button" :disabled="!canChooseLinkFiles" @click="linkFolderInput?.click()">{{ t("Choose folder") }}</button>
             <button v-if="linkUploadPending" class="primary-button" :disabled="!canChooseLinkFiles" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>
           </div>
+          <dialog v-if="linkUploadResult" ref="linkUploadDialog" class="modal-card small-modal link-upload-result"
+            aria-labelledby="link-result-title" aria-describedby="link-result-message" @cancel.prevent @close="linkUploadResult=null">
+            <div class="modal-header"><h2 id="link-result-title">{{linkUploadResult.failed?t("Upload incomplete"):t("Upload complete")}}</h2></div>
+            <p id="link-result-message" class="share-intro">{{linkUploadResult.failed
+              ?t("{0} files delivered · {1} failed. You can retry the failed files.",linkUploadResult.sent,linkUploadResult.failed)
+              :t("{0} file{1} uploaded to LifeDrive.",linkUploadResult.sent,linkUploadResult.sent===1?"":"s")}}</p>
+            <form method="dialog" class="modal-footer"><button class="primary-button" autofocus>{{t("OK")}}</button></form>
+          </dialog>
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.source==='network'">
           <LiveNetworkShare :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :folder="sharedVisitor.kind==='folder'"/>

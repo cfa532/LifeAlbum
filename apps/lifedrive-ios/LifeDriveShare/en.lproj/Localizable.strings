@@ -1443,6 +1443,7 @@
 "Upload details" = "Upload details";
 "Upload failed file again" = "Upload failed file again";
 "Upload files" = "Upload files";
+"Upload incomplete" = "Upload incomplete";
 "Upload is complete. The server is saving the file." = "Upload is complete. The server is saving the file.";
 "Upload link" = "Upload link";
 "Upload link created" = "Upload link created";
@@ -1596,7 +1597,7 @@
 "{0} downloaded as a ZIP file." = "{0} downloaded as a ZIP file.";
 "{0} downloads" = "{0} downloads";
 "{0} files could not be searched by contents." = "{0} files could not be searched by contents.";
-"{0} files delivered · {1} failed. You can retry the failed files." = "{0} files delivered · {1} failed. You can retry the failed files.";
+"{0} files delivered · {1} failed. You can retry the failed files." = "{0} delivered · {1} failed. You can retry the failed files.";
 "{0} files delivered. Completed files are skipped when you retry." = "{0} files delivered. Completed files are skipped when you retry.";
 "{0} files remaining" = "{0} files remaining";
 "{0} files sent. They are waiting for the owner to accept them." = "{0} files sent. They are waiting for the owner to accept them.";

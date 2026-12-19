@@ -110,7 +110,6 @@ func (rt *runtime) readLinkUploadHistory(u *user, token string, fn func(*catalog
 // Upload-link deliveries are held as catalog records referencing their bytes
 // until the owner accepts or discards them.
 func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upload linkUpload) (string, error) {
-	op := "hold:" + id
 	held, err := rt.linkUploadHoldReceipt(u, id)
 	if err != nil {
 		return "", err
@@ -126,8 +125,20 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	if err != nil {
 		return "", err
 	}
+	result, err := rt.catalogHoldCID(u, share.Token, id, upload, cid)
+	if err != nil {
+		return "", err
+	}
+	if upload.SpoolDir == "" {
+		// The catalog now references the bytes; the scratch copy can go.
+		_, _ = rt.rpc.MMDelVers(sid, upload.Scratch)
+	}
+	return str(result, "pending_path"), nil
+}
+
+func (rt *runtime) catalogHoldCID(u *user, token, id string, upload linkUpload, cid string) (map[string]any, error) {
 	if !validSharedCID(cid) {
-		return "", errors.New("invalid received content")
+		return nil, errors.New("invalid received content")
 	}
 	stem, ext := upload.Name, ""
 	if i := strings.LastIndex(stem, "."); i > 0 {
@@ -137,20 +148,12 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	if cleanName(name) == "" {
 		name = id + "-file"
 	}
-	path := pendingRoot + "/" + share.Token + "/" + name
-	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
-		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: upload.Size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
+	path := pendingRoot + "/" + token + "/" + name
+	return rt.writeCatalog(u, "hold:"+id, "", func(tx *catalogTx) (map[string]any, error) {
+		tx.putDelivery(catalogDelivery{Path: path, Token: token, CID: cid, Name: name, Size: upload.Size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
 		return map[string]any{"pending_path": path, "file_key": upload.FileKey,
 			"viewer_hash": upload.Viewer, "original": upload.Name, "dir": upload.Dir, "size": upload.Size}, nil
 	})
-	if err != nil {
-		return "", err
-	}
-	if upload.SpoolDir == "" {
-		// The catalog now references the bytes; the scratch copy can go.
-		_, _ = rt.rpc.MMDelVers(sid, upload.Scratch)
-	}
-	return str(result, "pending_path"), nil
 }
 
 func (rt *runtime) linkUploadCID(sid, id string, upload linkUpload) (string, error) {

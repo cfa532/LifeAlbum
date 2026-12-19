@@ -43,7 +43,7 @@ func prepareHousehold(c *ctx) error {
 	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" || c.entry == "household_info" || c.entry == "share_open" || c.entry == "network_share" ||
 		c.entry == "node_dns_challenge" || c.entry == "node_dns_fetch" ||
 		c.entry == "android_update_info" || c.entry == "android_update_publish" || c.entry == "android_update_providers" ||
-		c.entry == "link_upload_begin" || c.entry == "link_upload_write" || c.entry == "link_upload_complete" || c.entry == "link_upload_abort" {
+		c.entry == "link_upload_begin" || c.entry == "link_upload_write" || c.entry == "link_upload_complete" || c.entry == "link_upload_abort" || c.entry == "link_upload_batch" {
 		return nil
 	}
 	sid := c.str("sid")

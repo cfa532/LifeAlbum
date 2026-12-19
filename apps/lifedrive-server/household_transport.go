@@ -198,6 +198,7 @@ func entryHouseholdLinkUpload(c *ctx, op string) (any, error) {
 		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
 	}
 	request := map[string]string{"op": op, "token": token, "viewer": viewer, "password_hash": password,
+		"batch_id": c.str("batch_id"), "batch_action": c.str("batch_action"),
 		"file_key": c.str("file_key"), "name": c.str("name"), "dir": c.str("dir"), "size": c.str("size"), "upload_id": c.str("upload_id"), "offset": c.str("offset")}
 	if op == "write" {
 		chunk, err := chunkArg(c.args)

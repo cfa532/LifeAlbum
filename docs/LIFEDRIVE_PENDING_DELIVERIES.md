@@ -64,12 +64,18 @@ to move or delete anything else.
 
 ## What the sender is told
 
-`link_upload_complete` answers `held_for_owner: true`, and both clients say the
-file is waiting to be accepted rather than that it was stored. Telling a sender
-their file is in the drive when it is not would be untrue, and they would have
-no way to find out otherwise.
+On a catalog-backed household node the browser groups one selection into a
+batch. Each `link_upload_complete` returns `storage_state: "staged"` once the
+node has saved the complete file and its receipt. After the last receipt the
+browser signals the end of the batch. The sender dismisses a dialog confirming
+receipt and can close the page while the node finishes processing. The owner
+sees each file after conversion and the usual approval step still applies.
 
-A delivery still counts against the link when it lands, not when it is accepted.
+Older clients and drives using the legacy storage path finish each file in
+the request. A response with `held_for_owner: true` means the file is waiting
+for approval.
+
+A delivery counts against the link when the node acknowledges receipt.
 Refunding a rejected file would let a sender the owner is refusing retry
 indefinitely.
 
@@ -82,9 +88,9 @@ Two conveniences sit on top of the same accept step; neither changes who may wri
   separately). A delivery whose link is gone, or one the node refuses, stays waiting
   so the owner can still choose a folder for it or discard it. No new entry exists.
 - **Approve files automatically.** An upload link may be created with
-  `auto_approve: "1"` (household mode, `shares.go`). When `link_upload_complete`
-  finishes holding a file on such a link it runs the same accept into the link's folder
-  at once and answers `held_for_owner: false`. The file is held and recorded first, so
+  `auto_approve: "1"` (household mode, `shares.go`). Once the node holds the file
+  it runs the same accept into the link's folder if the link is still active.
+  The file is held and recorded first, so
   if keeping it fails it simply stays waiting like any other delivery. The choice is
   per link and off by default: it removes the owner's review, so anyone with the link
   and password can add files to that folder within the link's size and count limits.
@@ -116,20 +122,16 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
   required. Nothing is published; `share_list` and `share_revoke` include it.
   The request dialog defaults to 10 files and 100 MB per file.
 - A visitor opens the link through `share_open`, which returns its limits
-  without counting an opening. `link_upload_begin`, `_write`, `_complete` and
-  `_abort` stay the public MApp entries; in household mode each forwards the
+  without counting an opening. The public MApp entries `link_upload_begin`,
+  `_write`, `_complete`, `_abort` and `_batch` each forward the
   token, the visitor's receipt, the password digest and the transfer fields to
   the service over the loopback `HouseholdLinkUpload` call. The service checks
   the link on every call. For a catalog-backed drive it writes and syncs each
-  chunk to a private local staging file and imports that file with the link
-  owner's authority at completion. Existing scratch MiMei transfers finish in
+  chunk to a private local staging file. Existing scratch MiMei transfers finish in
   their original storage.
-- The file lands at `/.lifedrive-pending/<token>/<name>` in the owner's Files,
-  under the name it was sent with, counts against the link when it lands, and
-  the sender is told it is held for the owner. The receipt suffix the MApp added
-  is not needed here: the native upload path reliably refuses an existing name,
-  so a second file of the same name on a link becomes `<name> (2)<ext>`, and
-  keeping one into a folder that already has that name numbers it the same way.
+- Catalog deliveries use unique internal paths under `/.lifedrive-pending/<token>/`.
+  The owner sees the original name. Keeping a file into a folder that already
+  has that name numbers the new file.
 - `pending_list`, `pending_accept` and `pending_reject` arrive signed from the
   owner's devices and are served natively under the per-drive gate. A revoked or
   expired link leaves its deliveries with no destination, and accepting one then
@@ -140,15 +142,36 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
 - A transfer idle for 24 hours releases its staging object. Transfers in
   progress are saved in the service state, and a restart keeps them. The next
   `link_upload_begin` for the same file key checks the staged size and answers
-  `next_offset`. The clean-up
-  runs every minute, not only when another visitor call arrives. At most 16
-  transfers are held at once, so a transfer that is abandoned holds a slot until
-  its 24 hours end.
+  `next_offset`. Cleanup runs every minute. At most 16 transfers can be
+  active at once. Under pressure an idle transfer can lose its slot sooner.
+
+### Queued receiver uploads
+
+The browser, MApp and identity service must all support batches. File bytes
+go directly to the receiving node. The browser sends a random `batch_id` on
+begin and completion. The service binds it to the link and browser. Each
+complete file leaves the active transfer slots when the node saves its queue
+entry and quota charge together. Retrying a lost reply reuses that receipt.
+
+The browser sends `link_upload_batch` with `finish` after all rows have succeeded
+or the sender has explicitly removed the remaining rows. While waiting it sends
+`active` or `paused` once a minute. Paused batches and batches awaiting a retry
+keep their files on disk. If the tab disappears or the finish message is lost,
+after 15 minutes without activity the worker can process fully received files.
+Partial transfers remain resumable.
+
+One worker imports queued link files into IPFS in receipt order. A second
+upload can start immediately. An import already running finishes, then the
+worker gives active transfers priority before starting the next file. Paused
+batches allow other finished batches to proceed. The queue survives service
+restarts and failed imports retry after a minute. The node retains each
+original until a verified catalog backup includes its delivery. Let the queue
+drain before downgrading to an identity service without batch support.
 
 The identity configuration can set `link_upload_spool` to an existing absolute
 directory on a separate local volume. Provision a private directory accessible
-to the identity and Leither service accounts, with room for the largest
-allowed uploads. The default is `state_dir/incoming`. A transfer keeps the
+to the identity and Leither service accounts, with room for all active and
+queued batches. The default is `state_dir/incoming`. A transfer keeps the
 directory it started in, so keep that volume mounted until its uploads finish
 or expire.
 

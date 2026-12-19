@@ -14,7 +14,7 @@ import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, isPublicShareGateway, linkedNodeId, needsPlainHTTP, nodeHTTPSDownloadOrigin, nodeUrl, shareDownloadOrigin, shareUploadPage, startNodeDownload, startSharedDownload, useShareNode } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
-import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, signalLinkBatch, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, hideOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
@@ -177,8 +177,9 @@ const linkUploadPassword=ref("");
 type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPaused=ref(false);
 const linkUploadDialog=ref<HTMLDialogElement|null>(null);
-const linkUploadResult=ref<{sent:number;failed:number}|null>(null);
-let linkDelivered=0;
+const linkUploadResult=ref<{sent:number;failed:number;staged:boolean}|null>(null);
+type LinkBatch={id:string;sent:number;staged:boolean;heartbeat?:number};
+let linkBatch:LinkBatch|null=null;
 const linkDropActive=ref(false), linkDropReading=ref(false);
 const directUploadPage=ref("");
 // A share link is a visitor surface, not a way into the drive. This flag selects
@@ -1571,6 +1572,11 @@ async function openSharedItem(){
   const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
   linkDropActive.value=false;
   linkUploadResult.value=null;
+  // A new link must never inherit the previous sender's batch or file list.
+  if(linkBatch)clearInterval(linkBatch.heartbeat);
+  linkBatch=null;
+  linkUploads.value=[];
+  linkUploadPaused.value=false;
   shareVisit.value=!!shareMatch;
   if(shareMatch){
     // Resolve through the node: a visitor has no device identity and no local
@@ -1709,12 +1715,24 @@ function queueLinkFiles(files:DroppedFile[]){
   }
   linkUploads.value.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
+function signalBatch(batch:LinkBatch,action:"active"|"paused"|"finish"){
+  return signalLinkBatch(activeShareToken.value,linkUploadPassword.value,batch.id,action);
+}
+async function finishLinkBatch(batch:LinkBatch){
+  clearInterval(batch.heartbeat);
+  linkBatch=null;
+  if(batch.staged)await signalBatch(batch,"finish");
+}
+onBeforeUnmount(()=>{if(linkBatch)clearInterval(linkBatch.heartbeat)});
 function removeLinkUpload(row:LinkUpload){
   const index=linkUploads.value.indexOf(row);if(index<0)return;
   if(row.saving)return;
   if(row.transferId){cancelUpload(row.transferId);if(row.controller)return}
   linkUploads.value.splice(index,1);
-  if(!linkUploads.value.length)linkUploadPaused.value=false;
+  if(!linkUploads.value.length){
+    linkUploadPaused.value=false;
+    if(linkBatch&&!linkUploadBusy.value)void finishLinkBatch(linkBatch);
+  }
 }
 async function sendLinkUploads(){
   if(!canChooseLinkFiles.value)return;
@@ -1723,7 +1741,9 @@ async function sendLinkUploads(){
   // Pressing the button again is a retry, so failed rows become sendable first.
   for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail=t("Ready to send")}
   if(!linkUploads.value.some(row=>row.status==="ready"))return;
-  if(!linkUploadPaused.value)linkDelivered=0;
+  const batch:LinkBatch=linkBatch??{id:randomId(),sent:0,staged:false};
+  linkBatch=batch;
+  if(batch.staged)void signalBatch(batch,"active");
   linkUploadBusy.value=true;linkUploadPaused.value=false;
   // Each pass takes the next ready row. A row either leaves the list on success
   // or becomes "failed", so this always terminates.
@@ -1749,9 +1769,13 @@ async function sendLinkUploads(){
         saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
         retrying:(retry,maxRetries)=>{row.saving=false;row.detail=t("Retrying upload automatically. {0}",`${retry}/${maxRetries}`);updateTransfer(transfer.id,{saving:false,detail:row.detail})},
         disconnected:()=>{row.saving=false;row.detail=t("Connection lost. Retrying automatically…");updateTransfer(transfer.id,{saving:false,detail:row.detail})},
-      },row.dir);
+      },row.dir,batch.id);
+      if(stored.storage_state==="staged"&&!batch.staged&&linkBatch===batch){
+        batch.staged=true;
+        batch.heartbeat=window.setInterval(()=>void signalBatch(batch,linkUploadBusy.value?"active":"paused"),60_000);
+      }
       updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:stored.held_for_owner?t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name):t("Sent as {0}.",stored.display_name)});
-      linkDelivered++;
+      batch.sent++;
       // The summary counts confirmed deliveries. Keep only unfinished files in the queue.
       const index=linkUploads.value.indexOf(row);if(index>=0)linkUploads.value.splice(index,1);
       if(visitor)visitor.viewersUsed=stored.uploads_used;
@@ -1774,11 +1798,17 @@ async function sendLinkUploads(){
       // Only the sender's Pause button stops the remaining ready files.
     }finally{uploadControllers.delete(transfer.id);row.controller=undefined;row.saving=false}
   }
+  // Keep the same batch across pauses and retries. Only release it once
+  // every file is acknowledged or explicitly removed by the sender.
+  if(linkBatch===batch){
+    if(!linkUploads.value.length)await finishLinkBatch(batch);
+    else if(batch.staged)void signalBatch(batch,"paused");
+  }
   linkUploadBusy.value=false;
   if(visitor!==sharedVisitor.value||!shareVisit.value||linkUploadWaiting.value)return;
   linkUploadPaused.value=false;
-  if(!linkDelivered&&!linkUploadFailed.value)return;
-  linkUploadResult.value={sent:linkDelivered,failed:linkUploadFailed.value};
+  if(!batch.sent&&!linkUploadFailed.value)return;
+  linkUploadResult.value={sent:batch.sent,failed:linkUploadFailed.value,staged:batch.staged};
   await nextTick();
   linkUploadDialog.value?.showModal();
 }
@@ -2311,6 +2341,7 @@ provide("lifedrive-app", {
             <div class="modal-header"><h2 id="link-result-title">{{linkUploadResult.failed?t("Upload incomplete"):t("Upload complete")}}</h2></div>
             <p id="link-result-message" class="share-intro">{{linkUploadResult.failed
               ?t("{0} files delivered · {1} failed. You can retry the failed files.",linkUploadResult.sent,linkUploadResult.failed)
+              :linkUploadResult.staged?t("{0} file{1} received. The server will finish processing in the background. You can close this page.",linkUploadResult.sent,linkUploadResult.sent===1?"":"s")
               :t("{0} file{1} uploaded to LifeDrive.",linkUploadResult.sent,linkUploadResult.sent===1?"":"s")}}</p>
             <form method="dialog" class="modal-footer"><button class="primary-button" autofocus>{{t("OK")}}</button></form>
           </dialog>

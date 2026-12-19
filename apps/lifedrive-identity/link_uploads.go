@@ -54,14 +54,16 @@ type linkUpload struct {
 	Name        string
 	// The folder, relative to the link's folder, that a file chosen as part of a folder came from.
 	// Empty for a file sent on its own.
-	Dir      string
-	Size     int64
-	Offset   int64
-	Handle   string
-	Scratch  string
-	SpoolDir string `json:"spool_dir,omitempty"`
-	Expires  int64
-	Busy     bool `json:"-"`
+	Dir        string
+	Size       int64
+	Offset     int64
+	Handle     string
+	Scratch    string
+	SpoolDir   string `json:"spool_dir,omitempty"`
+	Batch      string `json:"batch,omitempty"`
+	Expires    int64
+	Busy       bool `json:"-"`
+	Completing bool `json:"-"` // legacy completion reserves quota while mu is released
 }
 
 // When a delivery arrived in a link's holding folder. Leither's listings carry no
@@ -146,7 +148,16 @@ func (s *service) linkUploadLocked(v map[string]string) (map[string]any, error) 
 	if err != nil {
 		return nil, linkFailure("lifedrive.share.not_found", nil)
 	}
+	if batch := v["batch_id"]; batch != "" {
+		if !shareToken(batch) {
+			return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+		}
+		// Bind control messages to the same link and browser as the files.
+		v["batch_id"] = digest(token + ":" + viewer + ":" + batch)
+	}
 	switch v["op"] {
+	case "batch":
+		return s.controlLinkBatch(v["batch_id"], v["batch_action"])
 	case "begin":
 		return s.linkUploadBegin(owner, r, viewer, v)
 	case "write":
@@ -182,8 +193,23 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	if key != "" && !shareDigest(key) {
 		return nil, linkFailure("lifedrive.request.invalid_upload", nil)
 	}
+	viewerHash := digest(viewer)
+	if key != "" {
+		// The browser may have lost a completion reply before the catalog
+		// has a receipt. Never charge the link or stage those bytes twice.
+		for _, batch := range s.state.LinkBatches {
+			for _, job := range batch.Files {
+				if job.Token == r.Token && job.Viewer == viewerHash && job.FileKey == key {
+					if job.Name != name || job.Dir != dir || job.Size != size {
+						return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+					}
+					return stagedLinkResult(r, job.linkUpload), nil
+				}
+			}
+		}
+	}
 	for id, up := range s.state.LinkUploads {
-		if key == "" || up.Token != r.Token || up.Viewer != digest(viewer) || up.FileKey != key {
+		if key == "" || up.Token != r.Token || up.Viewer != viewerHash || up.FileKey != key {
 			continue
 		}
 		if up.Busy {
@@ -233,12 +259,20 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 			return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 		}
 		up.Handle, up.Offset, up.Expires = handle, offset, now()+linkUploadIdleSeconds
+		if up.SpoolDir != "" {
+			up.Batch = v["batch_id"]
+			s.touchLinkBatch(up.Batch)
+		}
 		s.state.LinkUploads[id] = up
 		if err := s.save(); err != nil {
 			return nil, err
 		}
 		return linkBeginResult(id, name, offset, r.MaxBytes, owner.CatalogMID != ""), nil
 	}
+	// Give a new upload priority over background imports even while its
+	// first receipt lookup is opening a cold catalog.
+	s.linkUploadAdmissions++
+	defer func() { s.linkUploadAdmissions-- }()
 	// Look up completion before enforcing the remaining quota. Re-selecting a
 	// whole folder is safe even when successful files have consumed the link.
 	if key != "" && owner.CatalogMID != "" {
@@ -262,7 +296,7 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	if r.Uploads >= r.MaxViewers {
 		return nil, linkFailure("lifedrive.share.exhausted", nil)
 	}
-	if len(s.state.LinkUploads)+s.linkUploadAdmissions >= maxLinkUploads && !s.evictIdleLinkUpload() {
+	if len(s.state.LinkUploads)+s.linkUploadAdmissions > maxLinkUploads && !s.evictIdleLinkUpload() {
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
 	// Catalog deliveries can import a private staged file at completion. Older
@@ -270,6 +304,8 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	id := randomID()
 	up := linkUpload{FileKey: key, Token: r.Token, Viewer: digest(viewer), Name: name, Dir: dir, Size: size}
 	if owner.CatalogMID != "" {
+		up.Batch = v["batch_id"]
+		s.touchLinkBatch(up.Batch)
 		up.SpoolDir = s.cfg.LinkUploadSpool
 		if up.SpoolDir == "" {
 			var err error
@@ -279,7 +315,6 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 			}
 		}
 	}
-	s.linkUploadAdmissions++
 	s.mu.Unlock()
 	staging := uploadPhase("link_begin_staging")
 	var err error
@@ -294,7 +329,6 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	}
 	staging()
 	s.mu.Lock()
-	s.linkUploadAdmissions--
 	if err != nil {
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
@@ -461,6 +495,7 @@ func (s *service) linkUploadWrite(owner *user, r *managedShare, viewer string, v
 		return nil, linkFailure("lifedrive.upload.write_failed", nil)
 	}
 	current.Offset = next
+	s.touchLinkBatch(current.Batch)
 	previousExpiry := up.PersistedAt
 	current.Expires = now() + linkUploadIdleSeconds
 	s.state.LinkUploads[id] = current
@@ -476,6 +511,11 @@ func (s *service) linkUploadWrite(owner *user, r *managedShare, viewer string, v
 
 func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
 	id := v["upload_id"]
+	if batch := s.state.LinkBatches[v["batch_id"]]; batch != nil {
+		if job := batch.Files[id]; job != nil && job.Size == parseInt64(v["size"], -1) {
+			return stagedLinkResult(r, job.linkUpload), nil
+		}
+	}
 	up, err := s.transfer(r, viewer, id)
 	if err != nil {
 		return nil, err
@@ -486,19 +526,35 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	if r.Uploads >= r.MaxViewers {
 		return nil, linkFailure("lifedrive.share.exhausted", nil)
 	}
+	remaining := r.MaxViewers - r.Uploads
+	for _, other := range s.state.LinkUploads {
+		if other.Token == r.Token && other.Completing {
+			remaining--
+		}
+	}
+	if remaining <= 0 {
+		return nil, linkFailure("lifedrive.upload.busy", nil)
+	}
+	if up.Batch != "" && up.SpoolDir != "" && owner.CatalogMID != "" {
+		if up.Batch != v["batch_id"] {
+			return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+		}
+		return s.queueLinkUpload(owner, r, id, up)
+	}
 	holding := pendingRoot + "/" + r.Token
-	up.Busy = true
+	up.Busy, up.Completing = true, true
 	s.state.LinkUploads[id] = up
 	// The same per-drive gate as every other mutation of this user's drive.
 	unlock := s.lockDrive(owner.DriveMID)
 	defer unlock()
+	share := *r
 	s.mu.Unlock()
 	// Kept under the name it was sent with. The upload path refuses a name that
 	// already exists rather than writing over it, so a second file of the same
 	// name on this link is numbered instead.
 	target := ""
 	if owner.CatalogMID != "" {
-		target, err = s.runtime.catalogHoldUpload(owner, *r, id, up)
+		target, err = s.runtime.catalogHoldUpload(owner, share, id, up)
 	} else {
 		for attempt := 1; attempt <= maxNameAttempts; attempt++ {
 			target = joinPath(holding, numberedName(up.Name, attempt))
@@ -513,7 +569,7 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	s.mu.Lock()
 	if err != nil {
 		if current, live := s.state.LinkUploads[id]; live {
-			current.Busy = false
+			current.Busy, current.Completing = false, false
 			s.state.LinkUploads[id] = current
 		}
 		return nil, linkFailure("lifedrive.upload.complete_failed", nil)
@@ -558,6 +614,11 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 
 func (s *service) linkUploadAbort(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
 	id := v["upload_id"]
+	for _, batch := range s.state.LinkBatches {
+		if job := batch.Files[id]; job != nil && job.Token == r.Token && job.Viewer == digest(viewer) {
+			return map[string]any{"upload_id": id, "state": "staged"}, nil
+		}
+	}
 	up, err := s.transfer(r, viewer, id)
 	if err != nil {
 		return nil, err

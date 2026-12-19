@@ -1603,6 +1603,7 @@
 "{0} files sent. They are waiting for the owner to accept them." = "{0}個のファイルを送信しました。所有者の承認待ちです。";
 "{0} file{1} added to the upload queue." = "{0}個のファイルをアップロード待ちに追加しました。";
 "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB." = "{0}個のファイルを検索できませんでした。利用不可、読み取り不可、または20 MBを超えています。";
+"{0} file{1} received. The server will finish processing in the background. You can close this page." = "{0} 件のファイルを受信しました。サーバーがバックグラウンドで処理を続けるので、このページを閉じてもかまいません。";
 "{0} file{1} uploaded to LifeDrive." = "{0}個のファイルをLePanにアップロードしました。";
 "{0} file{1} uploading in the background. Keep this page open until finished, especially for large files." = "{0}個のファイルをバックグラウンドでアップロード中です。特に大きいファイルは、完了までページを開いたままにしてください。";
 "{0} folder{1} added to LifeDrive." = "{0}個のフォルダをLePanに追加しました。";

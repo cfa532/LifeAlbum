@@ -88,6 +88,7 @@ type service struct {
 	// Scratch creation runs outside mu. Count those admissions until they
 	// become journaled link uploads.
 	linkUploadAdmissions int
+	linkBatchWake        chan struct{}
 	lastIngress          time.Time
 	// commitWake wakes the catalog worker when there is work for it.
 	commitWake       chan struct{}
@@ -391,6 +392,9 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	if len(recoveryUser) > 0 && recoveryUser[0] != "" {
 		return s.issueDeviceRecovery(recoveryUser[0])
 	}
+	// Reconcile staging before accepting new transfers or starting either worker.
+	s.sweepIngress()
+	s.linkBatchWake = make(chan struct{}, 1)
 	photoServer, err := s.startPhotoUploadServer()
 	if err != nil {
 		// An optional Photos endpoint must not take ordinary Files, pairing or
@@ -403,6 +407,7 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	stopWeChat := manageWeChatReceiver(cfg)
 	defer stopWeChat()
 	go s.catalogWorker()
+	go s.linkBatchWorker()
 	go s.downloadRelay()
 	go s.nodeDomainWorker()
 	go s.expireShares()

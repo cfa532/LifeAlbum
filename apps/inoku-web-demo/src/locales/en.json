@@ -1550,6 +1550,7 @@
   "{0} files remaining": "{0} files remaining",
   "{0} files sent. They are waiting for the owner to accept them.": "{0} files sent. They are waiting for the owner to accept them.",
   "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB.": "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB.",
+  "{0} file{1} received. The server will finish processing in the background. You can close this page.": "{0} file{1} received. The server will finish processing in the background. You can close this page.",
   "{0} file{1} uploaded to LifeDrive.": "{0} file{1} uploaded to LeDrive.",
   "{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.": "{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.",
   "{0} folder{1} added to LifeDrive.": "{0} folder{1} added to LeDrive.",

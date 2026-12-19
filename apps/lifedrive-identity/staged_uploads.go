@@ -504,11 +504,17 @@ func (rt *runtime) importStagedFile(sid, path string, size int64, until time.Tim
 		}()
 	}
 	rt.importsMu.Unlock()
-	timer := time.NewTimer(max(time.Until(until), 0))
-	defer timer.Stop()
+	// The serial link worker has no waiting browser. Join this import to
+	// completion so a long import cannot overlap the next file's import.
+	var deadline <-chan time.Time
+	if !until.IsZero() {
+		timer := time.NewTimer(max(time.Until(until), 0))
+		defer timer.Stop()
+		deadline = timer.C
+	}
 	select {
 	case <-job.done:
-	case <-timer.C:
+	case <-deadline:
 		// A deadline already passed fires at once; an import that has ended
 		// still counts.
 		select {

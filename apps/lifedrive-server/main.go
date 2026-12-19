@@ -93,6 +93,7 @@ func entryTable() map[string]entryFunc {
 		"link_upload_begin":        entryLinkUploadBegin,
 		"link_upload_write":        entryLinkUploadWrite,
 		"link_upload_complete":     entryLinkUploadComplete,
+		"link_upload_batch":        entryLinkUploadBatch,
 		"link_upload_abort":        entryLinkUploadAbort,
 		"pending_list":             entryPendingList,
 		"pending_accept":           entryPendingAccept,

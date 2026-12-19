@@ -98,6 +98,7 @@ type state struct {
 	// staging objects, and when each held delivery arrived, for its discard
 	// after 30 days unkept. See link_uploads.go.
 	LinkUploads    map[string]linkUpload    `json:"link_uploads,omitempty"`
+	LinkBatches    map[string]*linkBatch    `json:"link_batches,omitempty"`
 	Deliveries     map[string]*heldDelivery `json:"deliveries,omitempty"`
 	RecoveryHashes map[string]string        `json:"recovery_hashes"`
 	Version        int                      `json:"version"`
@@ -192,6 +193,16 @@ func loadState(path, node string) (*state, error) {
 	for id, up := range s.LinkUploads {
 		if up.SpoolDir != "" && (!shareToken(id) || !filepath.IsAbs(up.SpoolDir) || up.Scratch != "") {
 			return nil, errors.New("invalid link upload staging state")
+		}
+	}
+	for key, batch := range s.LinkBatches {
+		if !shareDigest(key) || batch == nil || batch.UserID == "" || batch.CatalogMID == "" || len(batch.Files) == 0 {
+			return nil, errors.New("invalid upload batch")
+		}
+		for id, job := range batch.Files {
+			if job == nil || !shareToken(id) || job.Batch != key || !filepath.IsAbs(job.SpoolDir) || job.Size < 0 || job.Size != job.Offset || job.Scratch != "" {
+				return nil, errors.New("invalid queued link upload")
+			}
 		}
 	}
 	for token, share := range s.Shares {

@@ -173,7 +173,6 @@ func (s *service) wakeCommits() {
 // files once a verified backup contains them. It sleeps until the next due
 // backup or retry; with nothing pending it waits for a wake-up.
 func (s *service) catalogWorker() {
-	s.sweepIngress()
 	retry := time.Second
 	var pending []string
 	failed := false
@@ -274,6 +273,16 @@ func (s *service) pendingUploadIDs() []string {
 func (s *service) retirePublishedUploads() {
 	s.mu.Lock()
 	owners := map[string]*user{}
+	for _, b := range s.state.LinkBatches {
+		for _, job := range b.Files {
+			if job.Revision != 0 && b.matches(s.state.Users[b.UserID]) {
+				if owner, err := storageUser(s.state.Users[b.UserID], "files"); err == nil {
+					owners[b.UserID] = owner
+				}
+				break
+			}
+		}
+	}
 	for _, a := range s.uploads {
 		if a.Local && a.Complete {
 			if u := s.state.Users[a.UserID]; u != nil && u.CatalogMID != "" {
@@ -306,6 +315,30 @@ func (s *service) retirePublishedUploads() {
 	if retired {
 		_ = s.saveUploads()
 	}
+	// Like device uploads, retain the original until a verified backup
+	// includes the transaction that attached its CID to the catalog.
+	changed := false
+	for key, b := range s.state.LinkBatches {
+		if !b.matches(s.state.Users[b.UserID]) || owners[b.UserID] == nil || owners[b.UserID].CatalogMID != b.CatalogMID {
+			continue
+		}
+		for id, job := range b.Files {
+			if job.Revision == 0 || job.Revision > published[b.UserID] {
+				continue
+			}
+			if err := os.Remove(job.stagedPath(id)); err != nil && !os.IsNotExist(err) {
+				continue
+			}
+			delete(b.Files, id)
+			changed = true
+		}
+		if len(b.Files) == 0 {
+			delete(s.state.LinkBatches, key)
+		}
+	}
+	if changed {
+		_ = s.save()
+	}
 }
 
 // At startup: remove ingress files that no journal entry names (a crash
@@ -316,6 +349,16 @@ func (s *service) sweepIngress() {
 	defer s.mu.Unlock()
 	s.expireIdleUploads()
 	live := map[string]bool{}
+	for id, up := range s.state.LinkUploads {
+		if up.SpoolDir != "" {
+			live[filepath.Base(up.stagedPath(id))] = true
+		}
+	}
+	for _, b := range s.state.LinkBatches {
+		for id, job := range b.Files {
+			live[filepath.Base(job.stagedPath(id))] = true
+		}
+	}
 	for id, a := range s.uploads {
 		if a.Local {
 			live[digest(id)] = true

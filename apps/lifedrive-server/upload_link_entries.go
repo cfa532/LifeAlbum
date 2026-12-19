@@ -129,6 +129,13 @@ func linkTargetName(folder, name, unique string) string {
 	return joinPath(folder, fmt.Sprintf("%s (%s)%s", base, unique, ext))
 }
 
+func entryLinkUploadBatch(c *ctx) (any, error) {
+	if !householdActive() {
+		return fail(c, "lifedrive.request.invalid_upload", "error.request.invalid_upload", false), nil
+	}
+	return entryHouseholdLinkUpload(c, "batch")
+}
+
 func entryLinkUploadBegin(c *ctx) (any, error) {
 	if householdActive() {
 		return entryHouseholdLinkUpload(c, "begin")

@@ -609,12 +609,25 @@ export async function uploadToLeither(
 // the uploader supplies only a filename.
 // connectionLost: the browser could not reach the node at all, as opposed to the node refusing the call.
 class LinkUploadInterrupted extends Error { constructor(message:string,readonly resumable:boolean,readonly connectionLost=false){super(message)} }
-type LinkUploadResult = { display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean };
+type LinkUploadResult = { display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean; storage_state?: "staged" };
+
+// Only nodes that acknowledge staged deliveries need a batch signal. A lost
+// signal delays conversion until the server's idle timeout, never receipt.
+export async function signalLinkBatch(token: string, password: string, batch: string, action: "active" | "paused" | "finish") {
+  if (isPublicShareGateway()) return;
+  const request = {token, viewer: viewerToken(), password_hash: sharePasswordDigest(token, password), batch_id: batch, batch_action: action};
+  for (let attempt = 0; attempt < (action === "finish" ? 2 : 1); attempt++) {
+    try {
+      await runPublic("link_upload_batch", request, [], AbortSignal.timeout(5000));
+      return;
+    } catch { /* The server also recovers abandoned batches. */ }
+  }
+}
 
 export async function uploadOverLink(
   file: File, token: string, password: string,
   onProgress?: (progress: number, sentBytes: number) => void, signal?: AbortSignal,
-  lifecycle: UploadLifecycle = {}, dir = "",
+  lifecycle: UploadLifecycle = {}, dir = "", batch = "",
 ): Promise<LinkUploadResult> {
   if (isPublicShareGateway()) throw new Error("lifedrive.share.direct_upload_required");
   // Stable across a reload/reselection. Include content samples as well as
@@ -648,7 +661,7 @@ export async function uploadOverLink(
   try {
     for(let attempt=0;;) {
       signal?.throwIfAborted();
-      try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,trackedLifecycle,dir,key); }
+      try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,trackedLifecycle,dir,key,batch); }
       catch(error) {
         const code=error instanceof Error?error.message:"";
         if(!signal?.aborted && error instanceof LinkUploadInterrupted && code==="lifedrive.upload.busy") {
@@ -691,8 +704,8 @@ async function uploadOverLinkAttempt(
   lifecycle: UploadLifecycle = {},
   // For a file chosen as part of a folder: the folder it sat in, relative to the folder the sender chose.
   dir = "",
-  fileKey = "",
-): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }> {
+  fileKey = "", batch = "",
+): Promise<LinkUploadResult> {
   signal?.throwIfAborted();
   requireLeitherRuntime();
   const credentials = {
@@ -714,7 +727,7 @@ async function uploadOverLinkAttempt(
   type LinkUploadBegin = LinkUploadResult & { stored?: boolean; resume_supported?: boolean; next_offset?: number; upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number };
   let begun: LinkUploadBegin;
   try {
-    begun = await call<LinkUploadBegin>("link_upload_begin", { file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
+    begun = await call<LinkUploadBegin>("link_upload_begin", { batch_id: batch, file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
   } catch(error) {
     throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),true,error instanceof NodeTransportError);
   }
@@ -753,8 +766,8 @@ async function uploadOverLinkAttempt(
     signal?.throwIfAborted();
     lifecycle.saving?.();
     ticket.completionRequested=true;lifecycle.checkpoint?.(ticket);
-    const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }>(
-      "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
+    const stored = await call<LinkUploadResult>(
+      "link_upload_complete", { batch_id: batch, upload_id: uploadId, name: file.name, size: String(file.size) });
     onProgress?.(100,file.size);
     return stored;
   } catch (error) {

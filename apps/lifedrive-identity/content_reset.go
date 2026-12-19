@@ -257,6 +257,14 @@ func resetDriveContent(configPath, expectedNode, mode string, recordOnly bool) e
 			}
 		}
 	}
+	for _, b := range st.LinkBatches {
+		for id, job := range b.Files {
+			if err := os.Remove(job.stagedPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	st.LinkBatches = nil
 	if err := atomicJSON(filepath.Join(cfg.StateDir, "uploads.json"), map[string]upload{}); err != nil {
 		return err
 	}

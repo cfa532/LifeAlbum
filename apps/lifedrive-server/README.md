@@ -138,6 +138,17 @@ On December 9 the direct APK advanced to Android **0.1.42 (45)**, CID
 carrying file-list dates, video playback that keeps the screen awake, connection
 retry improvements, and updated Android components and libraries. The release
 manifest is refreshed without an npm release.
+On December 20 the direct APK advanced to Android **0.1.43 (46)**, CID
+`QmTSRiYMUsLpKCK6FPbJMUiznHUEmUuR4NzqgVhLhNjCSV`, size 67,906,254 bytes, SHA-256
+`9879db2210cb1bf4a2455fe0eef80b9bd07569c2ebfc3028802ee9aba95aaffb`,
+carrying faster reconnection after a node address change, WeChat chats shown
+before their avatars, and chat lists that refresh on return. The release manifest
+is refreshed without an npm release.
+On December 26 the direct APK advanced to Android **0.1.44 (47)**, CID
+`QmaTA1eETyYDYyV1muCyQPYNStmrcwBUHoD8xkLLyMU8PW`, size 67,906,254 bytes, SHA-256
+`68e4f2c90387517cef086aa8f357a9ee8d73ca122598e87da1cd01338ecdaeda`,
+which opens files full screen in Select mode and ticks them there. The release
+manifest is refreshed without an npm release.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

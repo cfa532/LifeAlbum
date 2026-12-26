@@ -39,13 +39,13 @@ Previous files: `deploy-backups/web-select-75980f88.0HAP9p` in the minipc root.
 - The previous APK and manifest are in a `deploy-backups/android-47-20261226.*`
   folder in the minipc root.
 
-## Google Play — submitted
+## Google Play — in review
 
 - Release 47 (0.1.44) sent for review on December 26 from Publishing overview:
   production, full rollout, all targeted countries, notes in five languages.
-  Google's pre-review checks were still running when this was written; the
-  release goes to reviewers only when they pass. Managed publishing is off, so
-  it goes live once approved.
+  Google's pre-review checks finished the same evening and Publishing overview
+  shows the release **in review**. Managed publishing is off, so it goes live
+  once approved.
 - Supported devices did not change. The only warning is the known one about
   missing native debug symbols.
 - Signed bundle: 35,870,830 bytes, SHA-256

@@ -22,7 +22,9 @@ import java.io.File
 import java.util.UUID
 
 /** Retains only file metadata across Activity recreation, never a View or bitmap. */
-class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
+class MediaPreviewSession(items: List<DriveObject>, initialPage: Int,
+                          /** The list's ticked items while it is selecting; null otherwise. */
+                          val chosen: MutableState<Set<String>>? = null) {
     private val originalItems = items.toList()
     var items by mutableStateOf(originalItems)
         private set
@@ -145,10 +147,10 @@ class AppModel(val context: Context) {
     var incomingLink by mutableStateOf<Uri?>(null)
     var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
     var mediaReturnTarget by mutableStateOf<String?>(null); private set
-    fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
+    fun openPreview(item: DriveObject, siblings: List<DriveObject>, chosen: MutableState<Set<String>>? = null) {
         val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
         mediaReturnTarget = null
-        mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id })
+        mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id }, chosen)
     }
     fun closePreview() {
         mediaReturnTarget = mediaPreview?.let { it.items.getOrNull(it.page)?.id }

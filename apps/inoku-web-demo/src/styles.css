@@ -984,13 +984,21 @@ h1 {
 }
 
 .selection-check.inline {
-  position: static;
+  position: relative;
+  inset: auto;
   flex: 0 0 auto;
   width: 23px;
   height: 23px;
   border-color: #aeb7b1;
   background: white;
   color: white;
+}
+
+/* A near miss would open the file, so the box takes clicks around its edge too. */
+.selection-check.inline::before {
+  position: absolute;
+  inset: -10px;
+  content: "";
 }
 
 .selection-check.inline.checked {

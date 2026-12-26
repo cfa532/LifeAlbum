@@ -429,13 +429,25 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                     if (session.message != null) AlertDialog(onDismissRequest = { session.message = null },
                         title = { Text(L("LifeDrive")) }, text = { Text(session.message!!) },
                         confirmButton = { TextButton(onClick = { session.message = null }) { Text(L("OK")) } })
-                    if (!draggingToDismiss && controlsVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
+                    if (!draggingToDismiss && controlsVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp).padding(end = if (session.chosen == null) 0.dp else 60.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = close, modifier = Modifier.size(60.dp)) {
                             Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
                                 .background(Color.Black.copy(alpha = 0.35f), CircleShape), tint = Color.White.copy(alpha = 0.9f))
                         }
                         items.getOrNull(index)?.let { ViewerInfo(it, Modifier.weight(1f, fill = false)) }
+                    }
+                    // Stays while the other controls hide, so files can be ticked while paging.
+                    val chosen = session.chosen
+                    val current = items.getOrNull(index)
+                    if (chosen != null && current != null && !draggingToDismiss) {
+                        val ticked = current.id in chosen.value
+                        val label = if (ticked) L("Deselect") else L("Select")
+                        Box(Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(5.dp).size(60.dp), contentAlignment = Alignment.Center) {
+                            Checkbox(ticked, { chosen.value = if (ticked) chosen.value - current.id else chosen.value + current.id },
+                                Modifier.background(Color.Black.copy(alpha = 0.35f), CircleShape).semantics { contentDescription = label },
+                                colors = CheckboxDefaults.colors(uncheckedColor = Color.White))
+                        }
                     }
                 }
             }

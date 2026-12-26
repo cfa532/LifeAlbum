@@ -41,15 +41,16 @@ function toggleSelection(entry:NetworkEntry){if(batchBusy.value)return;const nex
 function selectPage(){const next=new Set(selectedPaths.value);for(const entry of paged.value)pageSelected.value?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
 let entryClickTimer:number|undefined;
 function clickEntry(entry:NetworkEntry){
-  if(selecting.value){toggleSelection(entry);return}
+  // While selecting, a file still opens; its tick box, here or in the preview, selects it.
+  if(selecting.value&&entry.folder){toggleSelection(entry);return}
   if(entryClickTimer)clearTimeout(entryClickTimer);
   entryClickTimer=window.setTimeout(()=>{entryClickTimer=undefined;activate(entry)},220);
 }
 function doubleClickEntry(entry:NetworkEntry){
   if(entryClickTimer){clearTimeout(entryClickTimer);entryClickTimer=undefined}
-  if(!selecting.value)activate(entry);
+  if(!selecting.value||!entry.folder)activate(entry);
 }
-function activate(entry:NetworkEntry){if(batchBusy.value)return;if(selecting.value)toggleSelection(entry);else void open(entry)}
+function activate(entry:NetworkEntry){if(batchBusy.value)return;if(selecting.value&&entry.folder)toggleSelection(entry);else void open(entry)}
 function copyNetworkSelection(chosen:NetworkEntry[]=selectedEntries.value){
   if(!drive.value||!chosen.length)return;
   emit("copy",{...drive.value},chosen.map(entry=>({...entry})));menuPath.value=null;
@@ -329,7 +330,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
         <div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Modified") }}</span><span>{{ t("Size") }}</span><span></span></div>
         <div v-for="entry in paged" :key="entry.path" class="file-row file-row-functional" :class="{selected:selectedPaths.has(entry.path)}" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
           <button class="row-main-button" :aria-pressed="selecting?selectedPaths.has(entry.path):undefined" @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)">
-            <span class="row-name"><span v-if="selecting" class="selection-check inline" :class="{checked:selectedPaths.has(entry.path)}"><Check v-if="selectedPaths.has(entry.path)" :size="13"/></span>
+            <span class="row-name"><span v-if="selecting" class="selection-check inline" :class="{checked:selectedPaths.has(entry.path)}" @click.stop="toggleSelection(entry)" @dblclick.stop><Check v-if="selectedPaths.has(entry.path)" :size="13"/></span>
               <span class="row-icon" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
                 <img v-if="thumbs[entry.path]" class="row-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
                 <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="28" />
@@ -350,6 +351,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
         <header class="preview-header">
           <div><small>{{ formatSize(preview.entry.size) }}</small><h2>{{ preview.entry.name }}</h2></div>
           <div class="preview-header-actions">
+            <button v-if="selecting" class="preview-action" role="checkbox" :aria-checked="selectedPaths.has(preview.entry.path)" :aria-label="t('Select')" @click="toggleSelection(preview.entry)"><span class="selection-check inline" :class="{checked:selectedPaths.has(preview.entry.path)}"><Check v-if="selectedPaths.has(preview.entry.path)" :size="13"/></span>{{ t("Select") }}</button>
             <button class="preview-action" :disabled="!!busy" @click="download(preview.entry)"><Download :size="18" />{{ t("Download") }}</button>
             <button class="preview-close" :aria-label="t('Close preview')" @click="closePreview"><X :size="23" /></button>
           </div>

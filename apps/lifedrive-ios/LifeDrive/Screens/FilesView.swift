@@ -332,8 +332,9 @@ struct FilesView: View {
                 viewerAction = nil
                 action?()
             }) { session in
-                MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
-                    guard case .file(let object) = item else { return [] }
+                MediaGalleryScreen(session: session, selectionID: $viewerSelectionID, chosen: selecting ? $chosen : nil) { item in
+                    // As in the list, selecting replaces the actions on a single file.
+                    guard !selecting, case .file(let object) = item else { return [] }
                     guard !model.isChangingFile(object.path, area: area) else { return [] }
                     return itemActions(for: object).map { action in
                         FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: action.destructive) {
@@ -608,7 +609,7 @@ struct FilesView: View {
         // tap itself.
         ZStack(alignment: .topTrailing) {
             cardControl(for: object)
-            if selecting && !model.isChangingFile(object.path, area: area) { box(for: object).padding(6) }
+            if selecting && !model.isChangingFile(object.path, area: area) { box(for: object) }
         }
     }
 
@@ -616,7 +617,7 @@ struct FilesView: View {
         let busy = itemIsBusy(object)
         // Keep the label's identity, including its loaded thumbnail, while opening.
         return itemControl(for: object, grid: true)
-            .allowsHitTesting(!selecting && !busy)
+            .allowsHitTesting(!busy)
             .overlay(alignment: .bottomTrailing) {
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -633,7 +634,7 @@ struct FilesView: View {
     private func rowControl(for object: DriveObject) -> some View {
         let busy = itemIsBusy(object)
         return itemControl(for: object, grid: false)
-            .allowsHitTesting(!selecting && !busy)
+            .allowsHitTesting(!busy)
             .overlay(alignment: .trailing) {
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -649,10 +650,14 @@ struct FilesView: View {
         .accessibilityHidden(true)
         .overlay {
             FileItemPressSurface(itemID: object.id, name: object.displayName,
-                                 isFolder: object.isFolder, actions: itemActions(for: object)) {
-                guard !selecting, !model.isChangingFile(object.path, area: area) else { return }
-                if object.isFolder { openingFolder = object }
-                else { open(object) }
+                                 isFolder: object.isFolder, actions: selecting ? [] : itemActions(for: object)) {
+                guard !model.isChangingFile(object.path, area: area) else { return }
+                // While selecting, a file still opens; its tick box, here or in the
+                // viewer, selects it. A folder is ticked, since opening it would
+                // leave the selection behind.
+                if !object.isFolder { open(object) }
+                else if selecting { chosen.formSymmetricDifference([object.id]) }
+                else { openingFolder = object }
             }
         }
     }
@@ -800,7 +805,8 @@ private struct SelectAllButton: View {
     }
 }
 
-/// The tick box a folder and both trash areas show beside an item while selecting.
+/// The tick box a folder, both trash areas and the full-screen viewer show for an item
+/// while selecting. Its touch area is larger than the box: a near miss opens the file.
 private struct SelectionBox: View {
     @Binding var chosen: Set<String>
     let id: String
@@ -824,8 +830,11 @@ private struct SelectionBox: View {
                     }
                 }
                 .frame(width: 22, height: 22)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(ticked ? L("Deselect") : L("Select"))
     }
 }
 
@@ -894,7 +903,7 @@ struct FileItemPressSurface: UIViewRepresentable {
             guard let button = gesture.view as? FileItemPressButton else { return }
             switch gesture.state {
             case .began:
-                guard let window = button.window else { return }
+                guard !actions.isEmpty, let window = button.window else { return }
                 button.didHold = true
                 button.isHighlighted = false
                 let menu = FileItemActionList(source: button, name: name, actions: actions)
@@ -1211,6 +1220,8 @@ struct MediaGallerySession: Identifiable {
 struct MediaGalleryScreen: View {
     @State private var items: [MediaGalleryItem]
     @Binding private var selectionID: String?
+    /// The list's ticked items while it is selecting; nil otherwise.
+    private let chosen: Binding<Set<String>>?
     let actions: (MediaGalleryItem) -> [FileItemMenuAction]
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -1222,11 +1233,12 @@ struct MediaGalleryScreen: View {
     @State private var controlsVisible = true
     @State private var controlsInteraction = 0
 
-    init(session: MediaGallerySession, selectionID: Binding<String?>,
+    init(session: MediaGallerySession, selectionID: Binding<String?>, chosen: Binding<Set<String>>? = nil,
          actions: @escaping (MediaGalleryItem) -> [FileItemMenuAction]) {
         let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
         _items = State(initialValue: items)
         _selectionID = selectionID
+        self.chosen = chosen
         originalItems = items
         self.actions = actions
         _index = State(initialValue: items.firstIndex(where: { $0.id == session.initial.id }) ?? 0)
@@ -1252,9 +1264,20 @@ struct MediaGalleryScreen: View {
                     Spacer(minLength: 0)
                 }
                 .padding(5)
+                .padding(.trailing, chosen == nil ? 0 : 60)
                 .opacity(controlsShown ? 1 : 0)
                 .allowsHitTesting(controlsShown)
                 .accessibilityHidden(!controlsShown)
+            }
+            .overlay(alignment: .topTrailing) {
+                // Stays while the other controls hide, so files can be ticked while paging.
+                if let chosen, let currentID, !draggingToDismiss {
+                    SelectionBox(chosen: chosen, id: currentID)
+                        .frame(width: 60, height: 60)
+                        .padding(5)
+                        // Below the volume control the system player keeps in this corner.
+                        .padding(.top, currentObject?.kind == "image" ? 0 : 56)
+                }
             }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast { ToastLabel(text: toast) }
@@ -2230,12 +2253,12 @@ struct TrashView: View {
                         ForEach(items) { object in
                             ZStack(alignment: .topTrailing) {
                                 FileItemLabel(object: object, grid: true, location: object.originalPath)
-                                    .onTapGesture { if selecting { toggle(object) } else { open(object) } }
+                                    .onTapGesture { if selecting && object.isFolder { toggle(object) } else { open(object) } }
                                     .contextMenu { if !selecting { actions(for: object) } }
                                     .accessibilityElement(children: .combine)
                                     .accessibilityAction(named: L("Restore")) { Task { await model.restore(object) } }
                                     .accessibilityAction(named: L("Delete permanently")) { purging = object }
-                                if selecting { SelectionBox(chosen: $chosen, id: object.id).padding(6) }
+                                if selecting { SelectionBox(chosen: $chosen, id: object.id) }
                             }
                             .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
                         }
@@ -2248,7 +2271,7 @@ struct TrashView: View {
                     ForEach(items) { object in
                         HStack(spacing: 12) {
                             FileItemLabel(object: object, grid: false, location: object.originalPath)
-                                .onTapGesture { if selecting { toggle(object) } else { open(object) } }
+                                .onTapGesture { if selecting && object.isFolder { toggle(object) } else { open(object) } }
                             if selecting { SelectionBox(chosen: $chosen, id: object.id) }
                         }
                         .contextMenu { if !selecting { actions(for: object) } }
@@ -2267,8 +2290,8 @@ struct TrashView: View {
             viewerAction = nil
             action?()
         }) { session in
-            MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
-                guard case .file(let object) = item, !model.isChangingFile(object.path, area: area) else { return [] }
+            MediaGalleryScreen(session: session, selectionID: $viewerSelectionID, chosen: selecting ? $chosen : nil) { item in
+                guard !selecting, case .file(let object) = item, !model.isChangingFile(object.path, area: area) else { return [] }
                 // The trash's own actions, run after the cover closes as in a folder.
                 return [
                     FileItemMenuAction(id: "restore", title: L("Restore"), icon: "arrow.uturn.backward") {

@@ -634,7 +634,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var snapshotContents by remember { mutableStateOf(false) }
     var folderDialog by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf<DriveObject?>(null) }
-    var selecting by remember { mutableStateOf(false) }; var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selecting by remember { mutableStateOf(false) }; val chosenState = remember { mutableStateOf<Set<String>>(emptySet()) }; var chosen by chosenState
     var batchAction by remember { mutableStateOf("") }
     // Items awaiting permanent deletion, and whether that is the whole trash (Empty Trash).
     var purging by remember { mutableStateOf<Pair<List<DriveObject>, Boolean>?>(null) }
@@ -792,7 +792,14 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (query.isNotEmpty()) Icons.Outlined.Search else if (deleted) Icons.Outlined.DeleteOutline else Icons.Outlined.Inbox)
         }
         else {
-            val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) { model.openPreview(it, visible.filter(Covers::kind)) } }
+            val toggle: (DriveObject) -> Unit = { chosen = if (it.id in chosen) chosen - it.id else chosen + it.id }
+            // While selecting, a file still opens; its checkbox, here or in the viewer, selects it.
+            // A folder is ticked, since opening it would leave the selection behind.
+            val open: (DriveObject) -> Unit = {
+                if (!it.folder) model.openPreview(it, visible.filter(Covers::kind), chosenState.takeIf { selecting })
+                else if (selecting) toggle(it)
+                else if (!deleted) { path = it.path; query = "" }
+            }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
@@ -804,7 +811,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     NetworkDriveTile(drive, true, model.identity?.manager == true, !selecting && !connectionActions.working, { openDriveID = drive.id },
                         { connectionActions.rename(drive) }, { connectionActions.remove(drive) })
                 }
-                items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { open(item) }, Modifier.align(Alignment.TopEnd)) } }
+                items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { toggle(item) }, Modifier.align(Alignment.TopEnd)) } }
                 }
             } else {
                 val state = listState
@@ -817,7 +824,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 }
                 items(visible, key = { it.id }) { item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (selecting) Checkbox(item.id in chosen, { open(item) })
+                        if (selecting) Checkbox(item.id in chosen, { toggle(item) })
                         Box(Modifier.weight(1f)) { FileTile(model, item, false, deleted, { open(item) }) { choose(item, it) } }
                     }
                     HorizontalDivider(Modifier.padding(start = if (selecting) 98.dp else 50.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)

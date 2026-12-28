@@ -4831,6 +4831,7 @@ button:disabled {
 .owner-auth-device > p:not(.eyebrow):not(.owner-auth-error) { margin: 0 0 24px; color: #68736a; line-height: 1.55; }
 .owner-auth-card .field-label { margin-top: 16px; }
 .owner-auth-card .field-label input { margin-top: 7px; }
+.owner-auth-card .field-label .field-help { margin-top: -4px; font-weight: 400; }
 .owner-auth-shield {
   width: 54px;
   height: 54px;

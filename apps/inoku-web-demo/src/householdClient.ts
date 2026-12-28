@@ -131,7 +131,14 @@ async function acceptResponse<T>(current: Saved, result: {success?: boolean; dat
 export async function beginBrowserPairing(label: string) {
   const nodeID = new URLSearchParams(location.search).get("n");
   if (nodeID) await useNode(nodeID);
-  const info = await runPublic<{node_id:string;app_id:string;transport_key:string;browser_pairing:number;browser_idle_seconds?:number}>("household_info");
+  const householdInfo = () => runPublic<{node_id:string;app_id:string;transport_key:string;browser_pairing:number;browser_idle_seconds?:number}>("household_info", {}, [], undefined, undefined, true);
+  // The remembered address may belong to a network this browser has left. As in
+  // householdCallOnce, a failed request there retires it; this read then runs once more.
+  const info = await householdInfo().catch(async error => {
+    if (!(error instanceof NodeTransportError) && await whoAnswersAtNode() !== "other") throw error;
+    await refreshNode();
+    return householdInfo();
+  });
   if (info.browser_pairing !== 1 || info.app_id !== LIFEDRIVE_APP_ID || (nodeID && info.node_id !== nodeID)) throw new Error(t("Update the node’s household service to enable browser pairing."));
   if (info.browser_idle_seconds !== 7*24*60*60) throw new Error(t("Update your node’s identity service to keep this browser paired for seven days of inactivity."));
   label = label.trim();

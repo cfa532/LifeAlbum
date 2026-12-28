@@ -2380,29 +2380,27 @@ provide("lifedrive-app", {
     <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
   </div>
   <div v-else-if="authState!=='authenticated'" class="owner-auth-shell">
-    <section class="owner-auth-card" aria-labelledby="owner-auth-title">
-      <label class="language-choice">{{ t("Language") }}<select :value="language" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label><div class="owner-auth-brand"><span class="brand-mark"><img :src="brandIcon" alt="" width="34" height="34" /></span><strong>{{ t("Inoku") }}</strong></div>
+    <section class="owner-auth-card" :aria-labelledby="authState==='checking'||pairingStored?'owner-auth-title':'owner-auth-brand'">
+      <label class="language-choice">{{ t("Language") }}<select :value="language" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label><div class="owner-auth-brand"><span class="brand-mark"><img :src="brandIcon" alt="" width="34" height="34" /></span><strong id="owner-auth-brand">{{ t("Inoku") }}</strong></div>
       <template v-if="authState==='checking'">
         <RefreshCw class="preview-spinner owner-auth-spinner" :size="30"/>
         <h1 id="owner-auth-title">{{ t("Opening your LifeDrive…") }}</h1>
         <p>{{ t("LifeDrive is checking this browser’s pairing with your node.") }}</p>
       </template>
       <div v-else class="owner-auth-device">
-        <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
-        <p class="eyebrow">{{ t("YOUR LIFEDRIVE") }}</p><h1 id="owner-auth-title">{{pairingStored?t("Reconnect to your drive"):t("Scan with your phone")}}</h1>
         <!-- The phone is the only way in. The browser holds no identity of the
              owner's: the phone approves this browser's own removable pairing. -->
         <template v-if="pairingStored">
+          <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
+          <p class="eyebrow">{{ t("YOUR LIFEDRIVE") }}</p><h1 id="owner-auth-title">{{ t("Reconnect to your drive") }}</h1>
           <p>{{ t("This browser is still paired. Reconnect when your node is available.") }}</p>
           <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
           <button class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="reopenPairing"><RefreshCw :size="17" :class="{'preview-spinner':authBusy}"/>{{authBusy?t("Connecting…"):t("Try reconnecting")}}</button>
           <button class="owner-auth-secondary" type="button" :disabled="authBusy" @click="pairingStored=false;authError=''">{{ t("Pair this browser again") }}</button>
         </template>
         <form v-else @submit.prevent="startPairing">
-          <p>{{ t("Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone.") }}</p>
           <template v-if="showPairNodeInput">
-            <label class="field-label">{{ t("Node ID") }}<input v-model="pairNodeId" autocomplete="off" autocapitalize="none" :spellcheck="false" required :disabled="authBusy||pairCodeReady"/></label>
-            <p class="field-help">{{ t("Copy the node ID from Settings on your phone.") }}</p>
+            <label class="field-label">{{ t("Node ID") }}<small class="field-help">{{ t("Copy the node ID from Settings on your phone.") }}</small><input v-model="pairNodeId" autocomplete="off" autocapitalize="none" :spellcheck="false" required :disabled="authBusy||pairCodeReady"/></label>
           </template>
           <label class="field-label">{{ t("This browser’s name") }}<input v-model="pairLabel" maxlength="80" autocomplete="off" required :disabled="authBusy||pairCodeReady"/></label>
           <canvas v-show="pairCodeReady" ref="pairCanvas" class="qr-login-code" width="232" height="232" role="img" :aria-label="t(&quot;Scan this pairing code with LifeDrive on your phone&quot;)"></canvas>

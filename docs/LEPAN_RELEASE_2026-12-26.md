@@ -55,7 +55,9 @@ Previous files: `deploy-backups/web-select-75980f88.0HAP9p` in the minipc root.
 Unsigned bundle: 35,849,842 bytes, SHA-256
 `d4a6cdaf5753147849dc6312695a7d8cc9a041a737d46c208dcee7d6f9197cb3`.
 
-## Apple App Store — Waiting for Review
+## Apple App Store — replaced by 0.7.38 on December 28
+
+Removed from review before Apple reviewed it; see `LEPAN_RELEASE_2026-12-28.md`.
 
 - Build 0.7.37 (130) uploaded at 19:05 (GMT+8). The export has the app and all
   three extensions signed `Apple Distribution: Chao Fang (96LBXG78A7)` with

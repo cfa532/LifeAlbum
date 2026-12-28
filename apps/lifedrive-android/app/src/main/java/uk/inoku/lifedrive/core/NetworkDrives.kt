@@ -47,11 +47,10 @@ fun networkEntry(drive: String, row: JSONObject): DriveObject {
 private fun hash(value: String) = hex(sha(value.toByteArray()))
 private fun JSONObject.spans(): List<LongArray> = optJSONArray("spans")?.let { a -> (0 until a.length()).map { a.getJSONArray(it).let { s -> longArrayOf(s.getLong(0), s.getLong(1)) } } } ?: emptyList()
 
-/** Modification dates on cache entries are explicit last-access timestamps. */
+/** Modification dates on cache entries are explicit last-access timestamps.
+ * Entries never expire by age; they leave only when the shared budget needs room. */
 internal object CacheRetention {
-    const val lifetime = 14L * 24 * 60 * 60 * 1000
     fun accessed(file: File): Long = if (file.isDirectory) maxOf(file.lastModified(), file.listFiles().orEmpty().maxOfOrNull { it.lastModified() } ?: 0L) else file.lastModified()
-    fun expired(file: File, now: Long = System.currentTimeMillis()) = file.exists() && now - accessed(file) > lifetime
     fun touch(file: File) { file.setLastModified(System.currentTimeMillis()) }
     fun size(file: File): Long = if (file.isFile) file.length() else file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
@@ -59,13 +58,16 @@ internal object CacheRetention {
 /**
  * Sparse bytes and the cover share one versioned entry. Incomplete files are
  * readable only through recorded ranges, never advertised as full copies.
- * Downloaded copies and listings share one 8 GB budget and expire after 14
- * idle days; a streaming read is never evicted within a minute of its last use.
+ * This object also keeps the one 8 GB budget every disposable cache shares.
+ * Content stays until the budget needs room, least recently used first; nothing
+ * is evicted within a minute of its last use.
  */
 object NetworkContentCache {
     @Volatile var generation = 0L
         private set
     private const val limit = 8_000_000_000L
+    /** Freed beyond the limit, so a full cache is not swept again on every write. */
+    private const val headroom = 64_000_000L
     private var written = 0L
     private var knownSize = 0L
     private var lastSweep = 0L
@@ -82,7 +84,6 @@ object NetworkContentCache {
 
     private fun record(context: Context, key: Key): List<LongArray>? {
         val directory = directory(context, key)
-        if (CacheRetention.expired(directory)) { directory.deleteRecursively(); return null }
         return runCatching {
             val saved = JSONObject(File(directory, "ranges.json").readText())
             if (saved.optString("scope") != key.scope || saved.optString("drive") != key.drive || saved.optString("path") != key.path ||
@@ -155,10 +156,8 @@ object NetworkContentCache {
         }
     }
 
-    @Synchronized fun touch(context: Context, key: Key) {
-        val directory = directory(context, key)
-        if (CacheRetention.expired(directory)) directory.deleteRecursively() else if (directory.exists()) CacheRetention.touch(directory)
-    }
+    /** Unlocked: renewing a timestamp must not wait for a write or a sweep. */
+    fun touch(context: Context, key: Key) = CacheRetention.touch(directory(context, key))
 
     @Synchronized fun forget(context: Context, scope: String, drive: String? = null) {
         generation++
@@ -171,12 +170,13 @@ object NetworkContentCache {
         return listOf(root(context), File(context.cacheDir, "network-downloads-v1")).all { !it.exists() || it.deleteRecursively() }
     }
 
+    /** Every cache reports what it stored here; it may start a sweep, so call it off the UI thread. */
     @Synchronized fun wrote(context: Context, bytes: Long = 0) {
         written += maxOf(0, bytes)
         if (knownSize + written > limit || written >= 32L * 1024 * 1024 || System.currentTimeMillis() - lastSweep > 60_000) sweep(context)
     }
 
-    /** One shared budget across content, downloaded copies and listings. Never visits uploads, exports or personal-file caches. */
+    /** One shared budget across all disposable content, covers, pages and listings. Never visits uploads, exports or provider edits. */
     private fun sweep(context: Context) {
         val now = System.currentTimeMillis()
         lastSweep = now; written = 0
@@ -185,10 +185,19 @@ object NetworkContentCache {
         for (base in listOf(root(context), File(context.cacheDir, "network-downloads-v1"))) {
             for (scope in base.listFiles().orEmpty()) for (drive in scope.listFiles().orEmpty()) drive.listFiles().orEmpty().forEach(::add)
         }
-        listings(context).walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.forEach(::add)
+        // Hidden files in these stores are writes in progress and verification marks.
+        val personal = context.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("drive-") || it.name.startsWith("video-") }
+        for (base in personal + listOf(listings(context), File(context.cacheDir, "chat-pages-v1"), File(context.cacheDir, "profile-avatars"),
+            File(context.filesDir, "covers"), File(context.filesDir, "text-peeks"))) {
+            base.walkTopDown().filter { it.isFile && !it.name.startsWith('.') }.forEach(::add)
+        }
         var total = entries.sumOf { it.third }
+        val target = if (total > limit) limit - headroom else limit
+        val retained = MediaLocalFiles.retained()
         for ((file, accessed, bytes) in entries.sortedBy { it.second }) {
-            if (!(now - accessed > CacheRetention.lifetime || total > limit)) continue
+            if (total <= target) break
+            // A shared-drive copy is evicted as its whole folder.
+            if (file in retained || retained.any { it.parentFile == file }) continue
             // A reader may have just been handed this entry; give it time to open it.
             if (now - accessed <= 60_000 || CacheRetention.accessed(file) != accessed) continue
             if (file.deleteRecursively()) total -= bytes
@@ -219,15 +228,8 @@ object NetworkListingCache {
             target.parentFile!!.mkdirs()
             val temporary = File.createTempFile(".listing-", ".tmp", target.parentFile)
             try { temporary.writeBytes(bytes); check(temporary.renameTo(target)) } finally { temporary.delete() }
-            bound(context)
             NetworkContentCache.wrote(context, bytes.size.toLong())
         }
-    }
-    /** On disk: at most 128 snapshots / 32 MiB; the oldest go first. */
-    private fun bound(context: Context) {
-        val files = root(context).walkTopDown().filter { it.isFile && it.name != "drives.json" && !it.name.startsWith('.') }.sortedBy { it.lastModified() }.toMutableList()
-        var bytes = files.sumOf { it.length() }
-        while (files.isNotEmpty() && (files.size > 128 || bytes > 32L * 1024 * 1024)) { val old = files.removeAt(0); bytes -= old.length(); old.delete() }
     }
     private fun remember(folder: Folder) {
         folders[key(folder.scope, folder.drive, folder.path)] = folder
@@ -236,7 +238,6 @@ object NetworkListingCache {
 
     @Synchronized fun folder(context: Context, scope: String, drive: String, path: String): List<DriveObject>? {
         val key = key(scope, drive, path); val target = file(context, scope, drive, path)
-        if (CacheRetention.expired(target)) { folders.remove(key); target.delete(); return null }
         if (target.exists()) CacheRetention.touch(target)
         folders[key]?.let { return it.entries }
         return runCatching {
@@ -257,7 +258,6 @@ object NetworkListingCache {
     private fun drivesFile(context: Context, scope: String) = File(directory(context, scope), "drives.json")
     @Synchronized fun drives(context: Context, scope: String): List<NetworkDrive>? {
         val target = drivesFile(context, scope)
-        if (CacheRetention.expired(target)) { connections.remove(scope); target.delete(); return null }
         if (target.exists()) CacheRetention.touch(target)
         connections[scope]?.let { return it }
         return runCatching {

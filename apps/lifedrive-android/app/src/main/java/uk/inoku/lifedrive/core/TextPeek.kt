@@ -30,7 +30,7 @@ object TextPeek {
         val key = "${identity.scope}:${hex(sha("text-v1:${item.area}:${item.readPath}:${item.cid}".toByteArray()))}"
         val target = File(directory(context, identity.scope), key.substringAfter(':'))
         synchronized(this) { if (item.cid.isNotEmpty()) {
-            memory.get(key)?.let { return it }
+            memory.get(key)?.let { CacheRetention.touch(target); return it }
             runCatching { if (target.isFile && target.length() <= 2048) target.readText() else null }.getOrNull()?.let {
                 memory.put(key, it); target.setLastModified(System.currentTimeMillis()); return it
             }
@@ -48,9 +48,7 @@ object TextPeek {
                 target.parentFile!!.mkdirs()
                 val temporary = File.createTempFile(".peek-", ".tmp", target.parentFile)
                 try { temporary.writeText(text); check(temporary.renameTo(target)) } finally { temporary.delete() }
-                // Each entry is at most 2 KiB; keep at most 1,024 on disk.
-                target.parentFile!!.listFiles().orEmpty().filter { !it.name.startsWith('.') }
-                    .sortedByDescending { it.lastModified() }.drop(1024).forEach { it.delete() }
+                NetworkContentCache.wrote(context, target.length())
             }
         } }
         return text

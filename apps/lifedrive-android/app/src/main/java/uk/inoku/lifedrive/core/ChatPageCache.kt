@@ -123,7 +123,7 @@ object ChatPageCache {
         val value=withContext(Dispatchers.IO){runCatching {
             val bytes=synchronized(diskLock){
                 val target=file(context,scope,name)
-                if(!target.isFile || CacheRetention.expired(target))return@withContext null
+                if(!target.isFile)return@withContext null
                 target.readBytes().also{CacheRetention.touch(target)}
             }
             codec.decode(JSONObject(ChatKeyStore(context).openPage(bytes,aad(scope,name)).toString(Charsets.UTF_8)))
@@ -149,21 +149,14 @@ object ChatPageCache {
                     try {
                         temporary.outputStream().use{it.write(bytes);it.fd.sync()}
                         check(temporary.renameTo(file(context,scope,name)))
-                        prune(directory,file(context,scope,name))
                     }finally{temporary.delete()}
                 }
+                NetworkContentCache.wrote(context,bytes.size.toLong())
             }
         }}
     }
     @Synchronized fun invalidate(){epoch++;memory.evictAll();pending.clear();ChatAvatarImages.clear()}
     fun clearFiles(context:Context):Boolean=synchronized(diskLock){val root=root(context);!root.exists()||root.deleteRecursively()}
-    private fun prune(root:File,keep:File) {
-        val files=root.listFiles().orEmpty().filter{it.isFile&&!it.name.startsWith('.')}.sortedBy{it.lastModified()}
-        var bytes=files.sumOf{it.length()}
-        for(file in files)if(file!=keep && (CacheRetention.expired(file)||bytes>512L*1024*1024)){
-            val length=file.length();if(file.delete())bytes-=length
-        }
-    }
 
     private fun archive(value:ChatArchive)=JSONObject().put("path",value.path)
         .put("key",JSONObject(value.keyFile.raw.toString())).put("index",JSONObject(value.index.raw.toString()))

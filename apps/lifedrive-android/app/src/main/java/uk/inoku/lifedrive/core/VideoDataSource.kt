@@ -16,14 +16,14 @@ import java.io.RandomAccessFile
  * that copy and never touches the node.
  */
 class VideoDataSource(
-    context: Context,
+    private val context: Context,
     identity: Credential,
     private val item: DriveObject,
     complete: File?,
     private val waiting: (Boolean) -> Unit,
 ) : MediaDataSource() {
     private val read = DriveClient(context, identity, item.area).ranges(item)
-    private val local = complete?.takeIf { it.isFile && it.length() == item.size }?.let { RandomAccessFile(it, "r") }
+    private val local = complete?.takeIf { it.isFile && it.length() == item.size }?.let { CacheRetention.touch(it); RandomAccessFile(it, "r") }
     private val pieces = VideoPieces.directory(context, identity, item)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -67,7 +67,7 @@ class VideoDataSource(
             }
             error(L("Unreachable"))
         }
-        VideoPieces.write(pieces, start, bytes)
+        VideoPieces.write(context, pieces, start, bytes)
         bytes
     }
 
@@ -112,13 +112,10 @@ class VideoDataSource(
 
 /**
  * Streamed video ranges kept on disk, one file per megabyte, named by offset.
- * Content-addressed by the file's CID, so a piece is never stale. Least
- * recently used pieces go first once the store passes its budget, the same
- * 512 MB iOS allows its file cache.
+ * Content-addressed by the file's CID, so a piece is never stale. Pieces
+ * count toward the 8 GB budget all caches share.
  */
 object VideoPieces {
-    private const val budget = 512L * 1024 * 1024
-
     fun directory(context: Context, identity: Credential, item: DriveObject): File? =
         // Shared-drive ranges are kept by the network cache, once.
         if (item.cid.isEmpty() || item.network) null
@@ -132,7 +129,7 @@ object VideoPieces {
         return runCatching { piece.readBytes().also { piece.setLastModified(System.currentTimeMillis()) } }.getOrNull()?.takeIf { it.size == count }
     }
 
-    fun write(directory: File?, start: Long, bytes: ByteArray) {
+    fun write(context: Context, directory: File?, start: Long, bytes: ByteArray) {
         directory ?: return
         runCatching {
             directory.mkdirs()
@@ -141,17 +138,7 @@ object VideoPieces {
                 temporary.writeBytes(bytes)
                 check(temporary.renameTo(File(directory, start.toString())))
             } finally { temporary.delete() }
-            prune(directory.parentFile!!)
-        }
-    }
-
-    private fun prune(root: File) {
-        val pieces = root.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().filter { piece -> !piece.name.startsWith('.') } }.sortedBy { it.lastModified() }
-        var bytes = pieces.sumOf { it.length() }
-        for (old in pieces) {
-            if (bytes <= budget) break
-            val length = old.length()
-            if (old.delete()) bytes -= length
+            NetworkContentCache.wrote(context, bytes.size.toLong())
         }
     }
 }

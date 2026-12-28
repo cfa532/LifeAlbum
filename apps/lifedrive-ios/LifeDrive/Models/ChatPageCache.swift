@@ -230,7 +230,7 @@ private actor ChatPageFiles {
         let url=file(scope,name)
         let associatedData=aad(scope,name)
         let value:T?=try? await ChatArchives.background(priority:priority) {
-            guard !CacheRetention.expired(url),let key=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount),
+            guard let key=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount),
                   let data=try? Data(contentsOf:url),let box=try? AES.GCM.SealedBox(combined:data),
                   let plain=try? AES.GCM.open(box,using:key,authenticating:associatedData),
                   let value=try? JSONDecoder().decode(type,from:plain) else{return nil}

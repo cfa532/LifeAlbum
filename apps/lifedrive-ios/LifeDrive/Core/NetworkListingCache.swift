@@ -35,7 +35,6 @@ actor NetworkListingCache {
     func folder(scope: String, drive: String, path: String) -> [NetworkEntry]? {
         let key = key(scope, drive, path)
         let url = file(scope, drive, path)
-        if CacheRetention.expired(url) { folders[key] = nil; try? FileManager.default.removeItem(at: url); return nil }
         CacheRetention.touch(url)
         if let cached = folders[key] { remember(cached); return cached.entries }
         guard let data = try? Data(contentsOf: file(scope, drive, path)), data.count <= 8 * 1024 * 1024,
@@ -61,7 +60,6 @@ actor NetworkListingCache {
     }
     func drives(scope: String) -> [NetworkDrive]? {
         let url = directory(scope).appendingPathComponent("drives.json")
-        if CacheRetention.expired(url) { connections[scope] = nil; try? FileManager.default.removeItem(at: url); return nil }
         CacheRetention.touch(url)
         if let cached = connections[scope] { return cached }
         guard let data = try? Data(contentsOf: directory(scope).appendingPathComponent("drives.json")),

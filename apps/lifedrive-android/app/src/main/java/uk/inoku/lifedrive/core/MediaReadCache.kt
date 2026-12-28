@@ -3,6 +3,7 @@ package uk.inoku.lifedrive.core
 import android.content.Context
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** A preview that had to read the original leaves it for the full-image viewer. */
 object MediaLocalFiles {
@@ -25,16 +26,9 @@ object MediaLocalFiles {
     fun lock(identity: Credential, item: DriveObject) =
         locks[((identity.scope + key(item)).hashCode() and Int.MAX_VALUE) % locks.size]
 
-    fun prune(context: Context, identity: Credential, keep: File, retained: Set<File> = emptySet()) {
-        val files = File(context.cacheDir, "drive-${identity.scope}").listFiles().orEmpty()
-            .flatMap { it.listFiles().orEmpty().filter { file -> file.isFile && !file.name.startsWith('.') } }
-            .sortedBy { it.lastModified() }
-        var bytes = files.sumOf { it.length() }
-        for (file in files) {
-            if (bytes <= 512L * 1024 * 1024) break
-            if (file == keep || file in retained) continue
-            val length = file.length()
-            if (file.delete()) bytes -= length
-        }
-    }
+    private val retained = ConcurrentHashMap<Any, Set<File>>()
+    /** Files an open gallery has prepared; the shared cache sweep skips them until released. */
+    fun retain(owner: Any, files: Set<File>) { retained[owner] = files }
+    fun release(owner: Any) { retained.remove(owner) }
+    fun retained(): Set<File> = retained.values.flatten().toSet()
 }

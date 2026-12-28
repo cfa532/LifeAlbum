@@ -268,7 +268,7 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
             check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
             if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
             val file = MediaLocalFiles.file(context, identity, cacheItem)
-            if (cacheable && file.isFile && file.length() == item.size && !CacheRetention.expired(file)) {
+            if (cacheable && file.isFile && file.length() == item.size) {
                 CacheRetention.touch(file)
                 return@withLock file.readBytes()
             }
@@ -283,7 +283,7 @@ class DriveClient(internal val context: Context, val identity: Credential, val a
                 if (!cacheable) return@withLock temporary.readBytes()
                 check(temporary.length() == item.size && temporary.renameTo(file)) { L("Incomplete file range") }
                 CacheRetention.touch(file)
-                MediaLocalFiles.prune(context, identity, file)
+                NetworkContentCache.wrote(context, item.size)
                 file.readBytes()
             } finally { temporary.delete() }
         }

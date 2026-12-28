@@ -7,7 +7,7 @@ import os
 /// right key and not merely a convenient one: it is derived from the bytes, so a
 /// hit is always the same file, a renamed or moved file keeps its cache entry,
 /// and an edited one misses rather than serving something stale. Disposable copies
-/// expire after 14 idle days and share the app’s 8 GB LRU budget.
+/// stay until the app’s shared 8 GB budget needs room; least recently used go first.
 ///
 /// The real name is preserved by storing each file inside a directory named for
 /// its CID. QuickLook infers a type from the extension, and a cache that renamed
@@ -34,7 +34,6 @@ actor FileCache {
         let lease = await pin(object)
         defer { withExtendedLifetime(lease) {} }
         let destination = location(for: object)
-        expire(destination)
         if FileManager.default.fileExists(atPath: destination.path) {
             touch(destination)
             return destination
@@ -113,7 +112,6 @@ actor FileCache {
         let expectedScope = HouseholdStore.cacheKey("media")
         let expectedGeneration = generation
         let cached = location(for: object)
-        expire(cached)
         let lease = await MediaCachePolicy.shared.lease(cached.deletingLastPathComponent())
         defer { withExtendedLifetime(lease) {} }
         if FileManager.default.fileExists(atPath: cached.path) {
@@ -152,7 +150,6 @@ actor FileCache {
     func adopt(_ file: URL, as object: DriveObject, expectedScope: String? = nil) {
         if let expectedScope, expectedScope != HouseholdStore.cacheKey("media") { return }
         let destination = location(for: object)
-        expire(destination)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             touch(destination)
             return
@@ -170,7 +167,6 @@ actor FileCache {
     /// a local file and never consults the network -- see VideoStream.
     func completedCopy(of object: DriveObject) -> URL? {
         let destination = location(for: object)
-        expire(destination)
         guard FileManager.default.fileExists(atPath: destination.path) else { return nil }
         touch(destination)
         return destination
@@ -184,7 +180,6 @@ actor FileCache {
     /// takes that name only once every byte is in it.
     func partialSlot(for object: DriveObject) throws -> (data: URL, index: URL) {
         let destination = location(for: object)
-        expire(destination)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         return (destination.appendingPathExtension("partial"),
@@ -199,7 +194,6 @@ actor FileCache {
               // the finished file this call was meant to produce.
               FileManager.default.fileExists(atPath: slot.data.path) else { return }
         let destination = location(for: object)
-        expire(destination)
         try? FileManager.default.removeItem(at: destination)
         guard (try? FileManager.default.moveItem(at: slot.data, to: destination)) != nil else { return }
         try? FileManager.default.removeItem(at: slot.index)
@@ -215,11 +209,6 @@ actor FileCache {
 
     func pin(_ object: DriveObject) async -> MediaCacheLease {
         await MediaCachePolicy.shared.lease(location(for: object).deletingLastPathComponent())
-    }
-
-    private func expire(_ file: URL) {
-        let entry = file.deletingLastPathComponent()
-        if CacheRetention.expired(entry) { try? FileManager.default.removeItem(at: entry) }
     }
 
     private func location(for object: DriveObject) -> URL {

@@ -24,7 +24,6 @@ final class AppModel: ObservableObject {
     /// Set by a completed pairing: once setup closes, Auto sync opens and asks to sync photos and videos.
     @Published var offerPhotoSync = false
     private var startupTask: Task<Void, Never>?
-    private var cacheMaintenance: Task<Void, Never>?
     enum Stage: Equatable {
         case checking
         case unpaired
@@ -870,16 +869,6 @@ final class AppModel: ObservableObject {
     func setForegroundActive(_ active: Bool) {
         guard isForeground != active else { return }
         isForeground = active
-        cacheMaintenance?.cancel()
-        cacheMaintenance = nil
-        if active {
-            cacheMaintenance = Task {
-                while !Task.isCancelled {
-                    await MediaCachePolicy.shared.sweep()
-                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                }
-            }
-        }
         observePhotoReceipts(active)
         NodeConnection.shared.setActive(active)
         if !active && !uploadBackground.isGranted {

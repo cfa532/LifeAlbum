@@ -54,10 +54,6 @@ actor TextPeek {
         let expectedGeneration = generation
         let key = HouseholdStore.cacheKey(object.storageKey)
         let file = diskRoot.appendingPathComponent(key)
-        if CacheRetention.expired(file) {
-            kept[key] = nil
-            try? FileManager.default.removeItem(at: file)
-        }
         if let kept = kept[key] { CacheRetention.touch(file); return kept }
         if failed.contains(key) { return nil }
         if let stored = try? String(contentsOf: diskRoot.appendingPathComponent(key), encoding: .utf8) {

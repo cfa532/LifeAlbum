@@ -198,29 +198,22 @@ final class NetworkPreviewStore: ObservableObject {
     private var originals: Set<String> = []
     private var unavailable: Set<String> = []
     private var generation = 0
-    private var accessed: [String: Date] = [:]
     init() { images.totalCostLimit = 16 * 1024 * 1024; images.countLimit = 160 }
     func cached(_ source: NetworkMediaSource) -> UIImage? {
-        if Date().timeIntervalSince(accessed[source.cacheKey] ?? .distantPast) > CacheRetention.lifetime {
-            images.removeObject(forKey: source.cacheKey as NSString)
-            accessed[source.cacheKey] = nil
-            return nil
-        }
         let image = images.object(forKey: source.cacheKey as NSString)
         if image != nil {
-            accessed[source.cacheKey] = Date()
             Task { await DownloadedContentCache.shared.touch(source.contentKey) }
         }
         return image
     }
-    func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:]; originals = []; revision += 1 }
+    func clear() { generation += 1; images.removeAllObjects(); unavailable = []; originals = []; revision += 1 }
     func rememberOriginal(_ image: UIImage, for source: NetworkMediaSource) async {
         let expectedGeneration = generation
         let cacheGeneration = await DownloadedContentCache.shared.generation
         let cover = await image.byPreparingThumbnail(ofSize: CGSize(width: 480, height: 480)) ?? image
         guard generation == expectedGeneration, !Task.isCancelled else { return }
         images.setObject(cover, forKey: source.cacheKey as NSString, cost: Int(cover.size.width * cover.size.height * 4))
-        originals.insert(source.cacheKey); unavailable.remove(source.cacheKey); accessed[source.cacheKey] = Date(); revision += 1
+        originals.insert(source.cacheKey); unavailable.remove(source.cacheKey); revision += 1
         if let data = cover.jpegData(compressionQuality: 0.8) {
             await DownloadedContentCache.shared.savePreview(data, key: source.contentKey, generation: cacheGeneration)
         }
@@ -248,7 +241,6 @@ final class NetworkPreviewStore: ObservableObject {
         if let data = await cache.preview(source.contentKey), let image = ThumbnailStore.imagePreview(in: data) {
             guard expectedGeneration == self.generation, !Task.isCancelled else { return nil }
             images.setObject(image, forKey: source.cacheKey as NSString)
-            accessed[source.cacheKey] = Date()
             return image
         }
         var result: UIImage?
@@ -281,7 +273,6 @@ final class NetworkPreviewStore: ObservableObject {
             guard expectedGeneration == self.generation else { return nil }
             if let result {
                 if originals.contains(source.cacheKey) { return cached(source) }
-                accessed[source.cacheKey] = Date()
                 images.setObject(result, forKey: source.cacheKey as NSString, cost: Int(result.size.width * result.size.height * 4))
                 if let data = result.jpegData(compressionQuality: 0.8) {
                     await cache.savePreview(data, key: source.contentKey, generation: generation)

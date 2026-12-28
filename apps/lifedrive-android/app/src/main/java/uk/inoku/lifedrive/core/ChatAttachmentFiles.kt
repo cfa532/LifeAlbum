@@ -34,7 +34,7 @@ object ChatAttachmentFiles {
             val directory=File(context.cacheDir,"drive-${identity.scope}/chat-$token").apply{mkdirs()}
             val target=File(directory,validName(item.fileName))
             val marker=File(directory,".verified.sha256")
-            if(target.isFile && target.length()==item.size && marker.isFile && marker.readText()==item.sha256 && !CacheRetention.expired(target)){
+            if(target.isFile && target.length()==item.size && marker.isFile && marker.readText()==item.sha256){
                 CacheRetention.touch(target);progress?.invoke(item.size,item.size);return@withLock target
             }
             val temporary=File(directory,".restore-${java.util.UUID.randomUUID()}")
@@ -57,7 +57,7 @@ object ChatAttachmentFiles {
                 currentCoroutineContext().ensureActive();checkIdentity()
                 check(temporary.renameTo(target)){L("Incomplete file range")}
                 marker.writeText(item.sha256);CacheRetention.touch(target)
-                MediaLocalFiles.prune(context,identity,target)
+                NetworkContentCache.wrote(context,item.size)
                 target
             }finally{temporary.delete()}
         }
@@ -71,7 +71,7 @@ object ChatAttachmentFiles {
         val token=hex(sha("$scope:${item.id}:${item.sha256}".toByteArray()))
         val target=File(File(context.cacheDir,"drive-${identity.scope}/chat-$token"),validName(item.fileName))
         val marker=File(target.parentFile,".verified.sha256")
-        if(target.isFile && target.length()==item.size && marker.isFile && marker.readText()==item.sha256 && !CacheRetention.expired(target)){
+        if(target.isFile && target.length()==item.size && marker.isFile && marker.readText()==item.sha256){
             CacheRetention.touch(target);target
         }else null
     }

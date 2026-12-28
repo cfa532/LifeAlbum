@@ -111,10 +111,6 @@ actor ThumbnailStore {
     func readyCover(for object: DriveObject) -> UIImage? {
         let key = cacheKey(for: object)
         let file = diskRoot.appendingPathComponent(key)
-        if CacheRetention.expired(file) {
-            cache.removeObject(forKey: key as NSString)
-            try? FileManager.default.removeItem(at: file)
-        }
         if let cached = cache.object(forKey: key as NSString) { CacheRetention.touch(file); return cached }
         guard let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
               let stored = Self.imagePreview(in: data) else { return nil }

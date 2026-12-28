@@ -35,14 +35,9 @@ actor DownloadedContentCache {
         directory(key).appendingPathComponent("content").appendingPathExtension((key.name as NSString).pathExtension)
     }
     func lease(_ key: Key) async -> MediaCacheLease { await MediaCachePolicy.shared.lease(directory(key)) }
-    func touch(_ key: Key) {
-        let folder = directory(key)
-        if CacheRetention.expired(folder) { try? FileManager.default.removeItem(at: folder) }
-        else { CacheRetention.touch(folder) }
-    }
+    func touch(_ key: Key) { CacheRetention.touch(directory(key)) }
     private func record(_ key: Key) -> Record? {
         let directory = directory(key)
-        if CacheRetention.expired(directory) { try? FileManager.default.removeItem(at: directory); return nil }
         guard let data = try? Data(contentsOf: directory.appendingPathComponent("ranges.json")),
               let record = try? JSONDecoder().decode(Record.self, from: data), record.key == key,
               record.spans.allSatisfy({ $0.start >= 0 && $0.end > $0.start && $0.end <= key.size }) else { return nil }

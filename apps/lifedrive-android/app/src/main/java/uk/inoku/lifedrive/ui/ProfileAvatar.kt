@@ -89,7 +89,7 @@ internal object ProfileAvatarCache {
     /** The photo's bytes from the local cache, else from [fetch], which are then cached. */
     suspend fun data(context: android.content.Context, cid: String, fetch: suspend () -> ByteArray): ByteArray {
         val file = java.io.File(java.io.File(context.cacheDir, "profile-avatars"), cid)
-        if (file.isFile) return file.readBytes()
+        if (file.isFile) return file.readBytes().also { CacheRetention.touch(file) }
         val data = fetch()
         file.parentFile?.mkdirs()
         val partial = java.io.File(file.parentFile, "$cid.partial")

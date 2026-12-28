@@ -316,12 +316,14 @@ exercises were run for this change.
 
 **Cache.** Ranges, covers, downloaded copies and listings are scoped to the account,
 connection, path, version and size, and a changed file reads as a refresh error rather
-than mixed ranges. They share an 8 GB budget and expire after 14 idle days; access
-renews an entry, and the least recently used go first. Entries used in the last minute
-are never evicted, in place of iOS's explicit leases, so a long pause on a stream can
-in principle lose it when the budget is exceeded. Removing a connection or forgetting
+than mixed ranges. They share one 8 GB (8,000,000,000-byte) budget with every
+other disposable cache (opened files, video pieces, chat pages, covers, text
+previews) and never expire by age; access renews an entry, and the least recently
+used go first when new content needs room. Files prepared by an open gallery and
+entries used in the last minute are never evicted; a long pause on a stream can in
+principle lose its ranges when the budget is exceeded. Removing a connection or forgetting
 the identity discards its content; **Clear cache** clears the content and downloads
-but not listings. Android's existing personal-file caches keep their own limits.
+but not listings.
 
 **Remote access.** The node is reached over mobile data as it is from Wi-Fi. Node
 routes are discarded when the default network changes and any search in progress is

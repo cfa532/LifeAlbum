@@ -34,7 +34,7 @@ object CoverCache {
     }
     private val originals = mutableSetOf<String>()
     private fun key(scope: String, item: DriveObject) = "$scope:${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}"
-    // Keep the bounded thumbnail store alongside the saved listing. Android may
+    // Keep the thumbnail store alongside the saved listing. Android may
     // aggressively evict cacheDir between launches on a nearly full device.
     private fun directory(context: Context, scope: String) = File(context.filesDir, "covers/$scope")
     private fun file(context: Context, scope: String, item: DriveObject) = File(directory(context, scope), key(scope, item).substringAfter(':'))
@@ -43,7 +43,10 @@ object CoverCache {
     @Synchronized fun load(context: Context, scope: String, item: DriveObject): Bitmap? {
         if (item.cid.isEmpty()) return null
         val key = key(scope, item)
-        memory.get(key)?.let { return it }
+        memory.get(key)?.let {
+            if (item.network) NetworkContentCache.touch(context, NetworkContentCache.key(scope, item)) else CacheRetention.touch(file(context, scope, item))
+            return it
+        }
         return runCatching {
             if (item.network) {
                 val bytes = NetworkContentCache.preview(context, NetworkContentCache.key(scope, item)) ?: return@runCatching null
@@ -81,13 +84,7 @@ object CoverCache {
                 temporary.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 check(temporary.renameTo(file(context, scope, item)))
             } finally { temporary.delete() }
-            val covers = directory.listFiles().orEmpty().filter { !it.name.startsWith('.') }.sortedBy { it.lastModified() }
-            var bytes = covers.sumOf { it.length() }
-            for (old in covers) {
-                if (bytes <= 64 * 1024 * 1024L) break
-                val length = old.length()
-                if (old.delete()) bytes -= length
-            }
+            NetworkContentCache.wrote(context, file(context, scope, item).length())
         }
     }
 

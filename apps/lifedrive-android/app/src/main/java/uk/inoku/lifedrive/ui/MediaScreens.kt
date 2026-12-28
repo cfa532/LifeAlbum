@@ -654,14 +654,13 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
     private val identity = model.identity
     private val jobs = mutableMapOf<String, Deferred<Result<PreparedMedia?>>>()
     private val prepared = mutableStateMapOf<String, PreparedMedia>()
-    private var retained = emptySet<File>()
 
     private fun key(item: DriveObject) = "${item.id}:${item.cid}:${item.size}"
     private val progress = mutableStateMapOf<String, Float>()
     fun progress(item: DriveObject): Float? = progress[key(item)]
     fun ready(item: DriveObject): PreparedMedia? = prepared[key(item)]
 
-    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); prepared.clear(); progress.clear() }
+    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); prepared.clear(); progress.clear(); MediaLocalFiles.release(this) }
 
     suspend fun load(item: DriveObject): PreparedMedia {
         val ready = ready(item)
@@ -703,7 +702,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
                 var lastPercent = -1
                 val result = MediaReadPriority.read {
                     val file = if (cachedOnly) withContext(Dispatchers.IO) {
-                        model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }
+                        model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }?.also { CacheRetention.touch(it) }
                     } else model.localCopy(item, reportProgress = false, progress = { received,total ->
                         val next = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f
                         val percent = (next * 100).toInt()
@@ -732,8 +731,6 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
                 if (result == null) return@async Result.success(null)
                 prepared[key] = result
                 android.util.Log.i("LifeDrivePreload", "Media ready: image=${result.bitmap != null}, file=${downloaded - started}ms, decode=${android.os.SystemClock.elapsedRealtime() - downloaded}ms")
-                val keep = retained
-                withContext(Dispatchers.IO) { MediaLocalFiles.prune(model.context, held, result.file, keep) }
                 Result.success(result)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 android.util.Log.w("LifeDrivePreload", "Media preparation failed: ${e.javaClass.simpleName}")
@@ -761,7 +758,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
             if (key !in wanted || (key != selectedKey && jobs[key]?.isCompleted == false)) jobs.remove(key)?.cancel()
         }
         for (key in prepared.keys.toList()) if (key !in wanted) prepared.remove(key)
-        retained = window.map { model.localCopyFile(held, it) }.toSet()
+        MediaLocalFiles.retain(this, window.map { model.localCopyFile(held, it) }.toSet())
         previous.filter { it.mime.startsWith("image/") }.forEach { start(it, cachedOnly = true) }
         if (loadedItem != current.id) return
         // Neighbors may reuse disk copies; only the selected page downloads an original.

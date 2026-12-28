@@ -1065,10 +1065,9 @@ clears these downloads, while leaving source files, upload snapshots and exports
 alone.
 
 Disposable content and network listings share an 8 GB (8,000,000,000-byte) disk
-budget. Access renews an entry's timestamp. Entries unused for more than 14 days
-expire; exceeding the size budget evicts the least recently accessed entries
-first. Maintenance runs on foreground entry, each minute while active, and during
-cache writes. Active transfers and players hold leases so cleanup cannot remove
+budget. Access renews an entry's timestamp. Entries never expire by age: they stay
+until new content takes the cache over the budget, then the least recently
+accessed go first. Maintenance runs only with cache writes. Active transfers and players hold leases so cleanup cannot remove
 their files; protected content can temporarily exceed the budget until released.
 
 ## Background network downloads (2026-10-23)

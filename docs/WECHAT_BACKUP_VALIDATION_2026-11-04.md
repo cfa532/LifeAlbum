@@ -229,8 +229,8 @@ matches its fingerprint. Shared avatar tables are serialized once per account,
 rather than once per conversation. Clearing the cache and signing out clear
 page memory and disk snapshots; an epoch rejects late writes from earlier
 requests. Snapshots live in disposable cache storage and may be evicted, while
-node backups are unaffected. iOS shares its existing media-cache budget;
-Android limits disposable page snapshots to 512 MiB with normal cache expiry.
+node backups are unaffected. On both apps they share the 8 GB media-cache
+budget and leave only when it needs room, least recently used first.
 
 Both native builds compile. Device installation is limited to cPhone while
 Mate30 remains disconnected. No automated test suite was run for this update.

@@ -1,17 +1,16 @@
 import Foundation
 
 /// Modification dates on cache entries are explicit last-access timestamps.
+/// Entries never expire by age; they leave only when the shared budget needs room.
 enum CacheRetention {
-    static let lifetime: TimeInterval = 14 * 24 * 60 * 60
     static func accessed(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
-    static func expired(_ url: URL, now: Date = Date()) -> Bool { now.timeIntervalSince(accessed(url)) > lifetime }
     static func touch(_ url: URL) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path) }
 }
 
 /// A live transfer/player owns its lease. Releasing it makes the bytes eligible
-/// for normal expiry and LRU cleanup, without changing their last-access date.
+/// for normal LRU cleanup, without changing their last-access date.
 final class MediaCacheLease: Sendable {
     private let id: UUID
     init(id: UUID) { self.id = id }
@@ -43,7 +42,7 @@ actor MediaCachePolicy {
 
     /// One shared budget across disposable content and listing caches. Never
     /// visits uploads, exports, Documents, Photos or the original shared drive.
-    func sweep() {
+    private func sweep() {
         let now = Date()
         lastSweep = now; written = 0
         var entries: [(url: URL, accessed: Date, bytes: Int64)] = []
@@ -63,7 +62,7 @@ actor MediaCachePolicy {
         var total = entries.reduce(Int64(0)) { $0 + $1.bytes }
         let pinned = Set(leases.values)
         for entry in entries.sorted(by: { $0.accessed < $1.accessed }) {
-            guard CacheRetention.expired(entry.url, now: now) || total > limit else { continue }
+            guard total > limit else { break }
             guard !pinned.contains(entry.url.standardizedFileURL) else { continue }
             // A decoder/export may have just received a cache URL; give it time
             // to open the file. Live streams additionally hold explicit leases.

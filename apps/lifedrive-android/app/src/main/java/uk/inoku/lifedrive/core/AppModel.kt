@@ -494,6 +494,7 @@ class AppModel(val context: Context) {
             context.getSharedPreferences("file-copies-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("metadata-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
             File(context.cacheDir, "drive-${held.scope}").deleteRecursively()
+            File(context.cacheDir, "video-${held.scope}").deleteRecursively()
             CoverCache.forget(context, held.scope)
             TextPeek.forget(context, held.scope)
             NetworkListingCache.forget(context, held.scope)
@@ -1072,7 +1073,7 @@ class AppModel(val context: Context) {
                     check(store.load()?.scope == held.scope) { L("This file belongs to another identity") }
                     if (cacheGeneration != MediaLocalFiles.generation) throw CancellationException("Cache cleared")
                     check(partial.renameTo(file)) { L("Could not keep the downloaded file") }
-                    if (item.network) NetworkContentCache.wrote(context, item.size)
+                    NetworkContentCache.wrote(context, item.size)
                 } finally { partial.delete() }
             }
             file.setLastModified(System.currentTimeMillis())

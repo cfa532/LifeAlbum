@@ -2381,7 +2381,7 @@ provide("lifedrive-app", {
   </div>
   <div v-else-if="authState!=='authenticated'" class="owner-auth-shell">
     <section class="owner-auth-card" :aria-labelledby="authState==='checking'||pairingStored?'owner-auth-title':'owner-auth-brand'">
-      <label class="language-choice">{{ t("Language") }}<select :value="language" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label><div class="owner-auth-brand"><span class="brand-mark"><img :src="brandIcon" alt="" width="34" height="34" /></span><strong id="owner-auth-brand">{{ t("Inoku") }}</strong></div>
+      <div class="owner-auth-brand"><span class="brand-mark"><img :src="brandIcon" alt="" width="34" height="34" /></span><strong id="owner-auth-brand">{{ t("Inoku") }}</strong><select class="language-choice" :aria-label="t(&quot;Language&quot;)" :value="language" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></div>
       <template v-if="authState==='checking'">
         <RefreshCw class="preview-spinner owner-auth-spinner" :size="30"/>
         <h1 id="owner-auth-title">{{ t("Opening your LifeDrive…") }}</h1>

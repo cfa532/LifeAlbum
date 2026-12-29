@@ -672,7 +672,6 @@
   "New connection": "新建连接",
   "New device": "新设备",
   "New folder": "新建文件夹",
-  "New uploads will appear here while they are being saved.": "新上传的文件在保存过程中会显示在这里。",
   "Next file": "下一个文件",
   "Next item": "下一个项目",
   "Next page": "下一页",
@@ -682,7 +681,6 @@
   "No backed-up files are listed in this folder.": "此文件夹中没有列出的备份文件。",
   "No backups listed": "没有备份",
   "No chats match “{0}”.": "没有与“{0}”匹配的聊天。",
-  "No completed uploads in this browser.": "此浏览器中没有已完成的上传。",
   "No downloads yet": "暂无下载",
   "No file ticket returned": "未返回文件访问票据",
   "No files": "没有文件",
@@ -1672,5 +1670,9 @@
   "The converted video could not be saved.": "转换后的视频无法保存。",
   "Copy to": "复制到",
   "{0} file{1} added to the upload queue.": "已将 {0} 个文件加入上传队列。",
-  "Connection lost. Retrying automatically…": "连接中断，正在自动重试…"
+  "Connection lost. Retrying automatically…": "连接中断，正在自动重试…",
+  "Uploads and network drive downloads appear here while they run.": "上传和网络驱动器下载在进行时会显示在这里。",
+  "No completed transfers in this browser.": "此浏览器中没有已完成的传输。",
+  "Downloaded": "已下载",
+  "{0} · Downloaded": "{0} · 已下载"
 }

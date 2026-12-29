@@ -672,7 +672,6 @@
   "New connection": "新規接続",
   "New device": "新しいデバイス",
   "New folder": "新規フォルダ",
-  "New uploads will appear here while they are being saved.": "新しいアップロードは、保存中にここに表示されます。",
   "Next file": "次のファイル",
   "Next item": "次の項目",
   "Next page": "次のページ",
@@ -682,7 +681,6 @@
   "No backed-up files are listed in this folder.": "このフォルダにはバックアップされたファイルがありません。",
   "No backups listed": "バックアップがありません",
   "No chats match “{0}”.": "「{0}」に一致するチャットはありません。",
-  "No completed uploads in this browser.": "このブラウザで完了したアップロードはありません。",
   "No downloads yet": "ダウンロードはまだありません",
   "No file ticket returned": "ファイルのアクセスチケットが返されませんでした",
   "No files": "ファイルがありません",
@@ -1672,5 +1670,9 @@
   "The converted video could not be saved.": "変換した動画を保存できませんでした。",
   "Copy to": "コピー先",
   "{0} file{1} added to the upload queue.": "{0}個のファイルをアップロード待ちに追加しました。",
-  "Connection lost. Retrying automatically…": "接続が切れました。自動的に再試行しています…"
+  "Connection lost. Retrying automatically…": "接続が切れました。自動的に再試行しています…",
+  "Uploads and network drive downloads appear here while they run.": "アップロードとネットワークドライブのダウンロードは、実行中にここに表示されます。",
+  "No completed transfers in this browser.": "このブラウザで完了した転送はありません。",
+  "Downloaded": "ダウンロード済み",
+  "{0} · Downloaded": "{0} · ダウンロード済み"
 }

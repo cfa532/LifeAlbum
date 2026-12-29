@@ -672,7 +672,6 @@
   "New connection": "新增連線",
   "New device": "新裝置",
   "New folder": "新增資料夾",
-  "New uploads will appear here while they are being saved.": "新上傳的檔案在儲存過程中會顯示在這裡。",
   "Next file": "下一個檔案",
   "Next item": "下一個項目",
   "Next page": "下一頁",
@@ -682,7 +681,6 @@
   "No backed-up files are listed in this folder.": "此資料夾中沒有列出的備份檔案。",
   "No backups listed": "沒有備份",
   "No chats match “{0}”.": "沒有與「{0}」相符的聊天。",
-  "No completed uploads in this browser.": "此瀏覽器中沒有已完成的上傳。",
   "No downloads yet": "尚無下載",
   "No file ticket returned": "未傳回檔案存取票證",
   "No files": "沒有檔案",
@@ -1672,5 +1670,9 @@
   "The converted video could not be saved.": "轉換後的影片無法儲存。",
   "Copy to": "複製到",
   "{0} file{1} added to the upload queue.": "已將 {0} 個檔案加入上傳佇列。",
-  "Connection lost. Retrying automatically…": "連線中斷，正在自動重試…"
+  "Connection lost. Retrying automatically…": "連線中斷，正在自動重試…",
+  "Uploads and network drive downloads appear here while they run.": "上傳和網路磁碟機下載在進行時會顯示在這裡。",
+  "No completed transfers in this browser.": "此瀏覽器中沒有已完成的傳輸。",
+  "Downloaded": "已下載",
+  "{0} · Downloaded": "{0} · 已下載"
 }

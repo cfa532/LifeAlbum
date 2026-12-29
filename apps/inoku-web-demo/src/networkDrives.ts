@@ -126,21 +126,25 @@ function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = name; link.style.display = "none"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// The Transfers page lists each download with its progress (App.vue).
+export type DownloadRow = { progress: (done: number, total: number) => void; end: (status: "complete" | "failed" | "cancelled") => void };
+export type TrackDownload = (download: { name: string; size: number; folder: boolean; id?: string; cancel?: () => void }) => DownloadRow;
+
 // The address of a file, or of a folder's ZIP64, that the node streams from its HTTPS download
 // port straight to the browser, as Files and share links do. Null on a node without that port
 // (or too old to offer it here); the caller then uses downloadNetworkEntry.
-export async function networkStreamUrl(drive: NetworkDrive, entry: NetworkEntry, signal: AbortSignal): Promise<{ url: string; name: string } | null> {
+export async function networkStreamUrl(drive: NetworkDrive, entry: NetworkEntry, signal: AbortSignal): Promise<{ url: string; name: string; id?: string } | null> {
   const origin = nodeStreams ? await nodeHTTPSDownloadOrigin(signal) : "";
   if (!origin) return null;
-  const reply = await householdCall<{ ticket: string; name: string }>("network.download", { id: drive.id, path: entry.path, version: entry.version }, undefined, false, signal);
-  return { url: relayDownloadUrl(origin, reply.ticket), name: reply.name };
+  const reply = await householdCall<{ ticket: string; name: string; id?: string }>("network.download", { id: drive.id, path: entry.path, version: entry.version }, undefined, false, signal);
+  return { url: relayDownloadUrl(origin, reply.ticket), name: reply.name, id: reply.id };
 }
 
 // Saves a file, or a folder as a stored ZIP (zipArchive.ts), assembled in the browser from
 // bounded reads. Used by the owner's drive view and by public network shares alike.
-export async function downloadNetworkEntry(source: NetworkSource, entry: NetworkEntry, status: (message: string) => void, signal: AbortSignal): Promise<void> {
+export async function downloadNetworkEntry(source: NetworkSource, entry: NetworkEntry, status: (message: string) => void, signal: AbortSignal, progress: (done: number, total: number) => void = () => {}): Promise<void> {
   if (!entry.folder) {
-    saveBlob(await readNetworkFile(source, entry, (done, total) => status(t("Downloading {0} · {1}%", entry.name, Math.round(done / Math.max(1, total) * 100))), signal), entry.name);
+    saveBlob(await readNetworkFile(source, entry, (done, total) => { progress(done, total); status(t("Downloading {0} · {1}%", entry.name, Math.round(done / Math.max(1, total) * 100))); }, signal), entry.name);
     return;
   }
   // List the whole tree first: a folder too large for one ZIP is refused
@@ -159,12 +163,14 @@ export async function downloadNetworkEntry(source: NetworkSource, entry: Network
   status(t("Preparing file…"));
   await list(entry, entry.name);
   if (!zipFits(items)) throw new ZipTooLarge();
-  const zip = new ZipBuilder();
+  const zip = new ZipBuilder(), total = items.reduce((sum, item) => sum + item.size, 0);
+  let finished = 0;
   for (const item of items) {
     signal.throwIfAborted();
     if (item.directory) { zip.addDirectory(item.path, modifiedAt(item.entry) || Date.now()); continue; }
     status(t("Preparing {0}…", item.entry.name));
-    await zip.addFile(item.path, await readNetworkFile(source, item.entry, () => {}, signal), modifiedAt(item.entry) || Date.now());
+    await zip.addFile(item.path, await readNetworkFile(source, item.entry, done => progress(finished + done, total), signal), modifiedAt(item.entry) || Date.now());
+    finished += item.size;
   }
   saveBlob(zip.finish(), `${entry.name}.zip`);
 }

@@ -7,7 +7,7 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, unsupportedBrowserVideo, type Kind } from "./fileVisuals";
-import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkStreamUrl, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkStreamUrl, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry, type TrackDownload } from "./networkDrives";
 import { ZipTooLarge } from "./zipArchive";
 import { startNodeDownload } from "./leitherRuntime";
 import FileGridCard from "./FileGridCard.vue";
@@ -18,6 +18,7 @@ import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import ZoomableImage from "./ZoomableImage.vue";
 import { imageDisplayUrl } from "./mediaDownload";
 
+const props = defineProps<{ track: TrackDownload }>();
 const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]]; share: [drive:NetworkDrive, entry:NetworkEntry] }>();
 const drives = ref<NetworkDrive[]>([]);
 const drivesLoading = ref(true), drivesError = ref("");
@@ -66,8 +67,16 @@ async function downloadEntry(current:NetworkDrive,entry:NetworkEntry,stream=fals
   try{
     const streamed=stream?await networkStreamUrl(current,entry,signal):null;
     signal.throwIfAborted();
-    if(streamed){startNodeDownload(streamed.url,streamed.name);return true}
-    await downloadNetworkEntry(driveSource(current),entry,message=>{busy.value=message},signal);return false;
+    if(streamed){
+      startNodeDownload(streamed.url,streamed.name);
+      // The bytes never reach this page; the node reports how far they have got.
+      if(streamed.id)props.track({name:streamed.name,size:entry.folder?0:entry.size,folder:entry.folder,id:streamed.id});
+      return true;
+    }
+    const row=props.track({name:entry.name,size:entry.folder?0:entry.size,folder:entry.folder,cancel:()=>task.abort()});
+    try{await downloadNetworkEntry(driveSource(current),entry,message=>{busy.value=message},signal,row.progress);row.end("complete")}
+    catch(failure){row.end(wasCancelled(failure)?"cancelled":"failed");throw failure}
+    return false;
   }finally{if(downloadTask.value===task)downloadTask.value=null}
 }
 // A cancelled download is not a failure to explain; the error names no cause worth showing.

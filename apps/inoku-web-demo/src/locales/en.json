@@ -672,7 +672,6 @@
   "New connection": "New connection",
   "New device": "New device",
   "New folder": "New folder",
-  "New uploads will appear here while they are being saved.": "New uploads will appear here while they are being saved.",
   "Next file": "Next file",
   "Next item": "Next item",
   "Next page": "Next page",
@@ -682,7 +681,6 @@
   "No backed-up files are listed in this folder.": "No backed-up files are listed in this folder.",
   "No backups listed": "No backups listed",
   "No chats match “{0}”.": "No chats match “{0}”.",
-  "No completed uploads in this browser.": "No completed uploads in this browser.",
   "No downloads yet": "No downloads yet",
   "No file ticket returned": "No file ticket returned",
   "No files": "No files",
@@ -1672,5 +1670,9 @@
   "The converted video could not be saved.": "The converted video could not be saved.",
   "Copy to": "Copy to",
   "{0} file{1} added to the upload queue.": "{0} file{1} added to the upload queue.",
-  "Connection lost. Retrying automatically…": "Connection lost. Retrying automatically…"
+  "Connection lost. Retrying automatically…": "Connection lost. Retrying automatically…",
+  "Uploads and network drive downloads appear here while they run.": "Uploads and network drive downloads appear here while they run.",
+  "No completed transfers in this browser.": "No completed transfers in this browser.",
+  "Downloaded": "Downloaded",
+  "{0} · Downloaded": "{0} · Downloaded"
 }

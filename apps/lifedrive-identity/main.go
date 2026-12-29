@@ -468,7 +468,7 @@ func failure(w http.ResponseWriter, err error) {
 // fullscreen media download.
 func volatileReadRequest(op string) bool {
 	switch op {
-	case "network.list", "network.browse", "network.read", "network.preview", "network.previews",
+	case "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.download_status",
 		"file_read", "file_get_info", "file.ticket", "access_check",
 		"drive_list", "drive_search", "trash_list", "thumbnails", "video_poster",
 		"identity.get", "profile_get", "content.state", "storage_get",
@@ -755,6 +755,10 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return s.createNetworkShare(u, d, r.Values)
 	case "network.download":
 		return s.ownerNetworkDownload(u, d, r.Values)
+	case "network.download_status":
+		return s.networkDownloadStatus(u, d, r.Values)
+	case "network.download_cancel":
+		return s.cancelNetworkDownload(u, d, r.Values)
 	case "network.import", "network.import_step":
 		return s.networkImport(u, d, r)
 	case "network.import_folder":

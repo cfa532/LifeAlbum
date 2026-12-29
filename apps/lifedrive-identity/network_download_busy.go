@@ -73,7 +73,7 @@ func (s *service) acquireNetworkDownload(ctx context.Context, ticket string, str
 		if err := s.allowNetworkDownload(d); err != nil {
 			return err
 		}
-		stream.downloader = d.downloader()
+		stream.downloader, stream.download = d.downloader(), d
 		if !s.admitDownloadStream(stream) {
 			return errNetworkBusy
 		}
@@ -87,6 +87,7 @@ func (s *service) acquireNetworkDownload(ctx context.Context, ticket string, str
 // reads through. cancel cuts it when a newcomer needs its session.
 type downloadStream struct {
 	downloader string // the visitor's viewer token, or the owner's device
+	download   *networkDownload
 	cancel     context.CancelFunc
 }
 

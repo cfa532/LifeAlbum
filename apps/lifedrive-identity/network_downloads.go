@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hirochachacha/go-smb2"
@@ -47,6 +49,13 @@ type networkDownload struct {
 	modified time.Time
 	expires  int64 // guarded by service.mu
 	streams  int   // guarded by service.mu
+	stopped  int64 // when the last stream ended; guarded by service.mu
+
+	// How far the stream has got, for the Transfers page (networkDownloadStatus).
+	// sent is the position in the file or ZIP the latest stream has written up to,
+	// so a resumed download continues from where it resumed.
+	sent, total   atomic.Int64
+	started, done atomic.Bool
 
 	planMu sync.Mutex
 	plan   *zipPlan // a folder's archive layout, listed on first use
@@ -178,10 +187,74 @@ func (s *service) addNetworkDownload(d *networkDownload, rootName string, info m
 	d.name, d.folder, d.size, d.version = name, folder, size, version
 	d.modified, d.expires = time.Now(), now()+networkDownloadStartSeconds
 	ticket := randomID()
-	s.networkDownloads[digest(ticket)] = d
+	id := digest(ticket)
+	s.networkDownloads[id] = d
 	// The browser builds the address from the host it already reached this node
 	// at, plus the download relay port that carries the stream.
-	return map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port}, nil
+	return map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port, "id": id}, nil
+}
+
+// network.download_status: how far this device's own downloads have got. They are
+// named by id, which cannot be used to download, so a page may remember it. One the
+// node no longer holds (expired, cancelled, or the service restarted) is left out.
+// Holds s.mu.
+func (s *service) networkDownloadStatus(u *user, d *device, v map[string]string) (map[string]any, error) {
+	var ids []string
+	if json.Unmarshal([]byte(v["ids"]), &ids) != nil || len(ids) > 100 {
+		return nil, errors.New("lifedrive.request.invalid")
+	}
+	rows := []map[string]any{}
+	for _, id := range ids {
+		x := s.ownNetworkDownload(u, d, id)
+		if x == nil || (x.expires <= now() && x.streams == 0) {
+			continue
+		}
+		state, idle := "waiting", int64(0)
+		switch {
+		case x.done.Load():
+			state = "done"
+		case x.streams > 0:
+			state = "sending"
+		case x.started.Load():
+			state, idle = "stopped", now()-x.stopped
+		}
+		rows = append(rows, map[string]any{"id": id, "state": state, "idle": idle, "sent": x.sent.Load(), "total": x.total.Load()})
+	}
+	return map[string]any{"downloads": rows}, nil
+}
+
+// network.download_cancel: ends the ticket and cuts its streams. Holds s.mu.
+func (s *service) cancelNetworkDownload(u *user, d *device, v map[string]string) (map[string]any, error) {
+	if x := s.ownNetworkDownload(u, d, v["id"]); x != nil {
+		delete(s.networkDownloads, v["id"])
+		for stream := range s.downloadStreams {
+			if stream.download == x {
+				stream.cancel()
+			}
+		}
+	}
+	return map[string]any{"cancelled": true}, nil
+}
+
+// The download with this id, if this device asked for it. Holds s.mu.
+func (s *service) ownNetworkDownload(u *user, d *device, id string) *networkDownload {
+	x := s.networkDownloads[id]
+	if x == nil || x.owner == nil || x.owner.userID != u.ID || x.owner.deviceID != d.ID {
+		return nil
+	}
+	return x
+}
+
+// Counts what a stream has written to the browser.
+type downloadCounter struct {
+	io.Writer
+	sent *atomic.Int64
+}
+
+func (c downloadCounter) Write(b []byte) (int, error) {
+	n, err := c.Writer.Write(b)
+	c.sent.Add(int64(n))
+	return n, err
 }
 
 // A request is allowed while the ticket is live and the share still allows it.
@@ -422,6 +495,7 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 	defer func() {
 		s.mu.Lock()
 		d.streams--
+		d.stopped = now()
 		d.expires = now() + networkDownloadResumeSeconds
 		delete(s.downloadStreams, stream)
 		s.mu.Unlock()
@@ -467,6 +541,11 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 		sum := sha256.Sum256([]byte(d.version))
 		total, etag = d.size, `"`+hex.EncodeToString(sum[:16])+`"`
 	}
+	d.total.Store(total)
+	d.started.Store(true)
+	if total == 0 {
+		d.done.Store(true) // an empty file has no bytes to write
+	}
 
 	serveDownload(w, r, downloadBody{name: d.name, kind: kind, total: total, etag: etag, modified: modTime,
 		write: func(start, stop int64, hooks zipHooks) error {
@@ -477,14 +556,22 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request, ti
 				}
 				defer release()
 			}
+			d.sent.Store(start)
+			out := downloadCounter{Writer: w, sent: &d.sent}
+			var err error
 			if plan != nil {
 				if start > 0 {
 					// Checks only: this runs beside the response and must not touch it.
 					go plan.warm(ctx, tree, start, zipHooks{check: hooks.check})
 				}
-				return plan.writeRange(ctx, tree, w, start, stop, hooks)
+				err = plan.writeRange(ctx, tree, out, start, stop, hooks)
+			} else {
+				err = streamNetworkFile(ctx, tree, d, start, stop, out, hooks)
 			}
-			return streamNetworkFile(ctx, tree, d, start, stop, w, hooks)
+			if err == nil && stop == total {
+				d.done.Store(true)
+			}
+			return err
 		}}, zipHooks{check: func() error { return s.checkNetworkDownload(ctx, d) }, progress: func() { s.renewNetworkDownload(d) }})
 }
 

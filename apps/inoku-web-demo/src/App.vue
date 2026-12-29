@@ -19,7 +19,7 @@ import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, house
 import { finishOpenTrace, hideOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, NodeTransportError, stopNodeConnection } from "./nodeConnection";
-import type { NetworkDrive, NetworkEntry } from "./networkDrives";
+import type { DownloadRow, NetworkDrive, NetworkEntry, TrackDownload } from "./networkDrives";
 import FileGridCard from "./FileGridCard.vue";
 import FilePagination from "./FilePagination.vue";
 import { imageDisplayUrl, type DownloadProgress } from "./mediaDownload";
@@ -57,7 +57,7 @@ type CopiedEntry = {source:"files";item:Item}|{source:"backups";object:RemoteObj
 const fileClipboard=ref<{scope:string;generation:string;entries:CopiedEntry[]}|null>(null),clipboardBusy=ref(false);
 const canPaste=computed(()=>Boolean(fileClipboard.value?.entries.length&&fileClipboard.value.scope===householdScope()&&fileClipboard.value.generation===householdGeneration()));
 const filesContextMenu=ref<{x:number;y:number}|null>(null);
-type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"|"cancelling"; kind:Kind; itemId?:string; saving?:boolean; cancellation?:UploadCancellationTicket };
+type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"|"cancelling"; kind:Kind; itemId?:string; saving?:boolean; cancellation?:UploadCancellationTicket; download?:boolean; downloadId?:string; speed?:string };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
 type UserProfile = { mid:string; displayName:string; bio:string; avatarDataUrl:string; updatedAt:number };
 type State = { contentScope?:string; contentGeneration?:string; recovered?:Item[]; version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[]; profiles?:Record<string,UserProfile> };
@@ -80,7 +80,7 @@ const seedTransfers:Transfer[] = [];
 const saved = loadDriveState<State>();
 const legacyDemoItems=new Set(["recipe","notes"]),legacyDemoTransfers=new Set(["t1","t2","t3","t4"]);
 const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(item.id));
-const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:t("Interrupted before completion")}:transfer);
+const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>(transfer.status==="active"||transfer.status==="paused")&&!transfer.downloadId?{...transfer,status:"failed" as const,detail:t("Interrupted before completion")}:transfer);
 let cacheScope=saved?.contentScope??"",cacheGeneration=saved?.contentGeneration??"0";
 const recovered=ref<Item[]>(saved?.recovered??[]);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
@@ -1054,8 +1054,63 @@ function retryPendingCancellations(){
     void retryCancellation(transfer);
   }
 }
+// Network-drive downloads on the Transfers page. One the node streams goes straight to the browser's
+// own downloads, so the node is asked how far it has got (downloadId, kept over a reload); one this
+// page assembles reports its own progress and is cancelled through downloadCancels.
+const downloadCancels=new Map<string,()=>void>(),downloadSamples=new Map<string,{at:number;bytes:number}[]>();
+let downloadPollTimer:number|undefined;
+function showDownloadProgress(id:string,done:number,total:number){
+  const now=Date.now(),before=downloadSamples.get(id)??[];
+  // Speed over the last ten seconds or so; a resumed download starts measuring again.
+  const samples=done<(before.at(-1)?.bytes??0)?[]:[...before];
+  samples.push({at:now,bytes:done});
+  while(samples.length>2&&now-samples[1]!.at>=10000)samples.shift();
+  downloadSamples.set(id,samples);
+  const elapsed=now-samples[0]!.at,rate=elapsed>=1000?Math.round((done-samples[0]!.bytes)/elapsed*1000):0;
+  updateTransfer(id,{status:"active",progress:total?Math.min(99,Math.floor(done/total*100)):0,
+    detail:total?`${formatSize(done)} / ${formatSize(total)}`:t("Preparing file…"),speed:samples.length>1&&elapsed>=1000?`${formatSize(rate)}/s`:undefined});
+}
+function endDownload(id:string,status:"complete"|"failed"|"cancelled",size=0){
+  downloadCancels.delete(id);downloadSamples.delete(id);
+  if(status==="cancelled")transfers.value=transfers.value.filter(row=>row.id!==id);
+  else if(status==="failed")updateTransfer(id,{status,speed:undefined,detail:t("Interrupted before completion")});
+  else updateTransfer(id,{status,speed:undefined,progress:100,detail:size?t("{0} · Downloaded",formatSize(size)):t("Downloaded")});
+}
+const trackDownload:TrackDownload=({name,size,folder,id:downloadId,cancel}):DownloadRow=>{
+  const id=`d_${randomId()}`;let known=size;
+  transfers.value.unshift({id,name,detail:t("Preparing file…"),progress:0,status:"active",kind:folder?"folder":fileKind(name),download:true,downloadId});
+  if(cancel)downloadCancels.set(id,cancel);
+  if(downloadId)scheduleDownloadPoll(1000);
+  return{progress:(done,total)=>{known=total;showDownloadProgress(id,done,total)},end:status=>endDownload(id,status,known)};
+};
+function scheduleDownloadPoll(delay:number){clearTimeout(downloadPollTimer);downloadPollTimer=window.setTimeout(()=>void pollDownloads(),delay)}
+const polledDownloads=()=>transfers.value.filter(row=>row.downloadId&&(row.status==="active"||row.status==="paused"));
+async function pollDownloads(){
+  const rows=polledDownloads().slice(0,100);if(!rows.length)return;
+  let delay=2000;
+  try{
+    const reply=await householdCall<{downloads:{id:string;state:string;idle:number;sent:number;total:number}[]}>("network.download_status",{ids:JSON.stringify(rows.map(row=>row.downloadId))});
+    for(const row of rows){
+      const held=reply.downloads.find(entry=>entry.id===row.downloadId);
+      if(held?.state==="done")endDownload(row.id,"complete",held.total);
+      // Paused or cancelled in the browser, or cut off: the node cannot tell which, only that nobody
+      // has asked for more. The browser may still continue it, so it is given two minutes.
+      else if(!held||held.state==="stopped"&&held.idle>=120)endDownload(row.id,"failed");
+      else if(held.state==="stopped"){downloadSamples.delete(row.id);updateTransfer(row.id,{status:"paused",speed:undefined,detail:t("Paused")})}
+      else showDownloadProgress(row.id,held.sent,held.total);
+    }
+  }catch{delay=5000/* The download does not depend on this page; ask again. */}
+  if(polledDownloads().length)scheduleDownloadPoll(delay);
+}
+async function cancelDownload(transfer:Transfer){
+  const cancel=downloadCancels.get(transfer.id);
+  if(cancel){cancel();return}
+  try{await householdCall("network.download_cancel",{id:transfer.downloadId??""});endDownload(transfer.id,"cancelled");notify(t("Download cancelled."))}
+  catch(error){notify(t((error as Error).message))}
+}
 function cancelUpload(id:string){
   const transfer=transfers.value.find(row=>row.id===id);if(!transfer)return;
+  if(transfer.download){void cancelDownload(transfer);return}
   if(transfer.saving){notify(t("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled."));return}
   updateTransfer(id,{status:"cancelling",detail:t("Cancellation pending. Retrying while this page is open.")});
   const controller=uploadControllers.get(id);
@@ -2238,10 +2293,10 @@ function refreshCurrentListing(){
 onMounted(()=>{
   addEventListener("lifedrive-node-recovered",nodeRecovered);
   addEventListener("lifedrive-content-reset",contentResetEvent);
-  addEventListener("keydown",keydown);addEventListener("paste",pasteFiles);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",pageShown);retryPendingCancellations();
+  addEventListener("keydown",keydown);addEventListener("paste",pasteFiles);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",pageShown);retryPendingCancellations();if(polledDownloads().length)scheduleDownloadPoll(3000);
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("paste",pasteFiles);clearTimeout(internalPasteTimer);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",pageShown);clearTimeout(cancellationRetryTimer);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
+});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("paste",pasteFiles);clearTimeout(internalPasteTimer);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",pageShown);clearTimeout(cancellationRetryTimer);clearTimeout(downloadPollTimer);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
@@ -2455,7 +2510,7 @@ provide("lifedrive-app", {
         <SettingsView v-else-if="activeView==='settings'"/>
         <!-- Kept alive so an open network drive and folder survive a visit to another view; max 1
              unmounts the old copy when choosing Network again remounts it at the drive list. -->
-        <KeepAlive :max="1"><NetworkDrives v-if="activeView==='network'" :key="networkVisit" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/></KeepAlive>
+        <KeepAlive :max="1"><NetworkDrives v-if="activeView==='network'" :key="networkVisit" :track="trackDownload" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/></KeepAlive>
       </div>
     </main>
     <Teleport v-if="selected" :to="modal==='preview'?'.preview-modal':'body'" :disabled="modal!=='preview'">

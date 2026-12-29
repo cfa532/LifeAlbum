@@ -70,10 +70,10 @@ func (s *service) acquireNetworkDownload(ctx context.Context, ticket string, str
 		if d == nil || d.expires <= now() {
 			return errors.New("download unavailable")
 		}
-		if _, err := s.openManagedShare(d.values["token"], d.values["viewer"], d.values["password_hash"]); err != nil {
+		if err := s.allowNetworkDownload(d); err != nil {
 			return err
 		}
-		stream.downloader = d.values["viewer"]
+		stream.downloader = d.downloader()
 		if !s.admitDownloadStream(stream) {
 			return errNetworkBusy
 		}
@@ -86,7 +86,7 @@ func (s *service) acquireNetworkDownload(ctx context.Context, ticket string, str
 // One share-link download stream: one HTTP request and the SMB session it
 // reads through. cancel cuts it when a newcomer needs its session.
 type downloadStream struct {
-	downloader string // the visitor's viewer token
+	downloader string // the visitor's viewer token, or the owner's device
 	cancel     context.CancelFunc
 }
 

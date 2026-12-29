@@ -1,7 +1,7 @@
 // Leither admits one invocation per application. Keep unopened covers behind
 // foreground file reads rather than filling that slot with background work.
 export function nodeCallPriority(operation: string): number {
-  if (["network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "read", "download", "stat"].includes(operation)) return 1;
+  if (["network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "network.download", "read", "download", "stat"].includes(operation)) return 1;
   if (["network.preview", "network.previews", "video_poster", "thumbnails", "preview", "previews"].includes(operation)) return -1;
   return 0;
 }

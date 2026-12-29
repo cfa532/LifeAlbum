@@ -753,6 +753,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	switch r.Op {
 	case "network.share_create":
 		return s.createNetworkShare(u, d, r.Values)
+	case "network.download":
+		return s.ownerNetworkDownload(u, d, r.Values)
 	case "network.import", "network.import_step":
 		return s.networkImport(u, d, r)
 	case "network.import_folder":

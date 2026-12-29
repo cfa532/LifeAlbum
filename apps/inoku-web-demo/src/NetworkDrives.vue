@@ -7,8 +7,9 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, unsupportedBrowserVideo, type Kind } from "./fileVisuals";
-import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkStreamUrl, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipTooLarge } from "./zipArchive";
+import { startNodeDownload } from "./leitherRuntime";
 import FileGridCard from "./FileGridCard.vue";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
@@ -55,11 +56,19 @@ function copyNetworkSelection(chosen:NetworkEntry[]=selectedEntries.value){
   if(!drive.value||!chosen.length)return;
   emit("copy",{...drive.value},chosen.map(entry=>({...entry})));menuPath.value=null;
 }
-async function downloadEntry(current:NetworkDrive,entry:NetworkEntry){
+// One item streams from the node when it can, and the browser shows the progress; true when it did.
+// Several are still saved one after another by this page: each stream starts as a navigation, and
+// starting the next would cancel one whose reply has not arrived yet.
+async function downloadEntry(current:NetworkDrive,entry:NetworkEntry,stream=false):Promise<boolean>{
   busy.value=t("Downloading {0} · {1}%",entry.name,0);
   const task=new AbortController(),signal=task.signal;
   downloadTask.value=task;
-  try{await downloadNetworkEntry(driveSource(current),entry,message=>{busy.value=message},signal)}finally{if(downloadTask.value===task)downloadTask.value=null}
+  try{
+    const streamed=stream?await networkStreamUrl(current,entry,signal):null;
+    signal.throwIfAborted();
+    if(streamed){startNodeDownload(streamed.url,streamed.name);return true}
+    await downloadNetworkEntry(driveSource(current),entry,message=>{busy.value=message},signal);return false;
+  }finally{if(downloadTask.value===task)downloadTask.value=null}
 }
 // A cancelled download is not a failure to explain; the error names no cause worth showing.
 const wasCancelled=(failure:unknown)=>failure instanceof DOMException&&failure.name==="AbortError";
@@ -246,7 +255,7 @@ function streamFailed(message: string) {
 async function download(entry: NetworkEntry) {
   if (busy.value||batchBusy.value||!drive.value) return;
   const current=drive.value;
-  try { await downloadEntry(current,entry);emit("notify",t("Saved {0}",entry.name)); }
+  try { const streamed=await downloadEntry(current,entry,true);emit("notify",t(streamed?"{0} is downloading. Your browser shows its progress.":"Saved {0}",entry.name)); }
   catch (failure) { emit("notify",wasCancelled(failure)?t("Download cancelled."):failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message)); }
   finally { busy.value = ""; }
 }
@@ -269,7 +278,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
         <span class="network-read-only">{{ t("Read only") }}</span>
       </div>
     </div>
-    <p v-if="busy" class="field-help" role="status">{{ busy }} <button v-if="downloadTask" class="icon-button" :aria-label="t('Cancel')" :title="t('Cancel')" @click="downloadTask.abort()"><X :size="18" aria-hidden="true"/></button></p>
+    <div v-if="busy" class="toast-message" role="status">{{ busy }} <button v-if="downloadTask" class="toast-cancel" :aria-label="t('Cancel')" :title="t('Cancel')" @click="downloadTask.abort()"><X :size="18" aria-hidden="true"/></button></div>
 
     <template v-if="!drive">
       <p v-if="drivesError" class="capacity-error" role="alert">{{ drivesError }}</p>

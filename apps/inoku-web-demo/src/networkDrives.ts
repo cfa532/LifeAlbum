@@ -4,6 +4,7 @@
 import { originalDate as listedOriginalDate, type FileDates } from "./fileDates";
 import { t } from "./i18n";
 import { householdCall, householdScope, householdGeneration } from "./householdClient";
+import { nodeHTTPSDownloadOrigin, relayDownloadUrl } from "./leitherRuntime";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
 import { ZipBuilder, ZipTooLarge, zipFits } from "./zipArchive";
 
@@ -29,10 +30,11 @@ let importFoldersSupported=false;
 export const canImportNetworkFolders=()=>importFoldersSupported;
 let liveShares = false;
 export const canShareNetworkFiles = () => liveShares;
+let nodeStreams = false;
 
 export async function listNetworkDrives(): Promise<NetworkDrive[]> {
-  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; live_shares?: boolean; import_to_files?: boolean; import_folder?: boolean }>("network.list");
-  learn(result);importSupported=result.import_to_files===true;importFoldersSupported=result.import_folder===true;liveShares=result.live_shares===true;
+  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; live_shares?: boolean; downloads?: boolean; import_to_files?: boolean; import_folder?: boolean }>("network.list");
+  learn(result);importSupported=result.import_to_files===true;importFoldersSupported=result.import_folder===true;liveShares=result.live_shares===true;nodeStreams=result.downloads===true;
   if (!Array.isArray(result.drives)) throw new Error(t("The node refused this request."));
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }
@@ -122,6 +124,16 @@ export async function readNetworkFile(source: NetworkSource, entry: NetworkEntry
 
 function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob), link = document.createElement("a"); link.href = url; link.download = name; link.style.display = "none"; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// The address of a file, or of a folder's ZIP64, that the node streams from its HTTPS download
+// port straight to the browser, as Files and share links do. Null on a node without that port
+// (or too old to offer it here); the caller then uses downloadNetworkEntry.
+export async function networkStreamUrl(drive: NetworkDrive, entry: NetworkEntry, signal: AbortSignal): Promise<{ url: string; name: string } | null> {
+  const origin = nodeStreams ? await nodeHTTPSDownloadOrigin(signal) : "";
+  if (!origin) return null;
+  const reply = await householdCall<{ ticket: string; name: string }>("network.download", { id: drive.id, path: entry.path, version: entry.version }, undefined, false, signal);
+  return { url: relayDownloadUrl(origin, reply.ticket), name: reply.name };
 }
 
 // Saves a file, or a folder as a stored ZIP (zipArchive.ts), assembled in the browser from

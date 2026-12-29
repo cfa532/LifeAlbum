@@ -38,8 +38,9 @@ const (
 // SMB credential nor the share's password digest is put into a download URL.
 type networkDownload struct {
 	values   map[string]string
-	full     string // the selected path on the drive
-	name     string // the file's name, or the folder's with ".zip"
+	owner    *networkDownloadOwner // set when the drive's owner asked, not a share's visitor
+	full     string                // the selected path on the drive
+	name     string                // the file's name, or the folder's with ".zip"
 	folder   bool
 	size     int64 // of a file
 	version  string
@@ -51,13 +52,93 @@ type networkDownload struct {
 	plan   *zipPlan // a folder's archive layout, listed on first use
 }
 
+// The owner's own download from the Network Drives view: whose device asked, and
+// the drive connection it was issued for.
+type networkDownloadOwner struct {
+	userID, deviceID, driveID, binding string
+}
+
+// Who a ticket's streams count against when sessions are divided.
+func (d *networkDownload) downloader() string {
+	if d.owner != nil {
+		return "device\x00" + d.owner.deviceID
+	}
+	return d.values["viewer"]
+}
+
+// Whether the ticket's share, or its owner's device and drive, still allow it.
+// Holds s.mu.
+func (s *service) allowNetworkDownload(d *networkDownload) error {
+	if d.owner == nil {
+		_, err := s.openManagedShare(d.values["token"], d.values["viewer"], d.values["password_hash"])
+		return err
+	}
+	u, n := s.state.Users[d.owner.userID], s.state.NetworkDrives[d.owner.driveID]
+	if s.fatal || u == nil || u.State != "active" || !active(u.Devices[d.owner.deviceID]) {
+		return errors.New("device access revoked or not enrolled")
+	}
+	if n == nil || n.UserID != u.ID || networkShareBinding(n) != d.owner.binding {
+		return errors.New("Network drive was disconnected.")
+	}
+	return nil
+}
+
+// The drive a ticket reads from, or nil once it is disconnected. Holds s.mu.
+func (s *service) networkDownloadDrive(d *networkDownload) *networkDrive {
+	if d.owner != nil {
+		if s.allowNetworkDownload(d) != nil {
+			return nil
+		}
+		return s.state.NetworkDrives[d.owner.driveID]
+	}
+	r := s.state.Shares[d.values["token"]]
+	if r == nil || !s.networkShareConnected(r) {
+		return nil
+	}
+	return s.state.NetworkDrives[r.NetworkDrive]
+}
+
+// network.download: a ticket for one file or folder of the owner's own drive,
+// streamed by the relay exactly as a share's is. s.mu is held.
+func (s *service) ownerNetworkDownload(u *user, d *device, v map[string]string) (map[string]any, error) {
+	if s.relayPort.Load() == 0 {
+		return nil, errors.New("lifedrive.download.unavailable")
+	}
+	// The stat releases s.mu, and rechecks the device and the drive after it.
+	result, err := s.networkOperation(u, d, request{Op: "network.stat", Values: map[string]string{"id": v["id"], "path": v["path"]}})
+	if err != nil {
+		return nil, err
+	}
+	info, ok := result.(map[string]any)
+	if !ok {
+		return nil, errors.New("Cannot open this file or folder on the share.")
+	}
+	if folder, _ := info["folder"].(bool); !folder && info["version"] != v["version"] {
+		return nil, errors.New("The file changed. Refresh the folder and download again.")
+	}
+	n := s.state.NetworkDrives[v["id"]]
+	return s.addNetworkDownload(&networkDownload{full: path.Join("/", v["path"]),
+		owner: &networkDownloadOwner{userID: u.ID, deviceID: d.ID, driveID: n.ID, binding: networkShareBinding(n)}}, n.Name, info)
+}
+
 // s.mu is held. Metadata came from an authorized, rechecked network stat.
 func (s *service) issueNetworkDownload(v map[string]string, info map[string]any) (map[string]any, error) {
+	full, err := networkSharePath(s.state.Shares[v["token"]], v["path"])
+	if err != nil {
+		return nil, err
+	}
+	return s.addNetworkDownload(&networkDownload{full: full,
+		values: map[string]string{"token": v["token"], "viewer": v["viewer"], "password_hash": v["password_hash"], "path": v["path"]}}, "Shared folder", info)
+}
+
+// Completes a ticket from the stat's metadata and stores it; rootName names the
+// archive of a drive's root. Holds s.mu.
+func (s *service) addNetworkDownload(d *networkDownload, rootName string, info map[string]any) (map[string]any, error) {
 	port := s.relayPort.Load()
 	if port == 0 {
 		return nil, errors.New("lifedrive.share.unavailable")
 	}
-	if s.networkDownloadsFull(v["viewer"]) {
+	if s.networkDownloadsFull(d.downloader()) {
 		return nil, errors.New("lifedrive.share.busy")
 	}
 	if s.networkDownloads == nil {
@@ -87,20 +168,15 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 	folder, _ := info["folder"].(bool)
 	size, _ := info["size"].(int64)
 	version, _ := info["version"].(string)
-	r := s.state.Shares[v["token"]]
-	full, err := networkSharePath(r, v["path"])
-	if err != nil {
-		return nil, err
-	}
-	name := path.Base(full)
+	name := path.Base(d.full)
 	if name == "/" || name == "." || name == "" {
-		name = "Shared folder"
+		name = rootName
 	}
 	if folder {
 		name += ".zip"
 	}
-	d := &networkDownload{values: map[string]string{"token": v["token"], "viewer": v["viewer"], "password_hash": v["password_hash"], "path": v["path"]},
-		full: full, name: name, folder: folder, size: size, version: version, modified: time.Now(), expires: now() + networkDownloadStartSeconds}
+	d.name, d.folder, d.size, d.version = name, folder, size, version
+	d.modified, d.expires = time.Now(), now()+networkDownloadStartSeconds
 	ticket := randomID()
 	s.networkDownloads[digest(ticket)] = d
 	// The browser builds the address from the host it already reached this node
@@ -115,8 +191,7 @@ func (s *service) checkNetworkDownload(ctx context.Context, d *networkDownload) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.openManagedShare(d.values["token"], d.values["viewer"], d.values["password_hash"])
-	return err
+	return s.allowNetworkDownload(d)
 }
 
 func (s *service) renewNetworkDownload(d *networkDownload) {
@@ -204,12 +279,12 @@ func (s *service) openDownloadShare(ctx context.Context, d *networkDownload) (sm
 
 func (s *service) openDownloadShareOnce(ctx context.Context, d *networkDownload) (smbTree, func(), error) {
 	s.mu.Lock()
-	r := s.state.Shares[d.values["token"]]
-	if r == nil || !s.networkShareConnected(r) {
+	drive := s.networkDownloadDrive(d)
+	if drive == nil {
 		s.mu.Unlock()
 		return smbTree{}, nil, errors.New("share unavailable")
 	}
-	n := *s.state.NetworkDrives[r.NetworkDrive]
+	n := *drive
 	password := ""
 	var err error
 	if !n.Guest {

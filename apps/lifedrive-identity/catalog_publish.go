@@ -18,6 +18,12 @@ const (
 	publishMaxDelay   = 30 * time.Second
 	publishRetryMin   = 5 * time.Second
 	publishRetryMax   = 5 * time.Minute
+	// Leither finishes a backup even when the caller gives up, so a deadline
+	// shorter than the backup reports a false failure and repeats the whole
+	// copy. An 18,900-entry catalog usually takes under a minute, but took up to
+	// 4m54s on gen8 (2026-12-29). Only the catalog worker and a drive's first
+	// migration wait this long.
+	catalogBackupTimeout = 10 * time.Minute
 )
 
 // When the catalog should next be backed up; zero when nothing is pending.
@@ -73,7 +79,7 @@ func (rt *runtime) publishCatalog(uc *userCatalog) (uint64, error) {
 		return 0, err
 	}
 	start := time.Now()
-	_, err = rt.rpc.MMBackup(sid, uc.owner.CatalogMID, "LifeDrive catalog")
+	_, err = rt.backupCatalog(sid, uc.owner.CatalogMID, "LifeDrive catalog")
 	took := time.Since(start)
 	var published uint64
 	if err == nil {

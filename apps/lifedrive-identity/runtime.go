@@ -90,6 +90,8 @@ type runtime struct {
 	messages struct {
 		PullMsg func(string, int) (map[string]any, error)
 	}
+	// backupCatalog is MMBackup with catalogBackupTimeout; see publishCatalog.
+	backupCatalog func(string, string, string, ...string) (string, error)
 	// Guards the session and login-lock maps, never a Leither call.
 	sessionsMu      sync.Mutex
 	sessions        map[string]session
@@ -175,6 +177,12 @@ func newRuntime(cfg config) *runtime {
 	rt.rpc.MMBackup = commitRPC.MMBackup
 	rt.rpc.MFSetCid = commitRPC.MFSetCid
 	rt.rpc.IpfsAdd = importRPC.IpfsAdd
+	catalogClient := rt.localRPCClient(catalogBackupTimeout)
+	var catalogRPC struct {
+		MMBackup func(string, string, string, ...string) (string, error)
+	}
+	catalogClient.UseService(&catalogRPC)
+	rt.backupCatalog = catalogRPC.MMBackup
 	return rt
 }
 

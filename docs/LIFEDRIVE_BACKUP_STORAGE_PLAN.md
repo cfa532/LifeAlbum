@@ -124,7 +124,8 @@ Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go
   `storage_state: "failed"` with `storage_error`.
 - A batch waits for 15 seconds without incoming bytes, but at most 2 minutes, and
   holds no lock while waiting.
-- `MFSetCid`, `MMBackup` and `IpfsAdd` use a 3-minute RPC deadline; other calls keep 45 s.
+- `MFSetCid` and `MMBackup` use a 3-minute RPC deadline, except a catalog's own backup,
+  which has 10 minutes; `IpfsAdd` has none; other calls keep 45 s.
 - Existence checks list the parent directory instead of calling `FilesStat`, which
   walks a whole directory subtree.
 - Commit failures log the step (`add`, `copy`, `flush`, `set_cid`, `read_back`)

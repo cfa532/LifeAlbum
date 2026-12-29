@@ -221,6 +221,7 @@ func newFakeRuntime(t *testing.T) (*runtime, *fakeLeither, *user) {
 		db.version = fmt.Sprint(f.backups * 6)
 		return db.version, nil
 	}
+	rt.backupCatalog = r.MMBackup
 	r.GetVar = func(_, name string, args ...string) (any, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

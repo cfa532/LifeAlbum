@@ -1635,6 +1635,13 @@ h1 {
   margin-bottom: 18px;
 }
 
+/* Each Transfers section scrolls by itself, so a long one doesn't push the
+   others down the page. */
+.transfer-list {
+  max-height: min(420px, 50vh);
+  overflow-y: auto;
+}
+
 .transfer-row {
   display: grid;
   min-height: 82px;

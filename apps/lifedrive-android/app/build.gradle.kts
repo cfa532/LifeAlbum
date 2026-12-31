@@ -28,8 +28,8 @@ android {
             dimension = "distribution"
             // Xiaomi, Tencent and Huawei stores update through the store; this
             // flavor carries no self-updater, like the Google Play build.
-            versionCode = 39
-            versionName = "0.1.36"
+            versionCode = 48
+            versionName = "0.1.45"
         }
         create("direct") {
             dimension = "distribution"

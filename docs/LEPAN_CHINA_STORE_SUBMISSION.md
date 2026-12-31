@@ -350,3 +350,28 @@ channel keeps its own series and its self-updater.
   package card survives — always verify the card (版本标识 39) before
   submitting; Playwright clicks on the antd radios time out while the page is
   re-rendering — CUA coordinate clicks (after scrollIntoView) work reliably.
+- 2026-12-01: the 0.1.36 (39) update PASSED review with no rejection round —
+  the store page https://sj.qq.com/appdetail/uk.inoku.lifedrive shows V0.1.36
+  dated 2026-12-01 (human review took about two days).
+- 2026-12-31: seventh submission — **0.1.45 (versionCode 48)** built from
+  main `56121353` plus the china bump, carrying everything since 0.1.36
+  (the 0.1.37–0.1.44 Play/direct line and after: VLC-based video playback
+  with node-side MP4 conversion, the unified copy/move folder sheet,
+  chat-backup robustness, upload-link drops and queued deliveries, modified
+  dates in file lists, keep-screen-awake video, reconnect/retry, 8 GB cache
+  management, Gradle/AGP/Kotlin/API 37.1 toolchain update). An MPG/VOB
+  playback gap was found while preparing this release and fixed in the same
+  pass: the MPEG-PS family (mpg/mpeg/vob) was missing from all seven
+  extension gates (Android playsWithVlc and mime, iOS VLC routing, kind and
+  mime, web unsupportedBrowserVideo and fileKind, server kindOf — which also
+  lacked wmv — and identity convertDemuxers, `.mpg`/`.mpeg`→mpeg,
+  `.vob`→dvd); the fix is in this build. Signed APK
+  `/private/tmp/LePan-china-0.1.45-48.apk`, SHA-256
+  `3c9dc13316ac653764c3f62a682342bd0f8b629f0d64333a7c8bfab88129c4d8`,
+  67,893,960 bytes (the bundled VLC libraries grew it from 11.65M to
+  64.75M; the 65 MB loopback-CORS upload took about 20 seconds). Same
+  console routine (申请更新 → 修改, 64-bit slot, 32-bit 不上传, notes 432/500
+  keeping the proven 【审核测试方法】 block, SDK self-check, phone-SMS
+  verification). Status: 审核中, 隐私合规「检测中」. Node-side conversion of
+  mpg/vob needs the next identity-service release; older nodes refuse that
+  order gracefully while VLC playback works regardless of node age.

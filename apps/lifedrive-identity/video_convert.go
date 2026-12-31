@@ -25,7 +25,7 @@ import (
 
 // The demuxer is chosen from the extension, never probed, so a playlist or
 // another input protocol cannot pass itself off as a video.
-var convertDemuxers = map[string]string{".wmv": "asf", ".avi": "avi", ".flv": "flv", ".mpg": "mpeg", ".mpeg": "mpeg", ".vob": "dvd"}
+var convertDemuxers = map[string]string{".wmv": "asf", ".avi": "avi", ".flv": "flv", ".mpg": "mpeg", ".mpeg": "mpeg", ".vob": "mpeg"}
 
 type convertJob struct {
 	ID          string

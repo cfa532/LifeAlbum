@@ -218,7 +218,7 @@ final class AppModel: ObservableObject {
     /// The node converts the containers it can demux (video_convert.go). VLC plays
     /// them here either way; the MP4 is for browsers and other players.
     static func convertsToMp4(_ object: DriveObject) -> Bool {
-        !object.isFolder && ["wmv", "avi", "flv"].contains((object.displayName as NSString).pathExtension.lowercased())
+        !object.isFolder && ["wmv", "avi", "flv", "mpg", "mpeg", "vob"].contains((object.displayName as NSString).pathExtension.lowercased())
     }
 
     /// The node converts the video and saves the MP4 beside it; this phone only

@@ -254,7 +254,7 @@ func kindOf(name string, directory bool, requested string) string {
 	if contains([]string{"jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "arw", "sr2", "srf", "dng", "cr2", "cr3", "crw", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw", "raw", "rwl", "3fr", "fff", "iiq", "x3f", "mos", "kdc", "dcr"}, ext) {
 		return "image"
 	}
-	if contains([]string{"mp4", "mov", "m4v", "webm", "mkv", "avi", "flv"}, ext) {
+	if contains([]string{"mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "vob"}, ext) {
 		return "video"
 	}
 	if contains([]string{"mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"}, ext) {

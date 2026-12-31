@@ -14,8 +14,9 @@ import (
 	"time"
 )
 
-// Converting a Files video that phones and browsers cannot play (WMV, AVI, FLV)
-// into an H.264/AAC MP4 beside it, run by the node with its own FFmpeg. The
+// Converting a Files video that phones and browsers cannot play (WMV, AVI,
+// FLV, and the MPEG-PS family MPG/MPEG/VOB) into an H.264/AAC MP4 beside it,
+// run by the node with its own FFmpeg. The
 // client orders it once and does not watch it; the MP4 appears in the same
 // folder when it is saved. A conversion that fails is kept as a report the
 // apps show until the person dismisses it. Jobs live in memory only, like
@@ -24,7 +25,7 @@ import (
 
 // The demuxer is chosen from the extension, never probed, so a playlist or
 // another input protocol cannot pass itself off as a video.
-var convertDemuxers = map[string]string{".wmv": "asf", ".avi": "avi", ".flv": "flv"}
+var convertDemuxers = map[string]string{".wmv": "asf", ".avi": "avi", ".flv": "flv", ".mpg": "mpeg", ".mpeg": "mpeg", ".vob": "dvd"}
 
 type convertJob struct {
 	ID          string

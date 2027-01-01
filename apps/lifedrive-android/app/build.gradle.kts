@@ -11,8 +11,8 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 48
-        versionName = "0.1.45"
+        versionCode = 49
+        versionName = "0.1.46"
         // Ship arm64 only; every other ABI of the bundled ML Kit barcode model
         // is dead weight, and 32-bit phone holdouts move on to new devices.
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -21,15 +21,15 @@ android {
         create("googlePlay") {
             dimension = "distribution"
             // Store releases advance independently of the direct package.
-            versionCode = 48
-            versionName = "0.1.45"
+            versionCode = 49
+            versionName = "0.1.46"
         }
         create("china") {
             dimension = "distribution"
             // Xiaomi, Tencent and Huawei stores update through the store; this
             // flavor carries no self-updater, like the Google Play build.
-            versionCode = 48
-            versionName = "0.1.45"
+            versionCode = 49
+            versionName = "0.1.46"
         }
         create("direct") {
             dimension = "distribution"

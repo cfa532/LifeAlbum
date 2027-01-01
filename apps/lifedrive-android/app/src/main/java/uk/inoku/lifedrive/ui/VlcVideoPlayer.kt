@@ -13,6 +13,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.view.Gravity
+import android.view.TextureView
 import android.widget.ImageView
 import android.widget.ProgressBar
 import org.videolan.libvlc.LibVLC
@@ -148,6 +149,9 @@ internal class VlcVideoPlayer private constructor(
         super.onAttachedToWindow()
         if (released || viewsAttached || !hasMedia) return
         player.attachViews(layout, null, false, true) // A texture moves with a dragged pager page.
+        // On some phones (Pixel 10a) libVLC draws with zero alpha. An opaque texture copies that alpha into
+        // the see-through viewer window, showing the screen behind it; blended, the backdrop stays.
+        layout.findViewById<TextureView>(org.videolan.R.id.texture_video).isOpaque = false
         viewsAttached = true
         if (!started) { started = true; player.play() }
     }

@@ -55,7 +55,7 @@ struct FilesView: View {
     @State private var sharing: DriveObject?
     @State private var shareChoice: DriveObject?
     @State private var sending: DriveObject?
-    @State private var detailing: DriveObject?
+    @State private var detailing: FileDetails?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
     /// Selection starts from the toolbar; holding an item opens its menu.
@@ -315,9 +315,7 @@ struct FilesView: View {
             .sheet(item: $sending) { object in
                 FileSendSheet(object: object)
             }
-            .sheet(item: $detailing) { object in
-                FileDetailsSheet(object: object)
-            }
+            .sheet(item: $detailing) { FileDetailsSheet(details: $0) }
             .sheet(item: requestDestination) { destination in
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
             }
@@ -699,7 +697,7 @@ struct FilesView: View {
             })
         }
         actions.append(FileItemMenuAction(id: "details", title: L("Details"), icon: "info.circle") {
-            detailing = object
+            detailing = FileDetails(object)
         })
         actions.append(FileItemMenuAction(id: "trash", title: L("Move to Trash"), icon: "trash", destructive: true) {
             Task { await model.trash(object) }
@@ -2462,23 +2460,54 @@ struct TrashView: View {
     }
 }
 
-/// The same facts as the web client's details drawer.
-private struct FileDetailsSheet: View {
-    let object: DriveObject
+/// The same facts as the web client's details drawer, for an item in Files or
+/// on a network drive.
+struct FileDetails: Identifiable {
+    let id: String
+    let name: String
+    let kind: String
+    /// Nil for a folder.
+    let size: Int64?
+    let modified: Date?
+    let location: String
+
+    init(_ object: DriveObject) {
+        id = object.id
+        name = object.displayName
+        kind = object.previewKind
+        size = object.isFolder ? nil : object.size
+        modified = object.modifiedAt ?? object.createdAt
+        location = object.parentPath == "/" ? L("Files") : object.parentPath
+    }
+
+    /// A network item's path starts at its drive, so the drive's name goes in front.
+    init(_ entry: NetworkEntry, drive: NetworkDrive) {
+        id = drive.id + ":" + entry.path
+        name = entry.name
+        kind = entry.previewKind
+        size = entry.folder ? nil : entry.size
+        modified = entry.modifiedDate
+        let parent = (entry.path as NSString).deletingLastPathComponent
+        location = drive.name + (parent == "/" ? "" : parent)
+    }
+}
+
+struct FileDetailsSheet: View {
+    let details: FileDetails
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                Text(object.displayName).font(.headline).textSelection(.enabled)
-                LabeledContent(L("Kind"), value: L(object.previewKind))
-                if !object.isFolder {
-                    LabeledContent(L("Size"), value: ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
+                Text(details.name).font(.headline).textSelection(.enabled)
+                LabeledContent(L("Kind"), value: L(details.kind))
+                if let size = details.size {
+                    LabeledContent(L("Size"), value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                 }
-                if let date = object.modifiedAt ?? object.createdAt {
+                if let date = details.modified {
                     LabeledContent(L("Modified"), value: date.formatted(date: .abbreviated, time: .shortened))
                 }
-                LabeledContent(L("Location"), value: object.parentPath == "/" ? L("Files") : object.parentPath)
+                LabeledContent(L("Location"), value: details.location)
             }
             .navigationTitle(L("Details"))
             .navigationBarTitleDisplayMode(.inline)

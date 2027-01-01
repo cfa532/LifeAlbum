@@ -31,7 +31,7 @@ struct NetworkEntryThumbnail: View {
     @Environment(\.fileBrowserCellVisible) private var cellVisible
     @Environment(\.fileBrowserCellRow) private var cellRow
     var body: some View {
-        FileCoverArtwork(cover: image, kind: source.entry.folder ? "folder" : source.entry.isImage ? "image" : source.entry.isVideo ? "video" : source.entry.isAudio ? "audio" : source.entry.contentType.conforms(to: .pdf) ? "pdf" : "file", size: size)
+        FileCoverArtwork(cover: image, kind: source.entry.previewKind, size: size)
         .accessibilityHidden(true)
         .task(id: "\(source.cacheKey):\(store.revision):\(cellVisible ?? true)") {
             guard cellVisible != false else { return }

@@ -929,6 +929,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             if (!item.folder) {
                 add("Download" to Icons.Outlined.FileDownload)
             }
+            add("Details" to Icons.Outlined.Info)
         }
         else if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
             add("Share" to Icons.Outlined.Share)
@@ -962,7 +963,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     when (action) {
         "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
         "Move", "Copy", "Copy to Files" -> DestinationDialog(model, item, action, { dismiss() })
-        "Details" -> FileDetailsDialog(item, dismiss)
+        "Details" -> FileDetailsDialog(model, item, dismiss)
         "Convert to MP4" -> LaunchedEffect(item.id) { dismiss(); model.convertToMp4(item) }
         "Restore" -> LaunchedEffect(item.id) {
             dismiss()
@@ -996,18 +997,21 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 }
 
 /** The same facts as the web client's details drawer. */
-@Composable private fun FileDetailsDialog(item: DriveObject, dismiss: () -> Unit) {
+@Composable private fun FileDetailsDialog(model: AppModel, item: DriveObject, dismiss: () -> Unit) {
     val kind = when {
         item.folder -> "folder"; item.mime.startsWith("image/") -> "image"; item.mime.startsWith("video/") -> "video"
         item.mime.startsWith("audio/") -> "audio"; item.mime == "application/pdf" -> "pdf"; else -> "file"
     }
+    // A network item's path starts at its drive, so the drive's name goes in front.
+    val location = if (item.network) model.networkDrives.firstOrNull { it.id == item.driveID }?.name.orEmpty() + item.parent.takeIf { it != "/" }.orEmpty()
+        else if (item.parent == "/") L("Files") else item.parent
     val rows = listOfNotNull(
         L("Kind") to L(kind),
         if (item.folder) null else L("Size") to sizeLabel(item.size),
         (item.modified ?: item.created)?.let {
             L("Modified") to java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
         },
-        L("Location") to if (item.parent == "/") L("Files") else item.parent,
+        L("Location") to location,
     )
     AlertDialog(onDismissRequest = dismiss, title = { Text(L("Details")) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -3,8 +3,9 @@
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Info, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
+import FileDetailsDrawer from "./FileDetailsDrawer.vue";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, unsupportedBrowserVideo, type Kind } from "./fileVisuals";
 import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, downloadNetworkEntry, driveSource, listNetworkDrives, modifiedAt, originalDate, networkStreamUrl, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry, type TrackDownload } from "./networkDrives";
@@ -35,7 +36,7 @@ const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: str
 const busy = ref("");
 // The download in progress, so its status line can offer Cancel. A folder is zipped here a file at a time.
 const downloadTask = ref<AbortController | null>(null);
-const selecting=ref(false),selectedPaths=ref(new Set<string>()),menuPath=ref<string|null>(null),batchBusy=ref(false);
+const selecting=ref(false),selectedPaths=ref(new Set<string>()),menuPath=ref<string|null>(null),details=ref<NetworkEntry|null>(null),batchBusy=ref(false);
 const selectedEntries=computed(()=>sorted.value.filter(entry=>selectedPaths.value.has(entry.path)));
 const pageSelected=computed(()=>paged.value.length>0&&paged.value.every(entry=>selectedPaths.value.has(entry.path)));
 function clearSelection(){selecting.value=false;selectedPaths.value=new Set();menuPath.value=null}
@@ -132,7 +133,7 @@ async function loadDrives() {
 async function loadFolder() {
   const current = drive.value, requested = path.value, mine = ++run;
   if (!current) return;
-  clearSelection();menuPath.value=null;entries.value=[];
+  clearSelection();menuPath.value=null;details.value=null;entries.value=[];
   loading.value = true; error.value = "";
   try {
     const listed = await browseNetwork(current, requested);
@@ -275,7 +276,7 @@ function dismissOutsideMenu(event: Event) {
 // still there on return. Its page listeners and an open preview belong only to the shown view.
 onMounted(()=>{void loadDrives()});
 onActivated(()=>{window.addEventListener("keydown",previewKeydown);document.addEventListener("click",dismissOutsideMenu,true)});
-onDeactivated(()=>{document.removeEventListener("click",dismissOutsideMenu,true);window.removeEventListener("keydown",previewKeydown);menuPath.value=null;closePreview()});
+onDeactivated(()=>{document.removeEventListener("click",dismissOutsideMenu,true);window.removeEventListener("keydown",previewKeydown);menuPath.value=null;details.value=null;closePreview()});
 onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; closePreview(); forgetKept(); });
 </script>
 
@@ -341,7 +342,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
           @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)"
           @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)"
           @select="toggleSelection(entry)" @menu="menuPath=menuPath===entry.path?null:entry.path">
-              <template #menu><div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div></template>
+              <template #menu><div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button><button @click="details=entry"><Info :size="16"/>{{t("Details")}}</button></div></template>
             </FileGridCard>
       </div>
       <div v-else class="file-list">
@@ -358,11 +359,15 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);run++; 
             <span>{{ dateOf(entry) }}</span><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span><span class="row-status"></span>
           </button>
           <button v-if="!selecting" class="icon-button row-more" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy to")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button><button @click="details=entry"><Info :size="16"/>{{t("Details")}}</button></div>
         </div>
       </div>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="changePage" @page-size="changePageSize" />
     </template>
+
+    <FileDetailsDrawer v-if="details&&drive&&!preview" :name="details.name" :kind="kindOf(details)" :thumbnail="thumbs[details.path]"
+      :size="details.folder?undefined:formatSize(details.size)" :modified="dateOf(details)"
+      :location="drive.name+details.path.slice(0,details.path.lastIndexOf('/'))" @close="details=null"/>
 
     <div v-if="preview" class="modal-backdrop preview-backdrop" @click.self="closePreview">
       <section class="preview-modal" role="dialog" aria-modal="true" :aria-label="t('Preview {0}', preview.entry.name)">

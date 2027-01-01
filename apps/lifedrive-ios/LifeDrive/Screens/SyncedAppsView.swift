@@ -367,6 +367,7 @@ private struct SyncAppBackupsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var deleting: SyncAppArchive?
     @State private var sharing: DriveObject?
+    @State private var detailing: FileDetails?
     @State private var openingArchive: SyncAppArchive?
     @State private var enablingSource: SyncSource?
     @State private var enableScope: UUID?
@@ -462,6 +463,7 @@ private struct SyncAppBackupsView: View {
                 FilesView(parentPath: archive.path, title: app.name, area: .backup(archive.path))
             }
         }
+        .sheet(item: $detailing) { FileDetailsSheet(details: $0) }
         .sheet(item: $sharing) { object in
             NavigationStack { ShareComposerView(object: object) }
         }
@@ -562,6 +564,7 @@ private struct SyncAppBackupsView: View {
         var actions: [FileItemMenuAction] = []
         if let object = model.backupObjects.first(where: { $0.path == archive.path }) {
             actions.append(FileItemMenuAction(id: "share", title: L("Share"), icon: "link") { sharing = object })
+            actions.append(FileItemMenuAction(id: "details", title: L("Details"), icon: "info.circle") { detailing = FileDetails(object) })
         }
         actions.append(FileItemMenuAction(id: "trash", title: L("Move to Trash"), icon: "trash", destructive: true) { deleting = archive })
         return actions

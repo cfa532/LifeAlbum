@@ -23,6 +23,8 @@ struct NetworkEntry: Identifiable, Sendable, Codable, Equatable {
     var id: String { path }
     // The node's version is size:modification-time-in-nanoseconds.
     var modifiedAt: Int64 { Int64(version.split(separator: ":").last.map(String.init) ?? "") ?? 0 }
+    var modifiedDate: Date? { modifiedAt > 0 ? Date(timeIntervalSince1970: Double(modifiedAt) / 1_000_000_000) : nil }
+    var previewKind: String { folder ? "folder" : isImage ? "image" : isVideo ? "video" : isAudio ? "audio" : contentType.conforms(to: .pdf) ? "pdf" : "file" }
     init(_ row: HproseValue) {
         name = row["name"]?.stringValue ?? ""
         path = row["path"]?.stringValue ?? ""
@@ -60,11 +62,13 @@ struct NetworkDrivesView: View {
     @State private var viewerDownload: NetworkMediaSource?
     @State private var viewerShare: NetworkShareTarget?
     @State private var viewerCopy: NetworkShareTarget?
+    @State private var viewerDetails: FileDetails?
     @StateObject private var previews = NetworkPreviewStore()
     @State private var warmedWindow = ""
     @State private var warmTask: Task<Void, Never>?
     @State private var sharing: NetworkShareTarget?
     @State private var copying: NetworkShareTarget?
+    @State private var detailing: FileDetails?
     @State private var preview: URL?
     @State private var temporary: URL?
     @State private var operation: Task<Void, Never>?
@@ -200,7 +204,7 @@ struct NetworkDrivesView: View {
         }
         .onChange(of: model.identity?.cacheIdentity) { _, _ in
             refreshTask?.cancel(); refreshID = UUID(); refreshing = false; hasListing = false
-            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerShare = nil; viewerCopy = nil; sharing = nil; copying = nil; viewerSelectionID = nil; viewerReveal = nil; previews.clear(); cleanTemporary()
+            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerShare = nil; viewerCopy = nil; viewerDetails = nil; sharing = nil; copying = nil; detailing = nil; viewerSelectionID = nil; viewerReveal = nil; previews.clear(); cleanTemporary()
         }
         .fullScreenCover(item: $media, onDismiss: {
             viewerReveal = viewerSelectionID.map { FileBrowserReveal(id: $0) }
@@ -212,6 +216,10 @@ struct NetworkDrivesView: View {
             if let target = viewerShare {
                 viewerShare = nil
                 sharing = target
+            }
+            if let details = viewerDetails {
+                viewerDetails = nil
+                detailing = details
             }
             if let source = viewerDownload {
                 viewerDownload = nil
@@ -229,6 +237,9 @@ struct NetworkDrivesView: View {
                 }, FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
                     viewerDownload = source
                     media = nil
+                }, FileItemMenuAction(id: "details", title: L("Details"), icon: "info.circle") {
+                    viewerDetails = FileDetails(source.entry, drive: source.drive)
+                    media = nil
                 }]
             }
             .presentationBackground(.clear)
@@ -239,6 +250,7 @@ struct NetworkDrivesView: View {
         .sheet(item: $sharing) { target in
             NavigationStack { ShareComposerView(object: nil, network: target) }
         }
+        .sheet(item: $detailing) { FileDetailsSheet(details: $0) }
         .quickLookPreview($preview)
         .onChange(of: preview) { _, value in if value == nil { cleanTemporary() } }
 
@@ -324,7 +336,7 @@ struct NetworkDrivesView: View {
     private func entryButton(_ entry: NetworkEntry, drive: NetworkDrive, grid: Bool) -> some View {
         FileBrowserLabel(name: entry.name,
                          detail: entry.folder ? nil : ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file),
-                         modifiedAt: entry.modifiedAt > 0 ? Date(timeIntervalSince1970: Double(entry.modifiedAt) / 1_000_000_000) : nil,
+                         modifiedAt: entry.modifiedDate,
                          isFolder: entry.folder, grid: grid) { size in
             entryCover(entry, drive: drive, size: size)
         }
@@ -355,6 +367,9 @@ struct NetworkDrivesView: View {
                 NetworkDownloadManager.shared.add(entry, drive: drive, model: model)
             })
         }
+        actions.append(FileItemMenuAction(id: "details", title: L("Details"), icon: "info.circle") {
+            detailing = FileDetails(entry, drive: drive)
+        })
         return actions
     }
 

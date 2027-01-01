@@ -55,6 +55,7 @@ struct FilesView: View {
     @State private var sharing: DriveObject?
     @State private var shareChoice: DriveObject?
     @State private var sending: DriveObject?
+    @State private var detailing: DriveObject?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
     /// Selection starts from the toolbar; holding an item opens its menu.
@@ -313,6 +314,9 @@ struct FilesView: View {
             }
             .sheet(item: $sending) { object in
                 FileSendSheet(object: object)
+            }
+            .sheet(item: $detailing) { object in
+                FileDetailsSheet(object: object)
             }
             .sheet(item: requestDestination) { destination in
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
@@ -694,6 +698,9 @@ struct FilesView: View {
                 model.startConversion(object)
             })
         }
+        actions.append(FileItemMenuAction(id: "details", title: L("Details"), icon: "info.circle") {
+            detailing = object
+        })
         actions.append(FileItemMenuAction(id: "trash", title: L("Move to Trash"), icon: "trash", destructive: true) {
             Task { await model.trash(object) }
         })
@@ -2452,6 +2459,34 @@ struct TrashView: View {
         Button(role: .destructive) { purging = object } label: {
             Label(L("Delete permanently"), systemImage: "trash.slash")
         }
+    }
+}
+
+/// The same facts as the web client's details drawer.
+private struct FileDetailsSheet: View {
+    let object: DriveObject
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Text(object.displayName).font(.headline).textSelection(.enabled)
+                LabeledContent(L("Kind"), value: L(object.previewKind))
+                if !object.isFolder {
+                    LabeledContent(L("Size"), value: ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
+                }
+                if let date = object.modifiedAt ?? object.createdAt {
+                    LabeledContent(L("Modified"), value: date.formatted(date: .abbreviated, time: .shortened))
+                }
+                LabeledContent(L("Location"), value: object.parentPath == "/" ? L("Files") : object.parentPath)
+            }
+            .navigationTitle(L("Details"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

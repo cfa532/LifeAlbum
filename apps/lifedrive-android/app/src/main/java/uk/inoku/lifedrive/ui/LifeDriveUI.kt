@@ -942,6 +942,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             add((if (item.area == "backups") "Copy to Files" else "Copy") to Icons.Outlined.ContentCopy)
             // The node saves an MP4 beside the original, for browsers and other players.
             if (model.canConvertVideo(item)) add("Convert to MP4" to Icons.Outlined.SmartDisplay)
+            add("Details" to Icons.Outlined.Info)
             add("Delete" to Icons.Outlined.DeleteOutline)
         }
         choices.forEach { (choice, icon) ->
@@ -961,6 +962,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     when (action) {
         "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
         "Move", "Copy", "Copy to Files" -> DestinationDialog(model, item, action, { dismiss() })
+        "Details" -> FileDetailsDialog(item, dismiss)
         "Convert to MP4" -> LaunchedEffect(item.id) { dismiss(); model.convertToMp4(item) }
         "Restore" -> LaunchedEffect(item.id) {
             dismiss()
@@ -991,6 +993,31 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         ShareItemDialog(model, item, onLink = { sharing = item; dismiss() }, dismiss = dismiss)
     }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
+}
+
+/** The same facts as the web client's details drawer. */
+@Composable private fun FileDetailsDialog(item: DriveObject, dismiss: () -> Unit) {
+    val kind = when {
+        item.folder -> "folder"; item.mime.startsWith("image/") -> "image"; item.mime.startsWith("video/") -> "video"
+        item.mime.startsWith("audio/") -> "audio"; item.mime == "application/pdf" -> "pdf"; else -> "file"
+    }
+    val rows = listOfNotNull(
+        L("Kind") to L(kind),
+        if (item.folder) null else L("Size") to sizeLabel(item.size),
+        (item.modified ?: item.created)?.let {
+            L("Modified") to java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+        },
+        L("Location") to if (item.parent == "/") L("Files") else item.parent,
+    )
+    AlertDialog(onDismissRequest = dismiss, title = { Text(L("Details")) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(item.name, style = MaterialTheme.typography.titleMedium)
+            rows.forEach { (label, value) -> Column {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.bodyMedium)
+            } }
+        } },
+        confirmButton = { TextButton(onClick = dismiss) { Text(L("Done")) } })
 }
 
 /** One Share entry covering both ways: a link through the composer, or the
